@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { HomeScreen } from "../home/home";
 import { GameAudio } from "../audio/audio";
 import { RaceCourse } from "../race/course";
 import { drawSpeedLines, Effects } from "../rendering/effects";
@@ -10,17 +11,8 @@ import { RiderView, type RiderClip } from "../rendering/rider";
 import { homeStateFromSave, loadSave, writeSave, type SaveData } from "../persistence/save";
 import { RaceWorld } from "../rendering/world";
 
-type HomeApi = {
-  state: unknown;
-  setState: (patch: Record<string, unknown>) => void;
-  onPlay: ((level: number) => void) | null;
-  onSelectLevel: ((level: number) => void) | null;
-  onTabChange: ((tab: string) => void) | null;
-};
-
 declare global {
   interface Window {
-    DOWNHILL_HOME?: HomeApi;
     __DL?: Record<string, unknown>;
   }
 }
@@ -69,6 +61,8 @@ export class Game {
   private heldClip: string | null = null;
   private suppressPlayUntil = 0;
 
+  constructor(private readonly home: HomeScreen) {}
+
   async start(): Promise<void> {
     this.audio.muted = this.save.muted;
     this.bindHome();
@@ -83,18 +77,14 @@ export class Game {
   }
 
   private bindHome(): void {
-    const home = window.DOWNHILL_HOME;
-    if (!home) return;
-    home.setState(homeStateFromSave(this.save));
-    home.onPlay = () => {
+    this.home.setState(homeStateFromSave(this.save));
+    this.home.onPlay = () => {
       // NEXT hides the race overlay and can leave PLAY under the same finger.
       // Swallow that delayed click so returning home does not start another race.
       if (performance.now() < this.suppressPlayUntil) return;
       this.audio.unlock();
       void this.beginRace();
     };
-    home.onSelectLevel = () => undefined;
-    home.onTabChange = () => undefined;
   }
 
   private async loadRiders(): Promise<void> {
@@ -181,7 +171,7 @@ export class Game {
     if (stage) stage.hidden = true;
     this.hud?.hideOverlay();
     this.hud?.setHudVisible(false);
-    window.DOWNHILL_HOME?.setState(homeStateFromSave(this.save));
+    this.home.setState(homeStateFromSave(this.save));
     this.audio.setSpeed(0, 1);
   }
 

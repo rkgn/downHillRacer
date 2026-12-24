@@ -1,3 +1,5 @@
+import type { HomeState } from "../home/home";
+
 export type LevelProgress = {
   stars: number;
   bestTime: number | null;
@@ -65,7 +67,7 @@ export function totalStars(data: SaveData): number {
   return (data.bonusStars || 0) + Object.values(data.levels).reduce((sum, level) => sum + (level.stars || 0), 0);
 }
 
-export function homeStateFromSave(data: SaveData) {
+export function homeStateFromSave(data: SaveData): HomeState {
   const levels = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((id) => {
     const progress = data.levels[String(id)] ?? defaultSave().levels[String(id)];
     const layout = HOME_LAYOUT[id - 1];
