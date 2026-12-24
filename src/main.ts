@@ -1,8 +1,10 @@
+import "./shared/tokens.css";
 import "./home/home.css";
 import "./style.css";
 import { Game } from "./app/game";
-import { initHome } from "./home/home";
+import { homeStateFromSave, initHome } from "./home/home";
+import { defaultSave } from "./persistence/save";
 
-const home = initHome();
+const home = initHome(homeStateFromSave(defaultSave()));
 const game = new Game(home);
 void game.start();

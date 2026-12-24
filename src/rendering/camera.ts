@@ -1,3 +1,4 @@
+import { CAMERA, RENDERING } from "../config/rendering";
 import * as THREE from "three";
 import type { Racer } from "../race/race";
 import { clamp, damp } from "../shared/math";
@@ -8,7 +9,9 @@ type CameraPose = {
 };
 
 export class RaceCamera {
-  readonly camera = new THREE.PerspectiveCamera(58, 9 / 16, 0.1, 980);
+  readonly camera = new THREE.PerspectiveCamera(
+    CAMERA.perspective.fov, CAMERA.perspective.aspect, CAMERA.perspective.near, CAMERA.perspective.far,
+  );
   private readonly camPos = new THREE.Vector3();
   private readonly camLook = new THREE.Vector3();
   private shake = 0;
@@ -23,43 +26,44 @@ export class RaceCamera {
   }
 
   snap(pose: CameraPose): void {
-    this.camPos.copy(pose.position).addScaledVector(pose.tangent, -6.4);
-    this.camPos.y += 3.15;
-    this.camLook.copy(pose.position).addScaledVector(pose.tangent, 8);
-    this.camLook.y += 1.1;
+    this.camPos.copy(pose.position).addScaledVector(pose.tangent, -CAMERA.snap.back);
+    this.camPos.y += CAMERA.snap.height;
+    this.camLook.copy(pose.position).addScaledVector(pose.tangent, CAMERA.snap.lookAhead);
+    this.camLook.y += CAMERA.snap.lookHeight;
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
   }
 
   track(pose: CameraPose, roadNormal: THREE.Vector3, player: Pick<Racer, "speed" | "air" | "boost">, dt: number): void {
-    const back = 3.85 + clamp(player.speed, 0, 26) * 0.025;
-    const desired = pose.position.clone().addScaledVector(pose.tangent, -back).addScaledVector(roadNormal, -0.55);
-    desired.y += 2.15 + (player.air ? 0.55 : 0);
-    const look = pose.position.clone().addScaledVector(pose.tangent, 8.5);
-    look.y += 1.15;
-    this.camPos.lerp(desired, 1 - Math.exp(-6 * dt));
-    this.camLook.lerp(look, 1 - Math.exp(-7 * dt));
+    const chase = CAMERA.chase;
+    const back = chase.back + clamp(player.speed, 0, chase.backSpeedLimit) * chase.backSpeedGain;
+    const desired = pose.position.clone().addScaledVector(pose.tangent, -back).addScaledVector(roadNormal, chase.sideOffset);
+    desired.y += chase.height + (player.air ? chase.airHeight : 0);
+    const look = pose.position.clone().addScaledVector(pose.tangent, chase.lookAhead);
+    look.y += chase.lookHeight;
+    this.camPos.lerp(desired, 1 - Math.exp(-chase.positionResponse * dt));
+    this.camLook.lerp(look, 1 - Math.exp(-chase.lookResponse * dt));
     this.shake = Math.max(0, this.shake - dt);
-    const shakeAmt = this.shake * 0.18;
+    const shakeAmt = this.shake * CAMERA.shake.scale;
     this.camera.position.copy(this.camPos);
     this.camera.position.x += (Math.random() - 0.5) * shakeAmt;
     this.camera.position.y += (Math.random() - 0.5) * shakeAmt;
     this.camera.lookAt(this.camLook);
-    const targetFov = 56 + clamp(player.speed / 28, 0, 1) * 12 + (player.boost > 0 ? 3 : 0);
-    this.camera.fov = damp(this.camera.fov, targetFov, 4, dt);
+    const targetFov = chase.fov + clamp(player.speed / RENDERING.maxVisualSpeed, 0, 1) * chase.fovGain + (player.boost > 0 ? chase.boostFov : 0);
+    this.camera.fov = damp(this.camera.fov, targetFov, chase.fovResponse, dt);
     this.camera.updateProjectionMatrix();
   }
 
   focus(root: THREE.Object3D, view: "side" | "rear"): void {
     const target = root.position.clone();
-    target.y += 0.42;
+    target.y += CAMERA.focus.targetHeight;
     const yaw = root.rotation.y;
     const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
     const side = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-    if (view === "side") this.camera.position.copy(target).addScaledVector(side, -3.1).addScaledVector(forward, 0.15).add(new THREE.Vector3(0, 0.35, 0));
-    else this.camera.position.copy(target).addScaledVector(side, -2.1).addScaledVector(forward, -2.3).add(new THREE.Vector3(0, 0.7, 0));
+    const [lateral, longitudinal, height] = view === "side" ? CAMERA.focus.side : CAMERA.focus.rear;
+    this.camera.position.copy(target).addScaledVector(side, lateral).addScaledVector(forward, longitudinal).add(new THREE.Vector3(0, height, 0));
     this.camera.lookAt(target);
-    this.camera.fov = 42;
+    this.camera.fov = CAMERA.focus.fov;
     this.camera.updateProjectionMatrix();
   }
 }

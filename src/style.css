@@ -4,22 +4,22 @@
   z-index: 80;
   display: grid;
   place-items: center;
-  background: #0b1626;
-  color: #fff;
-  font-family: "Lilita One", "Fredoka", sans-serif;
-  font-size: 28px;
+  background: var(--color-shell-dark);
+  color: var(--color-text-light);
+  font-family: var(--font-boot);
+  font-size: var(--text-race-timer);
   letter-spacing: 0.02em;
 }
 
 #boot-screen[hidden] { display: none; }
 
 body.racing {
-  background: #071018;
+  background: var(--color-race-shell);
 }
 
 .race-stage {
   display: none;
-  background: #7eb7ea;
+  background: var(--color-stage-race);
   touch-action: none;
 }
 
@@ -51,7 +51,7 @@ body.racing .race-stage {
   inset: 0;
   z-index: 3;
   pointer-events: none;
-  font-family: "Fredoka", sans-serif;
+  font-family: var(--font-race-ui);
 }
 
 #race-ui button { pointer-events: auto; }
@@ -64,59 +64,59 @@ body.racing .race-stage {
 .place-pill,
 .star-pill {
   position: absolute;
-  color: #fff;
-  font-family: "Lilita One", sans-serif;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.22), inset 0 2px 0 rgba(255, 255, 255, 0.28);
+  color: var(--color-text-light);
+  font-family: var(--font-race-display);
+  text-shadow: var(--shadow-race-hud-text);
+  box-shadow: var(--shadow-race-hud);
 }
 
 .pause-btn {
-  top: calc(12px + env(safe-area-inset-top, 0px));
-  left: 12px;
+  top: calc(var(--race-hud-inset) + var(--safe-top));
+  left: var(--race-hud-inset);
   width: 46px;
   height: 46px;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: linear-gradient(#5aa7ef, #2d6fbf);
-  color: white;
+  color: var(--color-text-light);
   font-size: 16px;
 }
 
 .timer-pill {
-  top: calc(12px + env(safe-area-inset-top, 0px));
+  top: calc(var(--race-hud-inset) + var(--safe-top));
   left: 50%;
   transform: translateX(-50%);
   min-width: 132px;
   padding: 8px 16px;
-  border-radius: 16px;
-  background: linear-gradient(#3d6f9e, #24486c);
+  border-radius: var(--radius-race-timer);
+  background: var(--surface-race-hud);
   text-align: center;
-  font-size: 28px;
+  font-size: var(--text-race-timer);
 }
 
 .coin-pill {
-  top: calc(14px + env(safe-area-inset-top, 0px));
-  right: 12px;
+  top: calc(14px + var(--safe-top));
+  right: var(--race-hud-inset);
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 7px 12px;
-  border-radius: 999px;
-  background: linear-gradient(#3d6f9e, #24486c);
+  border-radius: var(--radius-pill);
+  background: var(--surface-race-hud);
   font-size: 20px;
 }
 
 .coin-dot {
   width: 18px;
   height: 18px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: radial-gradient(circle at 35% 30%, #fff3a0, #f0b429 55%, #c67a00);
   box-shadow: inset 0 0 0 2px #8a4d00;
 }
 
 .place-pill {
-  top: calc(68px + env(safe-area-inset-top, 0px));
-  left: 12px;
+  top: calc(68px + var(--safe-top));
+  left: var(--race-hud-inset);
   padding: 6px 12px;
   border-radius: 14px;
   background: linear-gradient(#3ecf6a, #1f9a45);
@@ -124,15 +124,15 @@ body.racing .race-stage {
 }
 
 .star-pill {
-  top: calc(68px + env(safe-area-inset-top, 0px));
-  right: 12px;
+  top: calc(68px + var(--safe-top));
+  right: var(--race-hud-inset);
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: 6px 10px;
   border-radius: 14px;
   background: rgba(24, 48, 78, 0.78);
-  font-family: "Fredoka", sans-serif;
+  font-family: var(--font-race-ui);
   font-size: 12px;
   font-weight: 700;
 }
@@ -142,9 +142,9 @@ body.racing .race-stage {
   inset: 0;
   display: grid;
   place-items: center;
-  font-family: "Lilita One", sans-serif;
+  font-family: var(--font-race-display);
   font-size: 92px;
-  color: #fff;
+  color: var(--color-text-light);
   text-shadow: 0 6px 0 #1d4f86, 0 0 18px rgba(0, 0, 0, 0.35);
   pointer-events: none;
 }
@@ -179,7 +179,7 @@ body.racing .race-stage {
   align-self: center;
   position: absolute;
   top: 7%;
-  font-family: "Lilita One", sans-serif;
+  font-family: var(--font-race-display);
   font-size: clamp(54px, 16vw, 78px);
   color: #ffd23a;
   -webkit-text-stroke: 6px #16325c;
@@ -192,30 +192,30 @@ body.racing .race-stage {
   position: absolute;
   top: 18%;
   padding: 6px 14px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: rgba(16, 32, 54, 0.82);
-  color: #fff;
-  font-family: "Fredoka", sans-serif;
+  color: var(--color-text-light);
+  font-family: var(--font-race-ui);
   font-weight: 700;
 }
 
 .wipeout-time {
   position: absolute;
   top: 24%;
-  color: white;
-  font-family: "Lilita One", sans-serif;
-  font-size: 28px;
+  color: var(--color-text-light);
+  font-family: var(--font-race-display);
+  font-size: var(--text-race-timer);
 }
 
 .retry-banner {
   width: min(92%, 360px);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   padding: 16px 18px;
   background: linear-gradient(#ffe56a, #f0b400);
   color: #3a2400;
-  font-family: "Lilita One", sans-serif;
-  font-size: 28px;
+  font-family: var(--font-race-display);
+  font-size: var(--text-race-timer);
   box-shadow: 0 6px 0 #b57d00, inset 0 2px 0 rgba(255, 255, 255, 0.55);
 }
 
@@ -236,13 +236,13 @@ body.racing .race-stage {
 .result-card h2,
 .complete-banner {
   margin: 0 0 8px;
-  font-family: "Lilita One", sans-serif;
+  font-family: var(--font-race-display);
   font-size: 34px;
   color: #6d3ad6;
 }
 
 .lost-kicker {
-  font-family: "Lilita One", sans-serif;
+  font-family: var(--font-race-display);
   color: #d23b3b;
   font-size: 22px;
 }
@@ -250,9 +250,9 @@ body.racing .race-stage {
 .complete-banner {
   margin: -28px auto 10px;
   padding: 8px 16px;
-  border-radius: 16px;
+  border-radius: var(--radius-race-timer);
   background: linear-gradient(#9b62f0, #6d3ad6);
-  color: white;
+  color: var(--color-text-light);
   font-size: 26px;
   box-shadow: 0 4px 0 #4c2499;
 }
@@ -269,7 +269,7 @@ body.racing .race-stage {
 }
 
 .finish-time {
-  font-family: "Lilita One", sans-serif;
+  font-family: var(--font-race-display);
   font-size: 48px;
   color: #1d2a3d;
 }
@@ -278,10 +278,10 @@ body.racing .race-stage {
   display: inline-block;
   margin: 4px 0 8px;
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: #7b3fe4;
-  color: white;
-  font-family: "Lilita One", sans-serif;
+  color: var(--color-text-light);
+  font-family: var(--font-race-display);
 }
 
 .target-list {
@@ -293,7 +293,7 @@ body.racing .race-stage {
 
 .coins-earned {
   margin: 8px 0 12px;
-  font-family: "Lilita One", sans-serif;
+  font-family: var(--font-race-display);
   font-size: 22px;
 }
 
@@ -306,8 +306,8 @@ body.racing .race-stage {
   border: 0;
   border-radius: 18px;
   padding: 12px;
-  color: white;
-  font-family: "Lilita One", sans-serif;
+  color: var(--color-text-light);
+  font-family: var(--font-race-display);
   font-size: 26px;
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.4);
 }

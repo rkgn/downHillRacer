@@ -1,0 +1,35 @@
+:root {
+  /* Colors and surfaces */
+  --color-text-light: #fff;
+  --color-shell-dark: #0b1626;
+  --color-race-shell: #071018;
+  --color-stage-home: #4897dc;
+  --color-stage-race: #7eb7ea;
+  --surface-race-hud: linear-gradient(#3d6f9e, #24486c);
+
+  /* Typography */
+  --font-display: 'Lilita One', 'Fredoka', system-ui, sans-serif;
+  --font-ui: 'Fredoka', system-ui, -apple-system, sans-serif;
+  --font-race-display: "Lilita One", sans-serif;
+  --font-race-ui: "Fredoka", sans-serif;
+  --font-boot: "Lilita One", "Fredoka", sans-serif;
+  --text-race-timer: 28px;
+  --text-home-counter: 6.0cqw;
+  --text-home-label: 4.3cqw;
+
+  /* Spacing, sizing and borders */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --stage-height: 100dvh;
+  --stage-aspect: 9 / 16;
+  --home-control-gap: 3.8cqw;
+  --race-hud-inset: 12px;
+  --radius-pill: 999px;
+  --radius-circle: 50%;
+  --radius-race-timer: 16px;
+
+  /* Shadows */
+  --shadow-stage: 0 24px 64px rgba(0, 0, 0, 0.65);
+  --shadow-race-hud: 0 4px 0 rgba(0, 0, 0, 0.22), inset 0 2px 0 rgba(255, 255, 255, 0.28);
+  --shadow-race-hud-text: 0 2px 0 rgba(0, 0, 0, 0.35);
+}

@@ -1,3 +1,6 @@
+import { BOSS_GATE_STARS, LEVEL_MAP, PLAYABLE_LEVEL } from "../content/levels";
+import { defaultSave, totalStars, type SaveData } from "../persistence/save";
+
 type HomeTab = 'boards' | 'daily' | 'shop';
 
 type HomeLevel = {
@@ -28,39 +31,14 @@ export type HomeScreen = {
 };
 
 
-/**
- * Downhill Legends — Home Screen (Level Map)
- * Renders the home map and forwards user interactions.
- */
-const DEFAULT_HOME_STATE: HomeState = {
-  totalStars: 27,
-  coins: 1245,
-  currentLevel: 9,
-  selectedLevel: 9,
-  gateRequiredStars: 30,
-  activeTab: 'boards',
-  levels: [
-    { id: 1, x: 29.2, y: 72.6, stars: 3, maxStars: 3, status: 'completed' },
-    { id: 2, x: 47.1, y: 68.3, stars: 3, maxStars: 3, status: 'completed' },
-    { id: 3, x: 66.3, y: 63.9, stars: 3, maxStars: 3, status: 'completed' },
-    { id: 4, x: 61.8, y: 56.8, stars: 3, maxStars: 3, status: 'completed' },
-    { id: 5, x: 43.9, y: 52.0, stars: 3, maxStars: 3, status: 'completed' },
-    { id: 6, x: 52.7, y: 45.5, stars: 2, maxStars: 3, status: 'completed' },
-    { id: 7, x: 63.8, y: 38.4, stars: 2, maxStars: 3, status: 'completed' },
-    { id: 8, x: 35.0, y: 27.6, stars: 1, maxStars: 3, status: 'completed' },
-    { id: 9, x: 51.2, y: 33.4, stars: 0, maxStars: 3, status: 'current' },
-    { id: 10, x: 71.5, y: 11.2, stars: 0, maxStars: 3, status: 'locked', isBoss: true }
-  ]
-};
-
 function requireElement(id: string): HTMLElement {
   const element = document.getElementById(id);
   if (!element) throw new Error(`Missing home element #${id}`);
   return element;
 }
 
-export function initHome(): HomeScreen {
-  const state = structuredClone(DEFAULT_HOME_STATE);
+export function initHome(initialState: HomeState): HomeScreen {
+  const state = initialState;
 
   function starSvg(earned: boolean, isMid: boolean) {
     const cls = 'level-star' + (isMid ? ' level-star--mid' : '');
@@ -266,4 +244,29 @@ export function initHome(): HomeScreen {
   setupInteractions();
   startSnow();
   return home;
+}
+
+export function homeStateFromSave(data: SaveData): HomeState {
+  const levels = LEVEL_MAP.map(({ id, x, y, isBoss }) => {
+    const progress = data.levels[String(id)] ?? defaultSave().levels[String(id)];
+    return {
+      id,
+      x,
+      y,
+      stars: progress.stars,
+      maxStars: 3,
+      status: progress.status,
+      isBoss: isBoss === true,
+    };
+  });
+  const current = levels.find((level) => level.status === "current")?.id ?? PLAYABLE_LEVEL.id;
+  return {
+    totalStars: totalStars(data),
+    coins: data.coins,
+    currentLevel: current,
+    selectedLevel: current,
+    gateRequiredStars: BOSS_GATE_STARS,
+    activeTab: "boards",
+    levels,
+  };
 }

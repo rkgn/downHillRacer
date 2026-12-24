@@ -1,38 +1,30 @@
+import { CAMERA, ENVIRONMENTS, RENDERING } from "../config/rendering";
 import * as THREE from "three";
-import type { HomeScreen } from "../home/home";
+import { RACE_RULES } from "../config/gameplay";
+import { homeStateFromSave, type HomeScreen } from "../home/home";
 import { GameAudio } from "../audio/audio";
 import { RaceCourse } from "../race/course";
 import { drawSpeedLines, Effects } from "../rendering/effects";
-import { RaceHud, starsForTime } from "../race/hud";
+import { RaceHud } from "../race/hud";
+import { starsForTime } from "../race/scoring";
 import { RaceInput } from "../race/input";
 import { clamp } from "../shared/math";
 import { RaceSim, type Racer } from "../race/race";
 import { RiderView, type RiderClip } from "../rendering/rider";
-import { homeStateFromSave, loadSave, writeSave, type SaveData } from "../persistence/save";
+import { loadSave, writeSave, type SaveData } from "../persistence/save";
 import { RaceWorld } from "../rendering/world";
 
 import { RaceCamera } from "../rendering/camera";
 import { FrameDiagnostics, installDebug, type DebugShot } from "./debug";
-
-const MODEL: Record<string, string> = {
-  hero: "./models/hero.glb",
-  girl: "./models/rival_girl.glb",
-  frost: "./models/rival_frost.glb",
-  zip: "./models/rival_zip.glb",
-};
-
-const TINT: Record<string, number | null> = {
-  hero: null,
-  girl: 0xb56bff,
-  frost: 0x7ec8ff,
-  zip: 0xffd24a,
-};
+import { PLAYABLE_LEVEL } from "../content/levels";
+import { CHARACTERS, SKATEBOARDS } from "../content/equipment";
+import { RACE_ROSTER } from "../content/roster";
 
 export class Game {
   private readonly debug = new URLSearchParams(location.search).has("debug");
   private save: SaveData = loadSave();
   private readonly audio = new GameAudio();
-  private readonly course = new RaceCourse();
+  private readonly course = new RaceCourse(PLAYABLE_LEVEL.course);
   private readonly sim = new RaceSim(this.course);
   private renderer: THREE.WebGLRenderer | null = null;
   private scene = new THREE.Scene();
@@ -99,10 +91,10 @@ export class Game {
   }
 
   private async loadRiders(): Promise<void> {
-    const ids = ["hero", "girl", "frost", "zip"] as const;
-    await Promise.all(ids.map(async (id) => {
-      const rider = new RiderView(id, TINT[id]);
-      await rider.load(MODEL[id], "./models/board.glb");
+    await Promise.all(RACE_ROSTER.map(async ({ id, character, board }) => {
+      const { model, boardTint } = CHARACTERS[character];
+      const rider = new RiderView(id, boardTint);
+      await rider.load(model, SKATEBOARDS[board].model);
       this.riders.set(id, rider);
       this.scene.add(rider.root);
     }));
@@ -111,7 +103,6 @@ export class Game {
   private buildRaceView(): void {
     const stage = document.getElementById("race-stage")!;
     const canvas = document.querySelector<HTMLCanvasElement>("#view")!;
-    const lines = document.querySelector<HTMLCanvasElement>("#speedlines")!;
     const ui = document.querySelector<HTMLElement>("#race-ui")!;
     const low = this.save.lowQuality || new URLSearchParams(location.search).get("quality") === "low";
     this.save.lowQuality = low;
@@ -122,16 +113,18 @@ export class Game {
       powerPreference: "high-performance",
       alpha: false,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1 : 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? RENDERING.dpr.low : RENDERING.dpr.high));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = RENDERING.exposure;
     this.renderer.shadowMap.enabled = !low;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.setClearColor(0x8ec8f5, 1);
+    this.renderer.setClearColor(RENDERING.clearColor, 1);
 
-    this.scene.fog = new THREE.Fog(0xc5def2, 48, low ? 160 : 230);
-    this.world = new RaceWorld(this.course, { low });
+    const environment = ENVIRONMENTS[PLAYABLE_LEVEL.environment];
+    const { color, near, lowFar, highFar } = environment.fog;
+    this.scene.fog = new THREE.Fog(color, near, low ? lowFar : highFar);
+    this.world = new RaceWorld(this.course, { low }, environment);
     this.scene.add(this.world.group);
     this.effects = new Effects(low);
     this.scene.add(this.effects.group);
@@ -141,17 +134,16 @@ export class Game {
       onRetry: () => void this.beginRace(),
       onNext: () => {
         this.showHome();
-        this.suppressPlayUntil = performance.now() + 500;
+        this.suppressPlayUntil = performance.now() + RACE_RULES.nextTapGuardMs;
       },
       onPause: () => this.pause(),
       onResume: () => this.resume(),
       onQuality: () => this.toggleQuality(),
-    });
+    }, this.sim.racers.length);
 
     const resize = () => this.resize();
     window.addEventListener("resize", resize);
     this.resize();
-    void lines;
   }
 
   private resize(): void {
@@ -164,7 +156,7 @@ export class Game {
     this.renderer?.setSize(w, h, false);
     canvas.style.width = `${w}px`;
     canvas.style.height = `${h}px`;
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, RENDERING.dpr.speedLines);
     lines.width = Math.round(w * dpr);
     lines.height = Math.round(h * dpr);
     lines.style.width = `${w}px`;
@@ -194,7 +186,7 @@ export class Game {
     this.debugShot.clip = null;
     this.input?.reset();
     this.mode = "countdown";
-    this.countdown = 3.2;
+    this.countdown = RACE_RULES.countdown.start;
     document.body.classList.add("racing");
     const home = document.getElementById("home-screen");
     const stage = document.getElementById("race-stage");
@@ -235,7 +227,7 @@ export class Game {
 
   private frame = (now: number): void => {
     const rawDt = (now - this.last) / 1000;
-    const dt = clamp(rawDt, 0, 0.05);
+    const dt = clamp(rawDt, 0, RACE_RULES.maxFrameSeconds);
     this.last = now;
     this.diagnostics.update(rawDt);
 
@@ -247,9 +239,10 @@ export class Game {
 
     if (this.mode === "countdown") {
       this.countdown -= dt;
-      const label = this.countdown > 2.1 ? "3" : this.countdown > 1.1 ? "2" : this.countdown > 0.15 ? "1" : "GO";
+      const { three, two, one, end } = RACE_RULES.countdown;
+      const label = this.countdown > three ? "3" : this.countdown > two ? "2" : this.countdown > one ? "1" : "GO";
       this.hud?.showCountdown(label);
-      if (this.countdown <= -0.35) {
+      if (this.countdown <= end) {
         this.hud?.showCountdown(null);
         this.mode = "race";
         this.sim.start();
@@ -263,7 +256,7 @@ export class Game {
       this.handleEvents();
       this.syncViews(dt);
       this.hud?.update(this.sim.time, this.sim.placeOf("hero"), this.runCoins + this.sim.coins);
-      this.audio.setSpeed(this.sim.player.speed, 28);
+      this.audio.setSpeed(this.sim.player.speed, RENDERING.maxVisualSpeed);
       this.checkEnd();
       this.render(dt);
     } else if (this.mode === "wipeout" || this.mode === "win" || this.mode === "lost" || this.mode === "pause") {
@@ -285,14 +278,14 @@ export class Game {
       } else if (event.type === "land") {
         this.effects?.land(pose.position);
       } else if (event.type === "bump") {
-        this.raceCamera.setShake(0.28);
+        this.raceCamera.setShake(CAMERA.shake.bump);
         this.audio.carve(1);
       } else if (event.type === "coin") {
         this.audio.ui();
         this.effects?.coin(pose.position);
       } else if (event.type === "crash" && event.id === "hero") {
         this.audio.crash();
-        this.raceCamera.setShake(0.55);
+        this.raceCamera.setShake(CAMERA.shake.crash);
         this.effects?.wipeout(pose.position);
       }
     }
@@ -308,7 +301,7 @@ export class Game {
       const rider = this.riders.get("hero");
       rider?.play("Crash", 0.08);
       rider?.setFace("Surprised");
-      const stars = this.save.levels["9"]?.stars ?? 0;
+      const stars = this.save.levels[String(PLAYABLE_LEVEL.id)]?.stars ?? 0;
       this.hud?.setHudVisible(false);
       this.hud?.showWipeout(this.sim.time, stars >= 2 ? "Keep the racing line" : "0.8s from 2 stars");
       return;
@@ -319,11 +312,11 @@ export class Game {
     if (place === 1) {
       this.mode = "win";
       const stars = starsForTime(player.finishTime);
-      const prev = this.save.levels["9"];
+      const prev = this.save.levels[String(PLAYABLE_LEVEL.id)];
       const best = prev.bestTime === null || player.finishTime < prev.bestTime;
-      const gained = 40 + stars * 30 + this.sim.coins * 5;
+      const gained = RACE_RULES.reward.finish + stars * RACE_RULES.reward.perStar + this.sim.coins * RACE_RULES.reward.perPickup;
       this.save.coins += gained;
-      this.save.levels["9"] = {
+      this.save.levels[String(PLAYABLE_LEVEL.id)] = {
         stars: Math.max(prev.stars, stars),
         bestTime: best ? player.finishTime : prev.bestTime,
         status: "completed",
@@ -335,7 +328,7 @@ export class Game {
       this.effects?.confetti(this.sim.worldOf(player).position);
       this.audio.star(stars);
       this.hud?.setHudVisible(false);
-      this.hud?.showWin(player.finishTime, stars, gained, best);
+      this.hud?.showWin(PLAYABLE_LEVEL.id, player.finishTime, stars, gained, best);
     } else {
       this.mode = "lost";
       this.riders.get("hero")?.setFace("Disappointed");
@@ -414,6 +407,6 @@ export class Game {
     this.effects?.update(dt);
     this.renderer.render(this.scene, this.raceCamera.camera);
     const lines = document.querySelector<HTMLCanvasElement>("#speedlines");
-    if (lines) drawSpeedLines(lines, player.speed, 28);
+    if (lines) drawSpeedLines(lines, player.speed, RENDERING.maxVisualSpeed);
   }
 }

@@ -1,11 +1,8 @@
 import * as THREE from "three";
 import { clamp, mulberry32 } from "../shared/math";
 
-export const ROAD_HALF = 4.15;
-export const FENCE_LAT = 4.55;
-export const RIDER_RADIUS = 0.48;
-
-export type ObstacleKind = "barrier" | "cone" | "log" | "hay" | "rock";
+import type { CourseDefinition, ObstacleKind } from "../content/levels";
+import { PHYSICS } from "../config/gameplay";
 
 export type Obstacle = {
   kind: ObstacleKind;
@@ -34,28 +31,30 @@ export class RaceCourse {
   readonly coins: CoinPickup[] = [];
   readonly rampStart: number;
   readonly rampEnd: number;
-  readonly rampHeight = 1.85;
+  readonly rampHeight: number;
   readonly finishS: number;
 
-  constructor() {
+  constructor(readonly definition: CourseDefinition) {
+    const { spline, bends, sampleStep, finishInset, ramp } = definition;
+    const [[primaryFrequency, primaryAmplitude], [secondaryFrequency, secondaryAmplitude]] = bends;
     const points: THREE.Vector3[] = [];
-    for (let i = 0; i <= 28; i++) {
-      const t = i / 28;
-      const z = i * 46;
-      const x = Math.sin(i * 0.62) * 26 + Math.sin(i * 1.35) * 11;
-      const y = 52 - t * 46;
+    for (let i = 0; i <= spline.segments; i++) {
+      const t = i / spline.segments;
+      const z = i * spline.stride;
+      const x = Math.sin(i * primaryFrequency) * primaryAmplitude + Math.sin(i * secondaryFrequency) * secondaryAmplitude;
+      const y = spline.elevation - t * spline.descent;
       points.push(new THREE.Vector3(x, y, z));
     }
-    this.curve = new THREE.CatmullRomCurve3(points, false, "catmullrom", 0.35);
+    this.curve = new THREE.CatmullRomCurve3(points, false, "catmullrom", spline.tension);
     this.length = this.curve.getLength();
-    this.finishS = this.length - 8;
-    this.rampStart = this.length * 0.40;
-    this.rampEnd = this.rampStart + 11;
+    this.finishS = this.length - finishInset;
+    this.rampStart = this.length * ramp.fraction;
+    this.rampEnd = this.rampStart + ramp.length;
+    this.rampHeight = ramp.height;
 
-    const step = 2;
-    const count = Math.ceil(this.length / step);
+    const count = Math.ceil(this.length / sampleStep);
     for (let i = 0; i <= count; i++) {
-      const s = Math.min(this.length, i * step);
+      const s = Math.min(this.length, i * sampleStep);
       this.samples.push(this.sampleAt(s));
     }
 
@@ -74,7 +73,7 @@ export class RaceCourse {
 
   sample(s: number): TrackSample {
     const clamped = clamp(s, 0, this.length);
-    const f = clamped / 2;
+    const f = clamped / this.definition.sampleStep;
     const i = Math.min(this.samples.length - 2, Math.max(0, Math.floor(f)));
     const a = this.samples[i];
     const b = this.samples[i + 1];
@@ -100,23 +99,25 @@ export class RaceCourse {
 
   rampLift(s: number, lat: number): number {
     if (s < this.rampStart || s > this.rampEnd) return 0;
-    if (Math.abs(lat) > 2.7) return 0;
+    if (Math.abs(lat) > this.definition.ramp.halfWidth) return 0;
     const t = (s - this.rampStart) / (this.rampEnd - this.rampStart);
-    const edge = 1 - Math.max(0, (Math.abs(lat) - 2.15) / 0.55);
+    const edge = 1 - Math.max(0, (Math.abs(lat) - this.definition.ramp.flatHalfWidth) / this.definition.ramp.edgeWidth);
     return this.rampHeight * t * t * edge;
   }
 
   onRamp(s: number, lat: number): boolean {
-    return s >= this.rampStart && s <= this.rampEnd && Math.abs(lat) <= 2.55;
+    return s >= this.rampStart && s <= this.rampEnd && Math.abs(lat) <= this.definition.ramp.aiHalfWidth;
   }
 
   racingLine(s: number, bias: number): number {
-    const preferred = clamp(Math.sin(s * 0.018) * 0.45 + bias, -(ROAD_HALF - 0.85), ROAD_HALF - 0.85);
+    const line = PHYSICS.ai.racingLine;
+    const preferredLimit = this.definition.roadHalf - line.preferredMargin;
+    const preferred = clamp(Math.sin(s * line.frequency) * line.amplitude + bias, -preferredLimit, preferredLimit);
     const blocked: Array<[number, number]> = [];
     for (const obstacle of this.obstacles) {
       const ds = obstacle.s - s;
-      if (ds < -1.2 || ds > 42) continue;
-      const gap = obstacle.radius + RIDER_RADIUS + 0.85;
+      if (ds < -line.obstacleBehind || ds > line.obstacleAhead) continue;
+      const gap = obstacle.radius + PHYSICS.collision.riderRadius + line.obstacleClearance;
       blocked.push([obstacle.lat - gap, obstacle.lat + gap]);
     }
     if (blocked.length === 0) return preferred;
@@ -124,7 +125,7 @@ export class RaceCourse {
     const merged: Array<[number, number]> = [];
     for (const span of blocked) {
       const last = merged[merged.length - 1];
-      if (!last || span[0] > last[1] + 0.15) merged.push([span[0], span[1]]);
+      if (!last || span[0] > last[1] + line.mergeGap) merged.push([span[0], span[1]]);
       else last[1] = Math.max(last[1], span[1]);
     }
     const clear = (lat: number) => merged.every((span) => lat < span[0] || lat > span[1]);
@@ -132,8 +133,8 @@ export class RaceCourse {
     let best = preferred;
     let bestDist = Infinity;
     for (const span of merged) {
-      for (const candidate of [span[0] - 0.2, span[1] + 0.2]) {
-        const lat = clamp(candidate, -(ROAD_HALF - 0.8), ROAD_HALF - 0.8);
+      for (const candidate of [span[0] - line.candidateOffset, span[1] + line.candidateOffset]) {
+        const lat = clamp(candidate, -(this.definition.roadHalf - PHYSICS.ai.edgeMargin), this.definition.roadHalf - PHYSICS.ai.edgeMargin);
         if (!clear(lat)) continue;
         const dist = Math.abs(lat - preferred);
         if (dist < bestDist) {
@@ -146,43 +147,17 @@ export class RaceCourse {
   }
 
   private placeFeatures(): void {
-    const L = this.length;
-    const add = (kind: ObstacleKind, frac: number, lat: number, radius: number, height: number) => {
-      this.obstacles.push({ kind, s: L * frac, lat, radius, height });
-    };
-    add("cone", 0.10, -2.15, 0.42, 0.7);
-    add("cone", 0.108, -1.15, 0.42, 0.7);
-    add("hay", 0.145, 0.05, 0.82, 0.9);
-    add("hay", 0.17, 2.05, 0.8, 0.9);
-    add("barrier", 0.24, -1.85, 1.05, 1.05);
-    add("log", 0.31, 1.9, 0.95, 0.55);
-    add("rock", 0.35, -2.45, 0.65, 0.8);
-    add("hay", 0.50, -2.05, 0.8, 0.9);
-    add("cone", 0.56, 1.9, 0.42, 0.7);
-    add("cone", 0.568, 2.55, 0.42, 0.7);
-    add("barrier", 0.60, 0.0, 1.05, 1.05);
-    add("barrier", 0.63, 1.85, 1.05, 1.05);
-    add("log", 0.70, -1.9, 0.95, 0.55);
-    add("hay", 0.735, 0.1, 0.82, 0.9);
-    add("hay", 0.76, 2.05, 0.8, 0.9);
-    add("barrier", 0.83, -1.7, 1.05, 1.05);
-    add("cone", 0.88, 2.15, 0.42, 0.7);
-    add("rock", 0.91, -2.4, 0.65, 0.8);
-
-    const boost = (frac: number, lat: number) => {
-      this.boosts.push({ s: L * frac, lat, halfWidth: 1.15, halfLength: 2.4 });
-    };
-    boost(0.14, 1.6);
-    boost(0.28, -1.7);
-    boost(0.47, 0.2);
-    boost(0.60, -1.5);
-    boost(0.79, 0.4);
-    boost(0.93, 1.2);
-
-    const rng = mulberry32(19);
-    for (let i = 0; i < 14; i++) {
-      const s = L * (0.08 + i * 0.06);
-      this.coins.push({ s, lat: (rng() - 0.5) * 3.2, taken: false });
+    const { obstacles, boosts, boostHalfWidth, boostHalfLength, coins } = this.definition;
+    for (const [kind, fraction, lat, radius, height] of obstacles) {
+      this.obstacles.push({ kind, s: this.length * fraction, lat, radius, height });
+    }
+    for (const [fraction, lat] of boosts) {
+      this.boosts.push({ s: this.length * fraction, lat, halfWidth: boostHalfWidth, halfLength: boostHalfLength });
+    }
+    const rng = mulberry32(coins.seed);
+    for (let i = 0; i < coins.count; i++) {
+      const s = this.length * (coins.first + i * coins.spacing);
+      this.coins.push({ s, lat: (rng() - 0.5) * coins.spread, taken: false });
     }
   }
 }
