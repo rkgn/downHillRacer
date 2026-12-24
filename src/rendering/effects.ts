@@ -1,3 +1,4 @@
+import { RENDERING } from "../config/rendering";
 import * as THREE from "three";
 
 type Particle = {
@@ -22,7 +23,7 @@ export class Effects {
 
   constructor(private readonly low: boolean) {
     const geo = new THREE.SphereGeometry(0.08, 5, 4);
-    const count = low ? 48 : 90;
+    const count = low ? RENDERING.particles.low : RENDERING.particles.high;
     for (let i = 0; i < count; i++) {
       const mesh = new THREE.Mesh(geo, this.dustMat);
       mesh.visible = false;

@@ -651,22 +651,6 @@ export class RiderView {
     return { minY, x: x / count, z: z / count, count };
   }
 
-  private footCenter(): THREE.Vector3 {
-    const mid = new THREE.Vector3();
-    let count = 0;
-    if (!this.rider) return mid;
-    for (const name of FOOT_BONES) {
-      const bone = this.rider.getObjectByName(name);
-      if (!bone) continue;
-      const p = new THREE.Vector3();
-      bone.getWorldPosition(p);
-      mid.add(p);
-      count += 1;
-    }
-    if (count > 0) mid.multiplyScalar(1 / count);
-    return mid;
-  }
-
   private footCenterLocal(): THREE.Vector3 {
     const mid = new THREE.Vector3();
     let count = 0;

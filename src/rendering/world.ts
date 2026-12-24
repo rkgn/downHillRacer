@@ -1,6 +1,7 @@
+import type { EnvironmentSettings } from "../config/rendering";
 import * as THREE from "three";
-import { mulberry32 } from "./math";
-import { FENCE_LAT, RaceCourse, ROAD_HALF } from "./course";
+import { mulberry32 } from "../shared/math";
+import type { RaceCourse } from "../race/course";
 
 export type Quality = { low: boolean };
 
@@ -15,25 +16,27 @@ export class RaceWorld {
   constructor(
     private readonly course: RaceCourse,
     private readonly quality: Quality,
+    private readonly environment: EnvironmentSettings,
   ) {
-    this.sun = new THREE.DirectionalLight(0xfff1d2, 2.15);
-    this.sun.position.set(-28, 46, -18);
+    const lighting = environment;
+    this.sun = new THREE.DirectionalLight(lighting.sun.color, lighting.sun.intensity);
+    this.sun.position.set(...lighting.sun.initialPosition);
     this.sun.castShadow = !quality.low;
-    const shadow = quality.low ? 512 : 1024;
+    const shadow = quality.low ? lighting.shadow.lowSize : lighting.shadow.highSize;
     this.sun.shadow.mapSize.set(shadow, shadow);
-    this.sun.shadow.camera.near = 2;
-    this.sun.shadow.camera.far = 90;
-    this.sun.shadow.camera.left = -28;
-    this.sun.shadow.camera.right = 28;
-    this.sun.shadow.camera.top = 28;
-    this.sun.shadow.camera.bottom = -28;
-    this.sun.shadow.bias = -0.0008;
+    this.sun.shadow.camera.near = lighting.shadow.near;
+    this.sun.shadow.camera.far = lighting.shadow.far;
+    this.sun.shadow.camera.left = -lighting.shadow.extent;
+    this.sun.shadow.camera.right = lighting.shadow.extent;
+    this.sun.shadow.camera.top = lighting.shadow.extent;
+    this.sun.shadow.camera.bottom = -lighting.shadow.extent;
+    this.sun.shadow.bias = lighting.shadow.bias;
     this.group.add(this.sun);
     this.group.add(this.sun.target);
 
-    const hemi = new THREE.HemisphereLight(0xb9dcff, 0x6f8f4a, 0.85);
+    const hemi = new THREE.HemisphereLight(lighting.hemisphere.sky, lighting.hemisphere.ground, lighting.hemisphere.intensity);
     this.group.add(hemi);
-    this.group.add(new THREE.AmbientLight(0xfff6e8, 0.28));
+    this.group.add(new THREE.AmbientLight(lighting.ambient.color, lighting.ambient.intensity));
 
     this.sky = this.makeSky();
     this.clouds = this.makeClouds();
@@ -52,6 +55,10 @@ export class RaceWorld {
     this.group.add(this.makeCoins());
   }
 
+  private get detail() {
+    return this.quality.low ? this.environment.detail.low : this.environment.detail.high;
+  }
+
   follow(camera: THREE.Camera, focus: THREE.Vector3): void {
     this.sky.position.copy(camera.position);
     const cloudDir = new THREE.Vector3();
@@ -61,7 +68,8 @@ export class RaceWorld {
     const ahead = new THREE.Vector3();
     camera.getWorldDirection(ahead);
     this.mountains.position.set(camera.position.x + ahead.x * 460, focus.y - 36, camera.position.z + ahead.z * 460);
-    this.sun.position.set(focus.x - 28, focus.y + 42, focus.z - 16);
+    const [x, y, z] = this.environment.sun.followOffset;
+    this.sun.position.set(focus.x + x, focus.y + y, focus.z + z);
     this.sun.target.position.copy(focus);
     this.sun.target.updateMatrixWorld();
   }
@@ -127,7 +135,7 @@ export class RaceWorld {
     const tex = new THREE.CanvasTexture(canvas);
     const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: false });
     const rng = mulberry32(4);
-    const count = this.quality.low ? 7 : 12;
+    const count = this.detail.clouds;
     for (let i = 0; i < count; i++) {
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(38 + rng() * 30, 16 + rng() * 10), mat);
       mesh.position.set((rng() - 0.5) * 160, 22 + rng() * 16, 50 + rng() * 80);
@@ -165,7 +173,7 @@ export class RaceWorld {
 
   private makeTerrain(): THREE.Mesh {
     const size = 280;
-    const seg = this.quality.low ? 140 : 180;
+    const seg = this.detail.terrainSegments;
     const geo = new THREE.PlaneGeometry(size, this.course.length + 160, seg, seg);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
@@ -194,13 +202,13 @@ export class RaceWorld {
       // Coarse chords used to rise through the asphalt. Keep the road corridor
       // well below the deck so interpolated terrain cannot poke through.
       const bed = nearest.position.y - 1.35;
-      if (dist < ROAD_HALF + 2.4) y = bed;
-      else if (dist < ROAD_HALF + 9) {
-        const t = (dist - ROAD_HALF - 2.4) / 6.6;
+      if (dist < this.course.definition.roadHalf + 2.4) y = bed;
+      else if (dist < this.course.definition.roadHalf + 9) {
+        const t = (dist - this.course.definition.roadHalf - 2.4) / 6.6;
         y = THREE.MathUtils.lerp(bed, y, t);
       }
       pos.setY(i, y);
-      const grass = dist < ROAD_HALF + 2 ? 0.42 : 0.5 + rng() * 0.08;
+      const grass = dist < this.course.definition.roadHalf + 2 ? 0.42 : 0.5 + rng() * 0.08;
       colors.push(0.28 + grass * 0.15, 0.48 + grass * 0.25, 0.18);
     }
     geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
@@ -219,8 +227,8 @@ export class RaceWorld {
     const indices: number[] = [];
     for (let i = 0; i < samples.length; i++) {
       const sample = samples[i];
-      const left = sample.position.clone().addScaledVector(sample.normal, -ROAD_HALF);
-      const right = sample.position.clone().addScaledVector(sample.normal, ROAD_HALF);
+      const left = sample.position.clone().addScaledVector(sample.normal, -this.course.definition.roadHalf);
+      const right = sample.position.clone().addScaledVector(sample.normal, this.course.definition.roadHalf);
       positions.push(left.x, left.y + 0.06, left.z, right.x, right.y + 0.06, right.z);
       const v = sample.s / 8;
       uvs.push(0, v, 1, v);
@@ -261,7 +269,7 @@ export class RaceWorld {
     for (let s = 0; s < this.course.length; s += 2.2) {
       const sample = this.course.sample(s);
       for (const side of [-1, 1]) {
-        dummy.position.copy(sample.position).addScaledVector(sample.normal, side * FENCE_LAT);
+        dummy.position.copy(sample.position).addScaledVector(sample.normal, side * this.course.definition.fenceOffset);
         dummy.position.y += 0.55;
         dummy.rotation.set(0, Math.atan2(sample.tangent.x, sample.tangent.z), 0);
         dummy.updateMatrix();
@@ -288,7 +296,7 @@ export class RaceWorld {
     const leaves: THREE.Matrix4[] = [];
     const rng = mulberry32(23);
     const dummy = new THREE.Object3D();
-    const step = this.quality.low ? 7 : 4.5;
+    const step = this.detail.pineSpacing;
     for (let s = 6; s < this.course.length - 4; s += step) {
       const sample = this.course.sample(s);
       for (const side of [-1, 1]) {
@@ -321,7 +329,7 @@ export class RaceWorld {
     const matrices: THREE.Matrix4[] = [];
     const rng = mulberry32(31);
     const dummy = new THREE.Object3D();
-    for (let s = 10; s < this.course.length; s += this.quality.low ? 16 : 9) {
+    for (let s = 10; s < this.course.length; s += this.detail.rockSpacing) {
       const sample = this.course.sample(s);
       const side = rng() > 0.5 ? 1 : -1;
       dummy.position.copy(sample.position).addScaledVector(sample.normal, side * (6.2 + rng() * 5));
@@ -340,7 +348,7 @@ export class RaceWorld {
     const matrices: THREE.Matrix4[] = [];
     const rng = mulberry32(41);
     const dummy = new THREE.Object3D();
-    for (let s = 8; s < this.course.length; s += this.quality.low ? 12 : 7) {
+    for (let s = 8; s < this.course.length; s += this.detail.bushSpacing) {
       const sample = this.course.sample(s);
       const side = rng() > 0.5 ? 1 : -1;
       dummy.position.copy(sample.position).addScaledVector(sample.normal, side * (5.6 + rng() * 2.2));
@@ -383,7 +391,7 @@ export class RaceWorld {
     const group = new THREE.Group();
     const start = this.course.sample(4);
     const line = new THREE.Mesh(
-      new THREE.BoxGeometry(ROAD_HALF * 2 - 0.2, 0.04, 0.55),
+      new THREE.BoxGeometry(this.course.definition.roadHalf * 2 - 0.2, 0.04, 0.55),
       new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.55 }),
     );
     line.position.copy(start.position);
@@ -396,12 +404,12 @@ export class RaceWorld {
     const white = new THREE.MeshStandardMaterial({ color: 0xf7f4ff, roughness: 0.4 });
     for (const side of [-1, 1]) {
       const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 4.4, 10), side < 0 ? purple : white);
-      pillar.position.copy(finish.position).addScaledVector(finish.normal, side * (ROAD_HALF + 0.3));
+      pillar.position.copy(finish.position).addScaledVector(finish.normal, side * (this.course.definition.roadHalf + 0.3));
       pillar.position.y += 2.2;
       pillar.castShadow = !this.quality.low;
       group.add(pillar);
     }
-    const banner = new THREE.Mesh(new THREE.BoxGeometry(ROAD_HALF * 2 + 1.2, 1.15, 0.18), purple);
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(this.course.definition.roadHalf * 2 + 1.2, 1.15, 0.18), purple);
     banner.position.copy(finish.position);
     banner.position.y += 4.15;
     banner.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), finish.normal);

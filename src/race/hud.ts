@@ -1,4 +1,5 @@
-import { formatTime } from "./math";
+import { RACE_RULES } from "../config/gameplay";
+import { formatTime } from "../shared/math";
 
 export type HudHandlers = {
   onRetry: () => void;
@@ -13,20 +14,20 @@ export class RaceHud {
   private readonly timer: HTMLElement;
   private readonly place: HTMLElement;
   private readonly coins: HTMLElement;
-  private readonly stars: HTMLElement;
   private readonly countdown: HTMLElement;
   private readonly overlay: HTMLElement;
 
-  constructor(root: HTMLElement, private readonly handlers: HudHandlers) {
+  constructor(root: HTMLElement, private readonly handlers: HudHandlers, private readonly racerCount: number) {
     this.root = root;
+    const { threeSeconds, twoSeconds, oneSeconds } = RACE_RULES.stars;
     root.innerHTML = `
       <div class="race-hud" id="race-hud">
         <button type="button" class="pause-btn" id="pause-btn" aria-label="Pause">❚❚</button>
         <div class="timer-pill" id="race-timer">0:00.00</div>
         <div class="coin-pill"><span class="coin-dot"></span><span id="race-coins">0</span></div>
-        <div class="place-pill" id="race-place">4th/4</div>
+        <div class="place-pill" id="race-place">${ordinal(racerCount)}/${racerCount}</div>
         <div class="star-pill" id="race-stars">
-          <span>★ 0:52</span><span>★★ 1:00</span><span>★★★ 1:30</span>
+          <span>★ ${formatTime(threeSeconds).slice(0, -3)}</span><span>★★ ${formatTime(twoSeconds).slice(0, -3)}</span><span>★★★ ${formatTime(oneSeconds).slice(0, -3)}</span>
         </div>
       </div>
       <div class="countdown" id="countdown" hidden>3</div>
@@ -35,7 +36,6 @@ export class RaceHud {
     this.timer = root.querySelector("#race-timer")!;
     this.place = root.querySelector("#race-place")!;
     this.coins = root.querySelector("#race-coins")!;
-    this.stars = root.querySelector("#race-stars")!;
     this.countdown = root.querySelector("#countdown")!;
     this.overlay = root.querySelector("#race-overlay")!;
     this.bindTap(root.querySelector("#pause-btn")!, () => handlers.onPause());
@@ -66,9 +66,8 @@ export class RaceHud {
 
   update(time: number, place: number, coins: number): void {
     this.timer.textContent = formatTime(time);
-    this.place.textContent = `${ordinal(place)}/4`;
+    this.place.textContent = `${ordinal(place)}/${this.racerCount}`;
     this.coins.textContent = String(coins);
-    void this.stars;
   }
 
   showCountdown(text: string | null): void {
@@ -128,20 +127,21 @@ export class RaceHud {
     this.bindTap(this.overlay.querySelector("#lost-retry")!, () => this.handlers.onRetry());
   }
 
-  showWin(time: number, stars: number, coins: number, best: boolean): void {
+  showWin(levelId: number, time: number, stars: number, coins: number, best: boolean): void {
     this.overlay.hidden = false;
+    const { threeSeconds, twoSeconds, oneSeconds } = RACE_RULES.stars;
     const starHtml = [1, 2, 3].map((n) => `<span class="big-star ${n <= stars ? "on" : ""}">★</span>`).join("");
     this.overlay.innerHTML = `
       <div class="complete-card">
-        <div class="complete-banner">LEVEL 9 COMPLETE</div>
+        <div class="complete-banner">LEVEL ${levelId} COMPLETE</div>
         <div class="star-row">${starHtml}</div>
         <div class="finish-label">FINISH TIME</div>
         <div class="finish-time">${formatTime(time)}</div>
         ${best ? `<div class="best-flag">NEW BEST!</div>` : ""}
         <div class="target-list">
-          <div>★ 1 STAR · UNDER 1:30.00</div>
-          <div>★★ 2 STARS · UNDER 1:00.00</div>
-          <div>★★★ 3 STARS · UNDER 0:52.00</div>
+          <div>★ 1 STAR · UNDER ${formatTime(oneSeconds)}</div>
+          <div>★★ 2 STARS · UNDER ${formatTime(twoSeconds)}</div>
+          <div>★★★ 3 STARS · UNDER ${formatTime(threeSeconds)}</div>
         </div>
         <div class="coins-earned">COINS EARNED <b>+${coins}</b></div>
         <button type="button" class="gloss-btn gloss-btn--green next-btn" id="next-btn">NEXT →</button>
@@ -158,11 +158,4 @@ function ordinal(place: number): string {
   if (place === 2) return "2nd";
   if (place === 3) return "3rd";
   return "4th";
-}
-
-export function starsForTime(time: number): number {
-  if (time < 52) return 3;
-  if (time < 60) return 2;
-  if (time < 90) return 1;
-  return 1;
 }

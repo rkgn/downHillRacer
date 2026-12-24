@@ -10,11 +10,6 @@ export function damp(current: number, target: number, lambda: number, dt: number
   return lerp(current, target, 1 - Math.exp(-lambda * dt));
 }
 
-export function smoothstep(t: number): number {
-  const x = clamp(t, 0, 1);
-  return x * x * (3 - 2 * x);
-}
-
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -33,9 +28,4 @@ export function formatTime(seconds: number): string {
   const whole = Math.floor(rem);
   const cs = Math.floor((rem - whole) * 100);
   return `${m}:${whole.toString().padStart(2, "0")}.${cs.toString().padStart(2, "0")}`;
-}
-
-export function formatSplit(delta: number): string {
-  const sign = delta <= 0 ? "-" : "+";
-  return `${sign}${Math.abs(delta).toFixed(1)}s`;
 }
