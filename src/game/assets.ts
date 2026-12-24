@@ -1,30 +1,24 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 
 const loader = new GLTFLoader();
-const cache = new Map<string, Promise<THREE.Group>>();
+loader.setMeshoptDecoder(MeshoptDecoder);
 
-export function loadModel(url: string): Promise<THREE.Group> {
-  let pending = cache.get(url);
-  if (!pending) {
-    pending = loader.loadAsync(url).then((gltf) => gltf.scene);
-    cache.set(url, pending);
-  }
-  return pending.then((scene) => scene.clone(true));
-}
+const gltfCache = new Map<string, Promise<Awaited<ReturnType<GLTFLoader["loadAsync"]>>>>();
 
 export function loadGltf(url: string) {
-  return loader.loadAsync(url);
+  let pending = gltfCache.get(url);
+  if (!pending) {
+    pending = loader.loadAsync(url);
+    gltfCache.set(url, pending);
+  }
+  return pending;
 }
 
-export function fitHeight(root: THREE.Object3D, height: number): void {
-  const box = new THREE.Box3().setFromObject(root);
-  const size = new THREE.Vector3();
-  box.getSize(size);
-  const scale = height / Math.max(0.001, size.y);
-  root.scale.multiplyScalar(scale);
-  const grounded = new THREE.Box3().setFromObject(root);
-  root.position.y -= grounded.min.y;
+export function cloneScene(root: THREE.Object3D): THREE.Object3D {
+  return cloneSkinned(root);
 }
 
 export function enableShadows(root: THREE.Object3D, cast = true, receive = true): void {
@@ -33,20 +27,15 @@ export function enableShadows(root: THREE.Object3D, cast = true, receive = true)
     if (mesh.isMesh) {
       mesh.castShadow = cast;
       mesh.receiveShadow = receive;
+      mesh.frustumCulled = true;
     }
   });
 }
 
-export function collectParts(root: THREE.Object3D): { geometry: THREE.BufferGeometry; material: THREE.Material }[] {
-  root.updateMatrixWorld(true);
-  const parts: { geometry: THREE.BufferGeometry; material: THREE.Material }[] = [];
+export function findMesh(root: THREE.Object3D, name: string): THREE.Mesh | null {
+  let found: THREE.Mesh | null = null;
   root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    const geometry = mesh.geometry.clone();
-    geometry.applyMatrix4(mesh.matrixWorld);
-    const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-    parts.push({ geometry, material });
+    if (!found && (obj as THREE.Mesh).isMesh && obj.name === name) found = obj as THREE.Mesh;
   });
-  return parts;
+  return found;
 }

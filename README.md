@@ -1,6 +1,6 @@
 # Downhill Legends
 
-A mobile-first Three.js prototype of a one-thumb downhill longboard time trial. Ride five alpine courses, chase 1/2/3-star times, and race a ghost of your best run.
+A portrait downhill longboard race. Finish 1st to pass the level. Stars come from your finish time. Hitting a fence or obstacle is a wipeout.
 
 ## Play
 
@@ -9,24 +9,12 @@ npm install
 npm run dev
 ```
 
-Open the local URL on a phone or in a portrait browser window.
+Open the local URL, then press PLAY.
 
-- Drag left or right to steer. Arrow keys or A/D also steer.
-- Hold **TUCK**, Shift, or Space to go faster with less grip.
-- Leave the road, miss a gap, or hit an obstacle and the run ends. Tap to retry.
-- Finish under the 1-star time to earn stars. Later courses unlock from total stars.
+- Phone: drag left or right to carve, swipe up to jump, swipe down to tuck.
+- Desktop: arrow keys or WASD. Up jumps, down tucks.
 
-Progress, best times, and ghosts are stored in `localStorage` under `downhill-legends-v1`.
-
-## Tuning
-
-| Knob | Where |
-| --- | --- |
-| Speed, drag, tuck, steering, camera, FOV, ramp launch | `src/game/tuning.ts` |
-| Star target times, course shape, obstacles, gaps, boosts | `src/game/courses.ts` |
-| Star gates between courses | `starsRequired` on each course in `src/game/courses.ts` |
-
-`?bot=1` is a hidden test driver used to verify that every course can be finished. It is not part of the player controls.
+Add `?debug` for the development hook. Add `?quality=low` for the low-quality mode.
 
 ## Build
 

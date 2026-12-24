@@ -1,17 +1,18 @@
 # Credits
 
-All third-party assets below are used under the licenses stated by their authors.
+Rider models, the longboard, and the home-screen artwork were supplied for Downhill Legends. They are not third-party downloads.
 
-## 3D models
+## Game assets
 
-| Asset | Author | License | Source | Use |
-| --- | --- | --- | --- | --- |
-| Smooth Male Casual (`rider.glb`) | Quaternius | CC0 1.0 | https://quaternius.com/packs/animatedmen.html — GLB conversion from the CodePawl / Hugging Face `quaternius-glb` dataset | Rigged rider, crash and celebrate clips |
-| Pine trees, snow pines, rocks, logs, stump, bush | Quaternius | CC0 1.0 | https://quaternius.com — Nature Pack, mirrored as GLB by the Quaternius showcase | Roadside scenery and log obstacles |
-| Farm fences | Quaternius | CC0 1.0 | Farm Buildings pack, CC0 | Roadside fences |
-| Mini Skate fences and reference props | Kenney | CC0 1.0 | https://kenney.nl/assets/mini-skate and https://opengameart.org/content/mini-skate | Roadside fence pieces |
+| Asset | Source | License | Use |
+| --- | --- | --- | --- |
+| `hero.glb`, `rival_girl.glb`, `rival_frost.glb`, `rival_zip.glb` | Provided with the project | Project asset, used as supplied | Player and the three race rivals |
+| `board.glb` | Provided with the project | Project asset, used as supplied | Longboard for every rider |
+| Home screen (`index.html`, `styles.css`, `app.js`, map art, fonts) | Provided with the project | Project asset, used as supplied | Level map and home screen |
 
-The longboard, wooden jump ramps, boost pads, finish arch, mountains, and rider helmet/headphones are original meshes made for this prototype.
+`rival_brick_raw.glb` was supplied as an extra rival and is not included in the game bundle.
+
+Road, terrain, mountains, sky, clouds, pine trees, rocks, bushes, fences, ramp, obstacles, boost pads, start line, and finish arch are original meshes generated in Three.js for this build. No outside model packs are used.
 
 ## Fonts
 
@@ -20,6 +21,10 @@ The longboard, wooden jump ramps, boost pads, finish arch, mountains, and rider 
 | Fredoka | The Fredoka Project Authors | SIL Open Font License 1.1 |
 | Lilita One | Juan Montoreano | SIL Open Font License 1.1 |
 
+Font files ship with the home screen. Fredoka and Lilita One are also available from the Fontsource packages under the same license.
+
 ## Engine
 
 Three.js, MIT License. https://threejs.org
+
+meshoptimizer / MeshoptDecoder, MIT License. Used to load the compressed rider and board GLBs.

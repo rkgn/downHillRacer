@@ -1,409 +1,559 @@
 import * as THREE from "three";
-import type { CourseDef } from "./courses";
-import { collectParts, enableShadows, fitHeight, loadModel } from "./assets";
 import { mulberry32 } from "./math";
-import { Track, inGap } from "./track";
-import type { QualityTier } from "./tuning";
+import { FENCE_LAT, RaceCourse, ROAD_HALF } from "./course";
 
-export type WorldBits = {
-  root: THREE.Group;
-  movers: { mesh: THREE.Object3D; at: number; amp: number; speed: number; phase: number }[];
-  boosts: THREE.Object3D[];
-};
+export type Quality = { low: boolean };
 
-export async function buildWorld(course: CourseDef, track: Track, tier: QualityTier): Promise<WorldBits> {
-  const root = new THREE.Group();
-  root.add(makeSky());
-  root.add(makeMountains());
-  root.add(makeRoad(track, course));
-  root.add(makeShoulders(track));
-  root.add(makeFinish(track));
+export class RaceWorld {
+  readonly group = new THREE.Group();
+  readonly sun: THREE.DirectionalLight;
+  private readonly sky: THREE.Mesh;
+  private readonly clouds: THREE.Group;
+  private readonly mountains: THREE.Group;
+  private readonly boostMeshes: THREE.Mesh[] = [];
 
-  const [pineA, pineB, pineC, rockA, rockB, log, fence, kenneyFence] = await Promise.all([
-    loadModel("./models/PineTree_Snow_1.glb"),
-    loadModel("./models/PineTree_Snow_3.glb"),
-    loadModel("./models/PineTree_2.glb"),
-    loadModel("./models/Rock_Snow_1.glb"),
-    loadModel("./models/Rock_2.glb"),
-    loadModel("./models/WoodLog.glb"),
-    loadModel("./models/Fence.glb"),
-    loadModel("./models/kenney-fence.glb"),
-  ]);
+  constructor(
+    private readonly course: RaceCourse,
+    private readonly quality: Quality,
+  ) {
+    this.sun = new THREE.DirectionalLight(0xfff1d2, 2.15);
+    this.sun.position.set(-28, 46, -18);
+    this.sun.castShadow = !quality.low;
+    const shadow = quality.low ? 512 : 1024;
+    this.sun.shadow.mapSize.set(shadow, shadow);
+    this.sun.shadow.camera.near = 2;
+    this.sun.shadow.camera.far = 90;
+    this.sun.shadow.camera.left = -28;
+    this.sun.shadow.camera.right = 28;
+    this.sun.shadow.camera.top = 28;
+    this.sun.shadow.camera.bottom = -28;
+    this.sun.shadow.bias = -0.0008;
+    this.group.add(this.sun);
+    this.group.add(this.sun.target);
 
-  const treeCount = tier === "low" ? 70 : tier === "medium" ? 110 : 150;
-  root.add(scatter(track, [pineA, pineB, pineC], treeCount, 8.5, 7.5, 14, 11));
-  root.add(scatter(track, [rockA, rockB], tier === "low" ? 18 : 28, 1.4, 6.2, 11, 23));
-  root.add(placeFences(track, fence, kenneyFence));
+    const hemi = new THREE.HemisphereLight(0xb9dcff, 0x6f8f4a, 0.85);
+    this.group.add(hemi);
+    this.group.add(new THREE.AmbientLight(0xfff6e8, 0.28));
 
-  for (const ramp of course.ramps) root.add(makeRamp(track, ramp.at * track.length, ramp.lat, ramp.length));
-  const boosts: THREE.Object3D[] = [];
-  for (const boost of course.boosts) {
-    const pad = makeBoost(track, boost.at * track.length, boost.lat);
-    boosts.push(pad);
-    root.add(pad);
+    this.sky = this.makeSky();
+    this.clouds = this.makeClouds();
+    this.mountains = this.makeMountains();
+    this.group.add(this.sky, this.clouds, this.mountains);
+    this.group.add(this.makeTerrain());
+    this.group.add(this.makeRoad());
+    this.group.add(this.makeFences());
+    this.group.add(this.makePines());
+    this.group.add(this.makeRocks());
+    this.group.add(this.makeBushes());
+    this.group.add(this.makeRamp());
+    this.group.add(this.makeStartFinish());
+    this.group.add(this.makeObstacles());
+    this.group.add(this.makeBoosts());
+    this.group.add(this.makeCoins());
   }
 
-  for (const ob of course.obstacles) {
-    const s = ob.at * track.length;
-    if (ob.kind === "rock") root.add(placeProp(rockA, track, s, ob.lat, 1.3));
-    else if (ob.kind === "log") root.add(placeProp(log, track, s, ob.lat, 0.7, Math.PI / 2));
-    else if (ob.kind === "fence") root.add(placeProp(kenneyFence, track, s, ob.lat, 1.15));
-    else root.add(makeBarrier(track, s, ob.lat));
+  follow(camera: THREE.Camera, focus: THREE.Vector3): void {
+    this.sky.position.copy(camera.position);
+    const cloudDir = new THREE.Vector3();
+    camera.getWorldDirection(cloudDir);
+    this.clouds.position.set(camera.position.x + cloudDir.x * 20, camera.position.y + 6, camera.position.z + cloudDir.z * 20);
+    this.clouds.children.forEach((cloud) => cloud.lookAt(camera.position));
+    const ahead = new THREE.Vector3();
+    camera.getWorldDirection(ahead);
+    this.mountains.position.set(camera.position.x + ahead.x * 460, focus.y - 36, camera.position.z + ahead.z * 460);
+    this.sun.position.set(focus.x - 28, focus.y + 42, focus.z - 16);
+    this.sun.target.position.copy(focus);
+    this.sun.target.updateMatrixWorld();
   }
 
-  const movers: WorldBits["movers"] = [];
-  for (const mover of course.movers) {
-    const mesh = placeProp(log, track, mover.at * track.length, 0, 0.72, Math.PI / 2);
-    movers.push({ mesh, at: mover.at, amp: mover.amp, speed: mover.speed, phase: mover.phase });
-    root.add(mesh);
+  pulseBoosts(time: number): void {
+    for (const mesh of this.boostMeshes) {
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      mat.emissiveIntensity = 0.7 + Math.sin(time * 6) * 0.25;
+    }
   }
 
-  root.add(makeClouds());
-  return { root, movers, boosts };
+  private makeSky(): THREE.Mesh {
+    const geo = new THREE.SphereGeometry(420, 24, 16);
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {},
+      vertexShader: `
+        varying vec3 vPos;
+        void main() {
+          vPos = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vPos;
+        void main() {
+          float h = clamp(vPos.y / 420.0, -0.1, 1.0);
+          vec3 top = vec3(0.16, 0.46, 0.90);
+          vec3 mid = vec3(0.38, 0.68, 0.96);
+          vec3 bot = vec3(0.70, 0.86, 0.98);
+          vec3 col = mix(bot, mid, smoothstep(-0.05, 0.25, h));
+          col = mix(col, top, smoothstep(0.2, 0.85, h));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    return mesh;
+  }
+
+  private makeClouds(): THREE.Group {
+    const group = new THREE.Group();
+    const canvas = document.createElement("canvas");
+    canvas.width = 256;
+    canvas.height = 128;
+    const ctx = canvas.getContext("2d")!;
+    ctx.clearRect(0, 0, 256, 128);
+    const puff = (x: number, y: number, r: number) => {
+      const g = ctx.createRadialGradient(x, y, r * 0.2, x, y, r);
+      g.addColorStop(0, "rgba(255,255,255,0.95)");
+      g.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    puff(70, 70, 42);
+    puff(120, 58, 50);
+    puff(170, 72, 38);
+    puff(110, 78, 36);
+    const tex = new THREE.CanvasTexture(canvas);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: false });
+    const rng = mulberry32(4);
+    const count = this.quality.low ? 7 : 12;
+    for (let i = 0; i < count; i++) {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(38 + rng() * 30, 16 + rng() * 10), mat);
+      mesh.position.set((rng() - 0.5) * 160, 22 + rng() * 16, 50 + rng() * 80);
+      mesh.scale.setScalar(1.4 + rng());
+      group.add(mesh);
+    }
+    return group;
+  }
+
+  private makeMountains(): THREE.Group {
+    const group = new THREE.Group();
+    const layers = [
+      { z: -40, color: 0x7f97ab, snow: 0xf7fbff, scale: 1.35, y: -6 },
+      { z: 10, color: 0x5e7c90, snow: 0xeef5fb, scale: 1.05, y: -2 },
+      { z: 48, color: 0x4d6d78, snow: 0xf4f8fc, scale: 0.78, y: 0 },
+    ];
+    for (const layer of layers) {
+      const rock = new THREE.MeshStandardMaterial({ color: layer.color, roughness: 0.94, flatShading: true, fog: false });
+      const snow = new THREE.MeshStandardMaterial({ color: layer.snow, roughness: 0.62, flatShading: true, fog: false });
+      for (let i = -4; i <= 4; i++) {
+        const h = (62 + ((i * 17) % 23)) * layer.scale;
+        const r = (28 + (Math.abs(i) % 3) * 6) * layer.scale;
+        const peak = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), rock);
+        peak.position.set(i * 38 + (i % 2) * 10, layer.y + h * 0.42, layer.z - Math.abs(i) * 10);
+        peak.rotation.y = i * 0.35;
+        group.add(peak);
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.38, h * 0.34, 6), snow);
+        cap.position.copy(peak.position);
+        cap.position.y += h * 0.34;
+        group.add(cap);
+      }
+    }
+    return group;
+  }
+
+  private makeTerrain(): THREE.Mesh {
+    const size = 280;
+    const seg = this.quality.low ? 48 : 72;
+    const geo = new THREE.PlaneGeometry(size, this.course.length + 160, seg, seg);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    const colors: number[] = [];
+    const rng = mulberry32(11);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i) + this.course.length * 0.45;
+      pos.setZ(i, z);
+      let nearest = this.course.samples[0];
+      let best = Infinity;
+      for (let s = 0; s < this.course.samples.length; s += 2) {
+        const sample = this.course.samples[s];
+        const dx = sample.position.x - x;
+        const dz = sample.position.z - z;
+        const d = dx * dx + dz * dz;
+        if (d < best) {
+          best = d;
+          nearest = sample;
+        }
+      }
+      const dist = Math.sqrt(best);
+      const hill = Math.sin(x * 0.035) * 2.4 + Math.cos(z * 0.028) * 2.1 + rng() * 0.15;
+      let y = nearest.position.y - 0.7 + hill;
+      if (dist < ROAD_HALF + 1.6) y = nearest.position.y - 0.42;
+      else if (dist < ROAD_HALF + 9) {
+        const t = (dist - ROAD_HALF - 1.6) / 7.4;
+        y = THREE.MathUtils.lerp(nearest.position.y - 0.42, y, t);
+      }
+      pos.setY(i, y);
+      const grass = dist < ROAD_HALF + 2 ? 0.42 : 0.5 + rng() * 0.08;
+      colors.push(0.28 + grass * 0.15, 0.48 + grass * 0.25, 0.18);
+    }
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = !this.quality.low;
+    return mesh;
+  }
+
+  private makeRoad(): THREE.Mesh {
+    const samples = this.course.samples;
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    for (let i = 0; i < samples.length; i++) {
+      const sample = samples[i];
+      const left = sample.position.clone().addScaledVector(sample.normal, -ROAD_HALF);
+      const right = sample.position.clone().addScaledVector(sample.normal, ROAD_HALF);
+      positions.push(left.x, left.y + 0.06, left.z, right.x, right.y + 0.06, right.z);
+      const v = sample.s / 8;
+      uvs.push(0, v, 1, v);
+      if (i < samples.length - 1) {
+        const a = i * 2;
+        indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ map: asphaltTexture(), roughness: 0.86, metalness: 0.02 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = !this.quality.low;
+    return mesh;
+  }
+
+  private makeFences(): THREE.Group {
+    const group = new THREE.Group();
+    const postGeo = new THREE.BoxGeometry(0.16, 1.15, 0.16);
+    const railGeo = new THREE.BoxGeometry(0.08, 0.1, 2.15);
+    const wood = new THREE.MeshStandardMaterial({ color: 0xb07a45, roughness: 0.78 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x8a5a30, roughness: 0.8 });
+    const posts: THREE.Matrix4[] = [];
+    const rails: THREE.Matrix4[] = [];
+    const dummy = new THREE.Object3D();
+    for (let s = 0; s < this.course.length; s += 2.2) {
+      const sample = this.course.sample(s);
+      for (const side of [-1, 1]) {
+        dummy.position.copy(sample.position).addScaledVector(sample.normal, side * FENCE_LAT);
+        dummy.position.y += 0.55;
+        dummy.rotation.set(0, Math.atan2(sample.tangent.x, sample.tangent.z), 0);
+        dummy.updateMatrix();
+        posts.push(dummy.matrix.clone());
+        for (const y of [0.38, 0.78]) {
+          dummy.position.y = sample.position.y + y;
+          dummy.updateMatrix();
+          rails.push(dummy.matrix.clone());
+        }
+      }
+    }
+    group.add(instanced(postGeo, dark, posts, !this.quality.low));
+    group.add(instanced(railGeo, wood, rails, false));
+    return group;
+  }
+
+  private makePines(): THREE.Group {
+    const group = new THREE.Group();
+    const trunkGeo = new THREE.CylinderGeometry(0.16, 0.24, 1.3, 5);
+    const leafGeo = new THREE.ConeGeometry(1.35, 2.8, 7);
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4228, roughness: 0.9 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x2f6b38, roughness: 0.85, flatShading: true });
+    const trunks: THREE.Matrix4[] = [];
+    const leaves: THREE.Matrix4[] = [];
+    const rng = mulberry32(23);
+    const dummy = new THREE.Object3D();
+    const step = this.quality.low ? 7 : 4.5;
+    for (let s = 6; s < this.course.length - 4; s += step) {
+      const sample = this.course.sample(s);
+      for (const side of [-1, 1]) {
+        if (rng() < 0.18) continue;
+        const lat = side * (6.4 + rng() * 9);
+        const scale = 1.15 + rng() * 0.85;
+        dummy.position.copy(sample.position).addScaledVector(sample.normal, lat);
+        dummy.position.y = this.course.groundHeight(s, 0) - 0.2;
+        dummy.rotation.set(0, rng() * Math.PI, 0);
+        dummy.scale.setScalar(scale);
+        dummy.position.y += 0.65 * scale;
+        dummy.updateMatrix();
+        trunks.push(dummy.matrix.clone());
+        for (const [y, sc] of [[1.7, 1.15], [2.7, 0.9], [3.55, 0.68], [4.25, 0.46]] as const) {
+          dummy.position.y = this.course.groundHeight(s, 0) - 0.15 + y * scale;
+          dummy.scale.setScalar(scale * sc);
+          dummy.updateMatrix();
+          leaves.push(dummy.matrix.clone());
+        }
+      }
+    }
+    group.add(instanced(trunkGeo, trunkMat, trunks, !this.quality.low));
+    group.add(instanced(leafGeo, leafMat, leaves, !this.quality.low));
+    return group;
+  }
+
+  private makeRocks(): THREE.InstancedMesh {
+    const geo = new THREE.DodecahedronGeometry(0.55, 0);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x8d8680, roughness: 0.92, flatShading: true });
+    const matrices: THREE.Matrix4[] = [];
+    const rng = mulberry32(31);
+    const dummy = new THREE.Object3D();
+    for (let s = 10; s < this.course.length; s += this.quality.low ? 16 : 9) {
+      const sample = this.course.sample(s);
+      const side = rng() > 0.5 ? 1 : -1;
+      dummy.position.copy(sample.position).addScaledVector(sample.normal, side * (6.2 + rng() * 5));
+      dummy.position.y = sample.position.y + 0.15;
+      dummy.rotation.set(rng(), rng() * 3, rng());
+      dummy.scale.setScalar(0.7 + rng() * 1.1);
+      dummy.updateMatrix();
+      matrices.push(dummy.matrix.clone());
+    }
+    return instanced(geo, mat, matrices, !this.quality.low);
+  }
+
+  private makeBushes(): THREE.InstancedMesh {
+    const geo = new THREE.SphereGeometry(0.55, 6, 5);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x3f7d3a, roughness: 0.9, flatShading: true });
+    const matrices: THREE.Matrix4[] = [];
+    const rng = mulberry32(41);
+    const dummy = new THREE.Object3D();
+    for (let s = 8; s < this.course.length; s += this.quality.low ? 12 : 7) {
+      const sample = this.course.sample(s);
+      const side = rng() > 0.5 ? 1 : -1;
+      dummy.position.copy(sample.position).addScaledVector(sample.normal, side * (5.6 + rng() * 2.2));
+      dummy.position.y = sample.position.y + 0.25;
+      dummy.scale.set(1 + rng() * 0.5, 0.7 + rng() * 0.3, 1);
+      dummy.updateMatrix();
+      matrices.push(dummy.matrix.clone());
+    }
+    return instanced(geo, mat, matrices, false);
+  }
+
+  private makeRamp(): THREE.Group {
+    const group = new THREE.Group();
+    const wood = new THREE.MeshStandardMaterial({ color: 0xc4894a, roughness: 0.72 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x8d5a2b, roughness: 0.8 });
+    const start = this.course.sample(this.course.rampStart);
+    const end = this.course.sample(this.course.rampEnd);
+    const length = this.course.rampEnd - this.course.rampStart;
+    const midS = (this.course.rampStart + this.course.rampEnd) / 2;
+    const mid = this.course.sample(midS);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(5.1, 0.16, length), wood);
+    deck.position.copy(mid.position);
+    deck.position.y += this.course.rampHeight * 0.48;
+    deck.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), mid.tangent);
+    deck.rotateX(-Math.atan2(this.course.rampHeight, length));
+    deck.castShadow = !this.quality.low;
+    deck.receiveShadow = true;
+    group.add(deck);
+    for (const side of [-1, 1]) {
+      const support = new THREE.Mesh(new THREE.BoxGeometry(0.18, this.course.rampHeight, 0.18), dark);
+      support.position.copy(end.position).addScaledVector(end.normal, side * 2.2);
+      support.position.y += this.course.rampHeight * 0.5;
+      group.add(support);
+    }
+    void start;
+    return group;
+  }
+
+  private makeStartFinish(): THREE.Group {
+    const group = new THREE.Group();
+    const start = this.course.sample(4);
+    const line = new THREE.Mesh(
+      new THREE.BoxGeometry(ROAD_HALF * 2 - 0.2, 0.04, 0.55),
+      new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.55 }),
+    );
+    line.position.copy(start.position);
+    line.position.y += 0.09;
+    line.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), start.tangent);
+    group.add(line);
+
+    const finish = this.course.sample(this.course.finishS);
+    const purple = new THREE.MeshStandardMaterial({ color: 0x7b3fe4, roughness: 0.45 });
+    const white = new THREE.MeshStandardMaterial({ color: 0xf7f4ff, roughness: 0.4 });
+    for (const side of [-1, 1]) {
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 4.4, 10), side < 0 ? purple : white);
+      pillar.position.copy(finish.position).addScaledVector(finish.normal, side * (ROAD_HALF + 0.3));
+      pillar.position.y += 2.2;
+      pillar.castShadow = !this.quality.low;
+      group.add(pillar);
+    }
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(ROAD_HALF * 2 + 1.2, 1.15, 0.18), purple);
+    banner.position.copy(finish.position);
+    banner.position.y += 4.15;
+    banner.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), finish.normal);
+    group.add(banner);
+    const label = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.4, 0.7),
+      new THREE.MeshBasicMaterial({ map: finishTexture(), transparent: true }),
+    );
+    label.position.copy(banner.position);
+    label.position.addScaledVector(finish.tangent, -0.12);
+    label.quaternion.copy(banner.quaternion);
+    group.add(label);
+    return group;
+  }
+
+  private makeObstacles(): THREE.Group {
+    const group = new THREE.Group();
+    for (const obstacle of this.course.obstacles) {
+      const mesh = obstacleMesh(obstacle.kind);
+      const pos = this.course.worldPosition(obstacle.s, obstacle.lat, 0);
+      mesh.position.copy(pos);
+      const sample = this.course.sample(obstacle.s);
+      mesh.rotation.y = Math.atan2(sample.tangent.x, sample.tangent.z);
+      mesh.traverse((obj) => {
+        const m = obj as THREE.Mesh;
+        if (m.isMesh) m.castShadow = !this.quality.low;
+      });
+      group.add(mesh);
+    }
+    return group;
+  }
+
+  private makeBoosts(): THREE.Group {
+    const group = new THREE.Group();
+    for (const boost of this.course.boosts) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0x3ecbff,
+        emissive: 0x1aa7ff,
+        emissiveIntensity: 0.9,
+        roughness: 0.35,
+      });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.05, 3.2), mat);
+      const sample = this.course.sample(boost.s);
+      mesh.position.copy(this.course.worldPosition(boost.s, boost.lat, 0.06));
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), sample.tangent);
+      group.add(mesh);
+      this.boostMeshes.push(mesh);
+    }
+    return group;
+  }
+
+  private makeCoins(): THREE.Group {
+    const group = new THREE.Group();
+    const geo = new THREE.CylinderGeometry(0.28, 0.28, 0.08, 12);
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffd24a, emissive: 0xaa7700, emissiveIntensity: 0.35, metalness: 0.4, roughness: 0.35 });
+    this.course.coins.forEach((coin, index) => {
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.rotation.z = Math.PI / 2;
+      mesh.position.copy(this.course.worldPosition(coin.s, coin.lat, 0.7));
+      mesh.name = `coin-${index}`;
+      group.add(mesh);
+    });
+    return group;
+  }
 }
 
-function makeSky(): THREE.Mesh {
-  const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    uniforms: {
-      top: { value: new THREE.Color("#3d93e6") },
-      mid: { value: new THREE.Color("#8ec8f5") },
-      bot: { value: new THREE.Color("#e7f4ff") },
-    },
-    vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-    fragmentShader: `
-      varying vec3 vP; uniform vec3 top; uniform vec3 mid; uniform vec3 bot;
-      void main(){
-        float h = normalize(vP).y;
-        vec3 col = mix(bot, mid, smoothstep(-0.05, 0.28, h));
-        col = mix(col, top, smoothstep(0.22, 0.85, h));
-        gl_FragColor = vec4(col, 1.0);
-      }`,
-  });
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(520, 24, 16), mat);
+function instanced(geo: THREE.BufferGeometry, mat: THREE.Material, matrices: THREE.Matrix4[], shadows: boolean): THREE.InstancedMesh {
+  const mesh = new THREE.InstancedMesh(geo, mat, matrices.length);
+  matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.castShadow = shadows;
+  mesh.receiveShadow = shadows;
   mesh.frustumCulled = false;
   return mesh;
 }
 
-function makeMountains(): THREE.Group {
-  const group = new THREE.Group();
-  const rng = mulberry32(7);
-  for (let i = 0; i < 11; i++) {
-    const h = 70 + rng() * 55;
-    const r = 36 + rng() * 28;
-    const geo = new THREE.ConeGeometry(r, h, 6);
-    const rock = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x6f8298, roughness: 0.92, flatShading: true }));
-    const snow = new THREE.Mesh(
-      new THREE.ConeGeometry(r * 0.46, h * 0.38, 6),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, flatShading: true }),
-    );
-    snow.position.y = h * 0.34;
-    const peak = new THREE.Group();
-    peak.add(rock, snow);
-    const ang = (i / 9) * Math.PI * 2;
-    peak.position.set(Math.cos(ang) * (170 + rng() * 50), h * 0.22 - 6, Math.sin(ang) * (170 + rng() * 50) + 140);
-    group.add(peak);
-  }
-  return group;
-}
-
-function roadTexture(): THREE.CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext("2d")!;
-  ctx.fillStyle = "#6d727a";
-  ctx.fillRect(0, 0, 256, 256);
+function asphaltTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#5c6168";
+  ctx.fillRect(0, 0, 256, 512);
   for (let i = 0; i < 900; i++) {
-    const g = 90 + Math.random() * 40;
-    ctx.fillStyle = `rgba(${g},${g},${g + 4},0.35)`;
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+    const shade = 80 + Math.random() * 40;
+    ctx.fillStyle = `rgba(${shade},${shade},${shade + 4},0.35)`;
+    ctx.fillRect(Math.random() * 256, Math.random() * 512, 2, 2);
   }
   ctx.fillStyle = "#f4f7fb";
-  ctx.fillRect(10, 0, 10, 256);
-  ctx.fillRect(236, 0, 10, 256);
-  ctx.fillStyle = "#f0d36a";
-  for (let y = 0; y < 256; y += 42) ctx.fillRect(122, y, 12, 24);
-  const tex = new THREE.CanvasTexture(c);
+  ctx.fillRect(10, 0, 10, 512);
+  ctx.fillRect(236, 0, 10, 512);
+  ctx.fillStyle = "#f2f5f8";
+  for (let y = 0; y < 512; y += 64) ctx.fillRect(122, y, 12, 34);
+  const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-function makeRoad(track: Track, course: CourseDef): THREE.Mesh {
-  const frames = track.frames;
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-  let vert = 0;
-  for (let i = 0; i < frames.length; i++) {
-    const fr = frames[i];
-    if (inGap(course, track, fr.s) && i > 0 && i < frames.length - 1) continue;
-    const half = fr.width * 0.5;
-    const l = fr.pos.clone().addScaledVector(fr.right, -half).addScaledVector(fr.up, 0.02);
-    const r = fr.pos.clone().addScaledVector(fr.right, half).addScaledVector(fr.up, 0.02);
-    positions.push(l.x, l.y, l.z, r.x, r.y, r.z);
-    normals.push(fr.up.x, fr.up.y, fr.up.z, fr.up.x, fr.up.y, fr.up.z);
-    const v = fr.s / 8;
-    uvs.push(0, v, 1, v);
-    if (vert >= 2) {
-      const a = vert - 2;
-      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-    }
-    vert += 2;
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
-  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  const mesh = new THREE.Mesh(
-    geo,
-    new THREE.MeshStandardMaterial({ map: roadTexture(), roughness: 0.86, metalness: 0.02 }),
-  );
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-function makeShoulders(track: Track): THREE.Mesh {
-  const positions: number[] = [];
-  const colors: number[] = [];
-  const indices: number[] = [];
-    const snow = new THREE.Color("#f7fbff");
-    const rock = new THREE.Color("#c5d0c4");
-  let vert = 0;
-  for (let i = 0; i < track.frames.length; i++) {
-    const fr = track.frames[i];
-    const half = fr.width * 0.5;
-    const pts = [
-      fr.pos.clone().addScaledVector(fr.right, -half - 16).addScaledVector(fr.up, -2.4),
-      fr.pos.clone().addScaledVector(fr.right, -half).addScaledVector(fr.up, -0.02),
-      fr.pos.clone().addScaledVector(fr.right, half).addScaledVector(fr.up, -0.02),
-      fr.pos.clone().addScaledVector(fr.right, half + 16).addScaledVector(fr.up, -2.8),
-    ];
-    for (let k = 0; k < 4; k++) {
-      positions.push(pts[k].x, pts[k].y, pts[k].z);
-      const col = k === 0 || k === 3 ? rock : snow;
-      colors.push(col.r, col.g, col.b);
-    }
-    if (i > 0) {
-      const a = vert - 4;
-      for (let k = 0; k < 3; k++) {
-        indices.push(a + k, a + k + 4, a + k + 1, a + k + 1, a + k + 4, a + k + 5);
-      }
-    }
-    vert += 4;
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }));
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-function scatter(
-  track: Track,
-  sources: THREE.Group[],
-  count: number,
-  height: number,
-  minLat: number,
-  maxLat: number,
-  seed: number,
-): THREE.Group {
-  const group = new THREE.Group();
-  const rng = mulberry32(seed);
-  const prepared = sources.map((src) => {
-    fitHeight(src, height);
-    enableShadows(src);
-    return collectParts(src);
-  });
-  const per = Math.ceil(count / prepared.length);
-  for (let sIdx = 0; sIdx < prepared.length; sIdx++) {
-  for (let p = 0; p < prepared[sIdx].length; p++) {
-    const geo = prepared[sIdx][p].geometry;
-    const mat = prepared[sIdx][p].material;
-    const inst = new THREE.InstancedMesh(geo, mat, per);
-    inst.castShadow = true;
-    inst.receiveShadow = true;
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < per; i++) {
-      const s = rng() * track.length;
-      const fr = track.frameAt(s);
-      const side = rng() > 0.5 ? 1 : -1;
-      const lat = side * (fr.width * 0.5 + minLat + rng() * (maxLat - minLat));
-      const pos = fr.pos.clone().addScaledVector(fr.right, lat).addScaledVector(fr.up, -0.4 - rng() * 1.2);
-      dummy.position.copy(pos);
-      dummy.rotation.set(0, rng() * Math.PI * 2, 0);
-      const sc = 0.82 + rng() * 0.45;
-      dummy.scale.setScalar(sc);
-      dummy.updateMatrix();
-      inst.setMatrixAt(i, dummy.matrix);
-    }
-    inst.instanceMatrix.needsUpdate = true;
-    group.add(inst);
-  }
-  }
-  return group;
-}
-
-function placeFences(track: Track, farm: THREE.Group, kenney: THREE.Group): THREE.Group {
-  const group = new THREE.Group();
-  fitHeight(farm, 1.15);
-  fitHeight(kenney, 1.05);
-  enableShadows(farm);
-  enableShadows(kenney);
-  for (let s = 8; s < track.length - 8; s += 6.2) {
-    const fr = track.frameAt(s);
-    for (const side of [-1, 1]) {
-      const piece = (s / 6) % 2 < 1 ? farm.clone(true) : kenney.clone(true);
-      const lat = side * (fr.width * 0.5 + 1.35);
-      piece.position.copy(fr.pos).addScaledVector(fr.right, lat).addScaledVector(fr.up, -0.02);
-      const yaw = Math.atan2(fr.tangent.x, fr.tangent.z);
-      piece.rotation.set(0, yaw + Math.PI / 2, 0);
-      group.add(piece);
-    }
-  }
-  return group;
-}
-
-function placeProp(src: THREE.Group, track: Track, s: number, lat: number, height: number, yaw = 0): THREE.Group {
-  const obj = src.clone(true);
-  fitHeight(obj, height);
-  enableShadows(obj);
-  const fr = track.frameAt(s);
-  obj.position.copy(fr.pos).addScaledVector(fr.right, lat).addScaledVector(fr.up, 0.02);
-  obj.rotation.y = Math.atan2(fr.tangent.x, fr.tangent.z) + yaw;
-  return obj;
-}
-
-function makeBarrier(track: Track, s: number, lat: number): THREE.Group {
-  const g = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: 0xc9844a, roughness: 0.7 });
-  const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.05, 8), wood);
-  const postR = postL.clone();
-  postL.position.set(-0.7, 0.52, 0);
-  postR.position.set(0.7, 0.52, 0);
-  const rail = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.16, 0.12), wood);
-  rail.position.y = 0.72;
-  const rail2 = rail.clone();
-  rail2.position.y = 0.38;
-  g.add(postL, postR, rail, rail2);
-  enableShadows(g);
-  const fr = track.frameAt(s);
-  g.position.copy(fr.pos).addScaledVector(fr.right, lat);
-  g.lookAt(g.position.clone().add(fr.tangent));
-  return g;
-}
-
-function makeRamp(track: Track, s: number, lat: number, length: number): THREE.Group {
-  const g = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: 0xd7a15c, roughness: 0.62 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 0.7 });
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.16, length), wood);
-  deck.position.set(0, 0.85, 0);
-  deck.rotation.x = -0.28;
-  g.add(deck);
-  for (const x of [-1.4, 1.4]) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.5, 0.16), dark);
-    leg.position.set(x, 0.7, length * 0.28);
-    g.add(leg);
-    const brace = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, length * 0.7), dark);
-    brace.position.set(x, 0.45, 0);
-    brace.rotation.x = -0.4;
-    g.add(brace);
-  }
-  for (let i = 0; i < 6; i++) {
-    const plank = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.04, 0.28), dark);
-    plank.position.set(0, 0.55 + i * 0.12, -length * 0.35 + i * 0.55);
-    plank.rotation.x = -0.28;
-    g.add(plank);
-  }
-  enableShadows(g);
-  const fr = track.frameAt(s + length * 0.45);
-  g.position.copy(fr.pos).addScaledVector(fr.right, lat);
-  g.lookAt(g.position.clone().add(fr.tangent));
-  return g;
-}
-
-function makeBoost(track: Track, s: number, lat: number): THREE.Group {
-  const g = new THREE.Group();
-  const pad = new THREE.Mesh(
-    new THREE.BoxGeometry(2.4, 0.08, 3.2),
-    new THREE.MeshStandardMaterial({
-      color: 0x3ec6ff,
-      emissive: 0x1aa7ff,
-      emissiveIntensity: 1.6,
-      roughness: 0.25,
-      metalness: 0.2,
-    }),
-  );
-  const glow = new THREE.Mesh(
-    new THREE.BoxGeometry(2.7, 0.02, 3.5),
-    new THREE.MeshBasicMaterial({ color: 0x9aecff, transparent: true, opacity: 0.45 }),
-  );
-  glow.position.y = 0.06;
-  g.add(pad, glow);
-  const fr = track.frameAt(s);
-  g.position.copy(fr.pos).addScaledVector(fr.right, lat).addScaledVector(fr.up, 0.05);
-  g.lookAt(g.position.clone().add(fr.tangent));
-  g.userData.s = s;
-  g.userData.lat = lat;
-  return g;
-}
-
-function makeFinish(track: Track): THREE.Group {
-  const g = new THREE.Group();
-  const purple = new THREE.MeshStandardMaterial({ color: 0x7b4dff, roughness: 0.4 });
-  const left = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 4.4, 12), purple);
-  const right = left.clone();
-  left.position.set(-3.3, 2.2, 0);
-  right.position.set(3.3, 2.2, 0);
-  const banner = new THREE.Mesh(
-    new THREE.BoxGeometry(7.2, 1.1, 0.18),
-    new THREE.MeshStandardMaterial({ color: 0xf4f0ff, roughness: 0.45 }),
-  );
-  banner.position.y = 4.15;
-  const check = document.createElement("canvas");
-  check.width = 256;
-  check.height = 64;
-  const ctx = check.getContext("2d")!;
-  for (let y = 0; y < 4; y++) {
-    for (let x = 0; x < 16; x++) {
-      ctx.fillStyle = (x + y) % 2 ? "#6d3dff" : "#ffffff";
-      ctx.fillRect(x * 16, y * 16, 16, 16);
-    }
-  }
-  const tex = new THREE.CanvasTexture(check);
+function finishTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d")!;
+  ctx.clearRect(0, 0, 512, 128);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 84px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("FINISH", 256, 68);
+  const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  banner.material = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 });
-  g.add(left, right, banner);
-  enableShadows(g);
-  const fr = track.frameAt(track.length - 1);
-  g.position.copy(fr.pos);
-  g.lookAt(g.position.clone().add(fr.tangent));
-  return g;
+  return tex;
 }
 
-function makeClouds(): THREE.Group {
+function obstacleMesh(kind: string): THREE.Group {
   const group = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
-  const rng = mulberry32(99);
-  for (let i = 0; i < 10; i++) {
-    const cloud = new THREE.Group();
-    for (let k = 0; k < 4; k++) {
-      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(4 + rng() * 3, 0), mat);
-      puff.position.set((k - 1.5) * 4, rng() * 1.5, rng() * 2);
-      cloud.add(puff);
-    }
-    cloud.position.set((rng() - 0.5) * 220, 38 + rng() * 18, rng() * 260);
-    group.add(cloud);
+  if (kind === "cone") {
+    const cone = new THREE.Mesh(
+      new THREE.ConeGeometry(0.28, 0.7, 8),
+      new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: 0.55 }),
+    );
+    cone.position.y = 0.35;
+    const base = new THREE.Mesh(
+      new THREE.BoxGeometry(0.46, 0.06, 0.46),
+      new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.7 }),
+    );
+    base.position.y = 0.03;
+    group.add(cone, base);
+  } else if (kind === "hay") {
+    const bale = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.55, 0.55, 1.15, 10),
+      new THREE.MeshStandardMaterial({ color: 0xd7b15a, roughness: 0.9 }),
+    );
+    bale.rotation.z = Math.PI / 2;
+    bale.position.y = 0.55;
+    group.add(bale);
+  } else if (kind === "log") {
+    const log = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.32, 2.1, 8),
+      new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 0.86 }),
+    );
+    log.rotation.z = Math.PI / 2;
+    log.position.y = 0.3;
+    group.add(log);
+  } else if (kind === "rock") {
+    const rock = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.62, 0),
+      new THREE.MeshStandardMaterial({ color: 0x8a847c, roughness: 0.92, flatShading: true }),
+    );
+    rock.position.y = 0.4;
+    group.add(rock);
+  } else {
+    const barrier = new THREE.Mesh(
+      new THREE.BoxGeometry(2.1, 0.85, 0.38),
+      new THREE.MeshStandardMaterial({ color: 0xf2f4f7, roughness: 0.5 }),
+    );
+    barrier.position.y = 0.48;
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(2.12, 0.18, 0.4),
+      new THREE.MeshStandardMaterial({ color: 0xe23b3b, roughness: 0.5 }),
+    );
+    stripe.position.y = 0.62;
+    group.add(barrier, stripe);
   }
   return group;
 }

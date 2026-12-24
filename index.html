@@ -16,13 +16,170 @@
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="stylesheet" href="./home/styles.css" />
   </head>
   <body>
-    <div id="app">
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <defs>
+        <linearGradient id="starGoldGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#fff485"/>
+          <stop offset="42%" stop-color="#ffcc19"/>
+          <stop offset="100%" stop-color="#e38200"/>
+        </linearGradient>
+        <linearGradient id="starGrayGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#b9c0c9"/>
+          <stop offset="48%" stop-color="#858c96"/>
+          <stop offset="100%" stop-color="#585e67"/>
+        </linearGradient>
+        <linearGradient id="coinGoldOuter" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#fff07a"/>
+          <stop offset="50%" stop-color="#f7b414"/>
+          <stop offset="100%" stop-color="#c97200"/>
+        </linearGradient>
+        <linearGradient id="coinGoldInner" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#ffd53b"/>
+          <stop offset="100%" stop-color="#df8604"/>
+        </linearGradient>
+      </defs>
+    </svg>
+
+    <main class="phone-stage" id="home-screen">
+      <div class="map-layer">
+        <img class="map-bg" src="./home/assets/map-bg.jpg" alt="Alpine Mountain Level Map" />
+      </div>
+      <canvas id="snow-canvas" aria-hidden="true"></canvas>
+      <header class="top-hud">
+        <button type="button" class="hud-pill hud-pill--stars" id="hud-stars-btn" aria-label="Stars">
+          <svg class="hud-icon" viewBox="0 0 48 48" aria-hidden="true">
+            <path d="M24 3.5l6.1 12.4 13.7 2-9.9 9.6 2.3 13.6L24 34.7l-12.2 6.4 2.3-13.6-9.9-9.6 13.7-2z"
+                  fill="url(#starGoldGrad)" stroke="#703900" stroke-width="3" stroke-linejoin="round"/>
+            <path d="M24 7.5l4.2 8.5 8.6 1.3-5.4 5.2c-4.5-2.1-10.3-2.4-14.9-1.2l3.8-4.7z"
+                  fill="rgba(255,255,255,0.65)"/>
+          </svg>
+          <span class="hud-value" id="hud-stars">27</span>
+          <span class="hud-plus">+</span>
+        </button>
+        <button type="button" class="hud-pill hud-pill--coins" id="hud-coins-btn" aria-label="Coins">
+          <svg class="hud-icon" viewBox="0 0 48 48" aria-hidden="true">
+            <circle cx="24" cy="24" r="20.5" fill="url(#coinGoldOuter)" stroke="#753d00" stroke-width="2.8"/>
+            <circle cx="24" cy="24" r="15.2" fill="url(#coinGoldInner)" stroke="#b35f00" stroke-width="1.6"/>
+            <path d="M13 18c3-7 12-10 20-6-5 1-11 4-15 9z" fill="rgba(255,255,255,0.45)"/>
+            <path d="M14.5 29.5L13 19.5l6.2 4.5L24 16.5l4.8 7.5 6.2-4.5-1.5 10z"
+                  fill="#fff18a" stroke="#8a4700" stroke-width="1.8" stroke-linejoin="round"/>
+            <rect x="14.5" y="29.5" width="19" height="3.2" rx="1.4" fill="#ffe054" stroke="#8a4700" stroke-width="1.5"/>
+          </svg>
+          <span class="hud-value" id="hud-coins">1,245</span>
+          <span class="hud-plus">+</span>
+        </button>
+        <button type="button" class="hud-settings" id="hud-settings-btn" aria-label="Settings">
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <path d="M15.1 3.2h5.8l.9 3.6c.9.3 1.8.6 2.6 1.1l3.2-1.9 4.1 4.1-1.9 3.2c.5.8.8 1.7 1.1 2.6l3.6.9v5.8l-3.6.9c-.3.9-.6 1.8-1.1 2.6l1.9 3.2-4.1 4.1-3.2-1.9c-.8.5-1.7.8-2.6 1.1l-.9 3.6h-5.8l-.9-3.6c-.9-.3-1.8-.6-2.6-1.1l-3.2 1.9-4.1-4.1 1.9-3.2c-.5-.8-.8-1.7-1.1-2.6l-3.6-.9v-5.8l3.6-.9c.3-.9.6-1.8 1.1-2.6L4.3 10.1 8.4 6l3.2 1.9c.8-.5 1.7-.8 2.6-1.1l.9-3.6z"
+                  fill="#352a21" stroke="#1e1712" stroke-width="1.2" stroke-linejoin="round"/>
+            <circle cx="18" cy="18" r="5.6" fill="#eedbc0" stroke="#1e1712" stroke-width="1.5"/>
+          </svg>
+        </button>
+      </header>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      <section class="map-props" aria-label="Level Map">
+        <div class="ridge-flag ridge-flag--1" style="left: 38.5%; top: 17.2%;">
+          <svg width="22" height="28" viewBox="0 0 22 28">
+            <line x1="3.5" y1="2" x2="3.5" y2="27" stroke="#423328" stroke-width="2" stroke-linecap="round"/>
+            <path class="flag-cloth" d="M4 3 L19 7.5 L4 12 Z" fill="#df2424" stroke="#7a0e0e" stroke-width="1.2" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="ridge-flag ridge-flag--2" style="left: 44.5%; top: 13.6%;">
+          <svg width="20" height="25" viewBox="0 0 22 28">
+            <line x1="3.5" y1="2" x2="3.5" y2="27" stroke="#423328" stroke-width="2" stroke-linecap="round"/>
+            <path class="flag-cloth" d="M4 3 L18 7 L4 11.5 Z" fill="#e52b2b" stroke="#7a0e0e" stroke-width="1.2" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="locked-gate" id="locked-gate" role="button" tabindex="0" aria-label="Locked Gate: 30 stars needed">
+          <img class="locked-gate__img" src="./home/assets/locked-gate.png" alt="Locked Stone Gate" />
+          <div class="locked-gate__pill" id="gate-label">30 stars needed</div>
+        </div>
+        <div class="boss-node" id="boss-node" role="button" tabindex="0" aria-label="Boss Level 10">
+          <div class="boss-node__glow"></div>
+          <img class="boss-node__img" src="./home/assets/boss-badge.png" alt="Boss Crown Badge" />
+          <span class="boss-node__num" id="boss-num">10</span>
+        </div>
+        <div id="nodes-container"></div>
+      </section>
+      <div class="play-wrap">
+        <button type="button" class="play-btn" id="play-btn" aria-label="Play Level">
+          <span class="play-btn__inner">
+            <svg class="play-btn__icon" viewBox="0 0 64 64" aria-hidden="true">
+              <circle cx="40" cy="14" r="6.2" fill="#ffffff"/>
+              <path d="M23 26.5c2.2-3.8 6.4-5.6 11-4.8l7.6 1.4c2.8.5 4.4 3.2 3.4 5.9l-2.6 6.8 6.6 5.2c1.8 1.4 2.1 4 .7 5.8-1.4 1.8-4 2.1-5.8.7l-9.2-7.3c-1.4-1.1-1.9-3-1.2-4.6l1.8-4.4-4.7-.9-4.5 7.4 5.8 6.2c1.5 1.6 1.4 4.2-.2 5.7-1.6 1.5-4.2 1.4-5.7-.2l-8.1-8.7c-1.3-1.4-1.5-3.5-.5-5.1l5.6-9.1z" fill="#ffffff"/>
+              <path d="M21 27.5l-7.2 2.2c-1.9.6-3.9-.5-4.5-2.4-.6-1.9.5-3.9 2.4-4.5l10.3-3.1" fill="none" stroke="#ffffff" stroke-width="5.2" stroke-linecap="round"/>
+              <path d="M10 55.5L53 45.5" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+              <circle cx="19" cy="57.2" r="3.2" fill="#ffffff"/>
+              <circle cx="44" cy="51.4" r="3.2" fill="#ffffff"/>
+            </svg>
+            <span class="play-btn__text">PLAY</span>
+          </span>
+        </button>
+      </div>
+      <nav class="tab-bar" aria-label="Main Navigation">
+        <button type="button" class="tab-btn tab-btn--boards is-active" data-tab="boards">
+          <svg class="tab-btn__icon" viewBox="0 0 64 46" aria-hidden="true">
+            <path d="M4 40 L21 11 L32 27 L41 15 L60 40 Z" fill="#ffffff" stroke="#0d448f" stroke-width="3" stroke-linejoin="round"/>
+            <path d="M21 11 L27 20 L23 22 L19 18 L15 23 Z" fill="#d9f0ff"/>
+            <path d="M41 15 L47 23 L43 25 L39 21 L36 25 Z" fill="#d9f0ff"/>
+            <path d="M14 40 L25 23 L32 31 L41 19 L52 40 Z" fill="#1b6fd1" opacity="0.22"/>
+          </svg>
+          <span class="tab-btn__label">Boards</span>
+        </button>
+        <button type="button" class="tab-btn tab-btn--daily" data-tab="daily">
+          <svg class="tab-btn__icon" viewBox="0 0 56 56" aria-hidden="true">
+            <rect x="4" y="10" width="42" height="38" rx="6" fill="#ffffff" stroke="#3b2c20" stroke-width="3"/>
+            <path d="M4 16a6 6 0 0 1 6-6h30a6 6 0 0 1 6 6v6H4v-6z" fill="#e53935" stroke="#3b2c20" stroke-width="3"/>
+            <rect x="13" y="4" width="5" height="11" rx="2.5" fill="#d6dce3" stroke="#3b2c20" stroke-width="2.4"/>
+            <rect x="32" y="4" width="5" height="11" rx="2.5" fill="#d6dce3" stroke="#3b2c20" stroke-width="2.4"/>
+            <g fill="#7fa2c9">
+              <rect x="10" y="26" width="6" height="5" rx="1"/>
+              <rect x="19" y="26" width="6" height="5" rx="1"/>
+              <rect x="28" y="26" width="6" height="5" rx="1"/>
+              <rect x="10" y="34" width="6" height="5" rx="1"/>
+              <rect x="19" y="34" width="6" height="5" rx="1"/>
+              <rect x="10" y="41" width="6" height="4" rx="1"/>
+            </g>
+            <circle cx="40" cy="40" r="11" fill="#ffffff" stroke="#3b2c20" stroke-width="3"/>
+            <path d="M40 34v6.5l4.2 2.4" fill="none" stroke="#3b2c20" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span class="tab-btn__label">Daily<br/>Challenge</span>
+        </button>
+        <button type="button" class="tab-btn tab-btn--shop" data-tab="shop">
+          <svg class="tab-btn__icon" viewBox="0 0 60 48" aria-hidden="true">
+            <rect x="9" y="21" width="42" height="22" rx="2.5" fill="#9a6338" stroke="#3b2616" stroke-width="2.8"/>
+            <rect x="15" y="24" width="30" height="14" rx="2" fill="#4aa0e8" stroke="#3b2616" stroke-width="2.4"/>
+            <path d="M17 36 L25 26 M26 36 L34 26" stroke="rgba(255,255,255,0.45)" stroke-width="2.2" stroke-linecap="round"/>
+            <rect x="6" y="40" width="48" height="5" rx="2" fill="#7a4c28" stroke="#3b2616" stroke-width="2.4"/>
+            <path d="M6 21 L12 7 H48 L54 21 Z" fill="#ffffff" stroke="#3b2616" stroke-width="2.8" stroke-linejoin="round"/>
+            <path d="M12 7 H21 L18 21 H6 Z" fill="#e5322e"/>
+            <path d="M27 7 H35 L35 21 H26 Z" fill="#e5322e"/>
+            <path d="M41 7 H48 L54 21 H43 Z" fill="#e5322e"/>
+            <path d="M6 21 Q12 27 18 21 Q24 27 30 21 Q36 27 42 21 Q48 27 54 21"
+                  fill="none" stroke="#3b2616" stroke-width="2.8" stroke-linecap="round"/>
+            <path d="M6 21 Q12 26 18 21 Z" fill="#e5322e"/>
+            <path d="M18 21 Q24 26 30 21 Z" fill="#ffffff"/>
+            <path d="M30 21 Q36 26 42 21 Z" fill="#e5322e"/>
+            <path d="M42 21 Q48 26 54 21 Z" fill="#ffffff"/>
+            <path d="M6 21 L12 7 H48 L54 21" fill="none" stroke="#3b2616" stroke-width="2.8" stroke-linejoin="round"/>
+          </svg>
+          <span class="tab-btn__label">Shop</span>
+        </button>
+      </nav>
+    </main>
+
+    <div class="phone-stage race-stage" id="race-stage" hidden>
       <canvas id="view"></canvas>
       <canvas id="speedlines"></canvas>
-      <div id="ui"></div>
+      <div id="race-ui"></div>
     </div>
+
+    <div id="boot-screen">Loading the mountain…</div>
+
+    <script src="./home/app.js"></script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

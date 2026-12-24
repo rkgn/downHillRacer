@@ -1,642 +1,487 @@
 import * as THREE from "three";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { COURSES, courseById, BOARDS } from "./courses";
-import { Track, inGap, onRamp } from "./track";
-import { TUNING, detectQuality, type QualityTier } from "./tuning";
-import { clamp, damp, formatSplit } from "./math";
-import { Input } from "./input";
 import { GameAudio } from "./audio";
-import { Rider } from "./rider";
-import { Particles } from "./particles";
-import { buildWorld, type WorldBits } from "./world";
-import { UI } from "./ui";
-import { loadSave, writeSave, levelSave, totalStars, todayKey, type GhostSample, type SaveData } from "./save";
+import { RaceCourse } from "./course";
+import { drawSpeedLines, Effects } from "./effects";
+import { RaceHud, starsForTime } from "./hud";
+import { RaceInput } from "./input";
+import { clamp, damp } from "./math";
+import { RaceSim, type Racer } from "./race";
+import { RiderView, type RiderClip } from "./rider";
+import { homeStateFromSave, loadSave, writeSave, type SaveData } from "./save";
+import { RaceWorld } from "./world";
 
-type Mode = "map" | "race" | "crash" | "finish" | "fail" | "ghost";
+type HomeApi = {
+  state: unknown;
+  setState: (patch: Record<string, unknown>) => void;
+  onPlay: ((level: number) => void) | null;
+  onSelectLevel: ((level: number) => void) | null;
+  onTabChange: ((tab: string) => void) | null;
+};
+
+declare global {
+  interface Window {
+    DOWNHILL_HOME?: HomeApi;
+    __DL?: Record<string, unknown>;
+  }
+}
+
+const MODEL: Record<string, string> = {
+  hero: "./models/hero.glb",
+  girl: "./models/rival_girl.glb",
+  frost: "./models/rival_frost.glb",
+  zip: "./models/rival_zip.glb",
+};
+
+const TINT: Record<string, number | null> = {
+  hero: null,
+  girl: 0xb56bff,
+  frost: 0x7ec8ff,
+  zip: 0xffd24a,
+};
 
 export class Game {
-  private renderer: THREE.WebGLRenderer;
-  private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(TUNING.fovBase, 1, 0.1, 900);
-  private composer: EffectComposer | null = null;
-  private sun = new THREE.DirectionalLight(0xfff1d2, 2.1);
-  private input: Input;
-  private audio = new GameAudio();
-  private ui: UI;
+  private readonly debug = new URLSearchParams(location.search).has("debug");
   private save: SaveData = loadSave();
-  private tier: QualityTier = detectQuality();
-  private rider: Rider | null = null;
-  private ghostRider: Rider | null = null;
-  private track: Track | null = null;
-  private world: WorldBits | null = null;
-  private particles = new Particles();
-  private courseId = "meadow";
-  private daily = false;
-  private mode: Mode = "map";
-  private s = 0;
-  private lat = 0;
-  private latVel = 0;
-  private speed = 8;
-  private air = 0;
-  private vy = 0;
-  private time = 0;
-  private runCoins = 0;
-  private crashAge = 0;
-  private lastCrash = "";
-  private paused = false;
-  private ghostClock = 0;
-  private recording: GhostSample[] = [];
-  private recordAcc = 0;
-  private boostTimer = 0;
+  private readonly audio = new GameAudio();
+  private readonly course = new RaceCourse();
+  private sim = new RaceSim(this.course);
+  private renderer: THREE.WebGLRenderer | null = null;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(58, 9 / 16, 0.1, 980);
+  private world: RaceWorld | null = null;
+  private effects: Effects | null = null;
+  private riders = new Map<string, RiderView>();
+  private input: RaceInput | null = null;
+  private hud: RaceHud | null = null;
+  private mode: "boot" | "home" | "countdown" | "race" | "pause" | "wipeout" | "lost" | "win" = "boot";
+  private countdown = 0;
   private shake = 0;
+  private camPos = new THREE.Vector3();
+  private camLook = new THREE.Vector3();
   private last = performance.now();
-  private fpsAccum = 0;
-  private fpsFrames = 0;
-  private pixel = 1;
-  private bot = new URLSearchParams(location.search).has("bot");
-
-  constructor(
-    private canvas: HTMLCanvasElement,
-    private lines: HTMLCanvasElement,
-    uiRoot: HTMLElement,
-  ) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.tier !== "low", powerPreference: "high-performance" });
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
-    this.renderer.setClearColor(0x8ec8f5, 1);
-    this.renderer.shadowMap.enabled = this.tier !== "low";
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.scene.fog = new THREE.Fog(0xd5ecfa, 120, 420);
-    this.scene.add(new THREE.HemisphereLight(0xd7efff, 0x8aa36a, 1.15));
-    this.sun.position.set(28, 46, 12);
-    this.sun.castShadow = this.tier !== "low";
-    this.sun.shadow.mapSize.set(this.tier === "high" ? 2048 : 1024, this.tier === "high" ? 2048 : 1024);
-    this.sun.shadow.camera.near = 2;
-    this.sun.shadow.camera.far = 90;
-    this.sun.shadow.camera.left = -28;
-    this.sun.shadow.camera.right = 28;
-    this.sun.shadow.camera.top = 28;
-    this.sun.shadow.camera.bottom = -28;
-    this.scene.add(this.sun);
-    this.scene.add(this.sun.target);
-    this.scene.add(this.particles.points);
-    this.input = new Input(uiRoot);
-    this.ui = new UI(uiRoot);
-    this.bindUi();
-    this.audio.muted = this.save.muted;
-    this.resize();
-    window.addEventListener("resize", () => this.resize());
-    this.setupBloom();
-  }
+  private fps = 60;
+  private frames = 0;
+  private fpsTime = 0;
+  private autopilot = false;
+  private runCoins = 0;
+  private ended = false;
 
   async start(): Promise<void> {
-    this.rider = await Rider.load(this.save.board, false);
-    this.ghostRider = await Rider.load(this.save.board, true);
-    this.ghostRider.root.visible = false;
-    this.scene.add(this.rider.root, this.ghostRider.root);
-    this.showMap();
-    this.renderer.setAnimationLoop(() => this.frame());
-    this.exposeDebug();
+    this.audio.muted = this.save.muted;
+    this.bindHome();
+    await this.loadRiders();
+    this.buildRaceView();
+    this.showHome();
+    const boot = document.getElementById("boot-screen");
+    if (boot) boot.hidden = true;
+    if (this.debug) this.installDebug();
+    this.last = performance.now();
+    requestAnimationFrame(this.frame);
   }
 
-  private bindUi(): void {
-    this.ui.onPlay = (id, daily) => void this.begin(id, daily);
-    this.ui.onRetry = () => void this.begin(this.courseId, this.daily);
-    this.ui.onNext = () => {
-      const course = courseById(this.courseId);
-      const next = COURSES.find((c) => c.index === course.index + 1);
-      if (next && totalStars(this.save) >= next.starsRequired) void this.begin(next.id, false);
-      else this.showMap();
-    };
-    this.ui.onMap = () => this.showMap();
-    this.ui.onGhost = () => this.watchGhost();
-    this.ui.onMute = () => {
-      this.save.muted = !this.save.muted;
-      this.audio.setMuted(this.save.muted);
-      writeSave(this.save);
-      this.showMap();
-    };
-    this.ui.onPause = () => {
-      if (this.mode !== "race") return;
-      this.paused = true;
-      this.ui.showPause();
-    };
-    this.ui.onResume = () => {
-      this.paused = false;
-      this.ui.showRace();
-    };
-    this.ui.onTuck = (held) => this.input.setTuckHeld(held);
-    this.ui.onScreen = (screen) => {
-      if (screen === "boards") this.ui.showBoards(this.save);
-      if (screen === "daily") this.ui.showDaily(this.save);
-      if (screen === "shop") this.ui.showShop(this.save);
-    };
-    this.ui.onBuy = (id) => {
-      const board = BOARDS.find((b) => b.id === id);
-      if (!board || this.save.ownedBoards.includes(id) || this.save.coins < board.cost) return;
-      this.save.coins -= board.cost;
-      this.save.ownedBoards.push(id);
-      this.save.board = id;
-      writeSave(this.save);
-      this.rider?.setBoard(id);
-      this.ui.showBoards(this.save);
-    };
-    this.ui.onEquip = (id) => {
-      if (!this.save.ownedBoards.includes(id)) return;
-      this.save.board = id;
-      writeSave(this.save);
-      this.rider?.setBoard(id);
-      this.ui.showBoards(this.save);
-    };
-    this.input.onTap = () => {
+  private bindHome(): void {
+    const home = window.DOWNHILL_HOME;
+    if (!home) return;
+    home.setState(homeStateFromSave(this.save));
+    home.onPlay = () => {
       this.audio.unlock();
-      if ((this.mode === "crash" && this.crashAge > TUNING.crashLock) || this.mode === "fail") {
-        void this.begin(this.courseId, this.daily);
-      }
+      void this.beginRace();
     };
+    home.onSelectLevel = () => undefined;
+    home.onTabChange = () => undefined;
   }
 
-  private showMap(): void {
-    this.mode = "map";
-    this.paused = false;
-    if (this.world) this.world.root.visible = false;
-    if (this.rider) this.rider.root.visible = false;
-    if (this.ghostRider) this.ghostRider.root.visible = false;
-    this.ui.showMap(this.save);
-    this.camera.position.set(0, 8, 18);
-    this.camera.lookAt(0, 2, 0);
+  private async loadRiders(): Promise<void> {
+    const ids = ["hero", "girl", "frost", "zip"] as const;
+    await Promise.all(ids.map(async (id) => {
+      const rider = new RiderView(id, TINT[id]);
+      await rider.load(MODEL[id], "./models/board.glb");
+      this.riders.set(id, rider);
+      this.scene.add(rider.root);
+    }));
   }
 
-  private async begin(courseId: string, daily: boolean): Promise<void> {
-    this.audio.unlock();
-    this.audio.ui();
-    const course = courseById(courseId);
-    if (!daily && totalStars(this.save) < course.starsRequired) return;
-    this.courseId = courseId;
-    this.daily = daily;
-    this.track = new Track(course.points);
-    if (this.world) this.scene.remove(this.world.root);
-    this.world = await buildWorld(course, this.track, this.tier);
-    this.scene.add(this.world.root);
-    this.s = 4;
-    this.lat = 0;
-    this.latVel = 0;
-    this.speed = 10;
-    this.air = 0;
-    this.vy = 0;
-    this.time = 0;
-    this.runCoins = 0;
-    this.recording = [];
-    this.recordAcc = 0;
-    this.boostTimer = 0;
-    this.crashAge = 0;
-    this.paused = false;
-    this.mode = "race";
-    this.input.reset();
-    this.rider?.resetPose();
-    if (this.rider) this.rider.root.visible = true;
-    const ghost = levelSave(this.save, courseId).ghost;
-    if (this.ghostRider) this.ghostRider.root.visible = !!ghost && !daily;
-    this.ui.showRace();
-    this.placeRider();
-  }
+  private buildRaceView(): void {
+    const stage = document.getElementById("race-stage")!;
+    const canvas = document.querySelector<HTMLCanvasElement>("#view")!;
+    const lines = document.querySelector<HTMLCanvasElement>("#speedlines")!;
+    const ui = document.querySelector<HTMLElement>("#race-ui")!;
+    const low = this.save.lowQuality || new URLSearchParams(location.search).get("quality") === "low";
+    this.save.lowQuality = low;
 
-  private watchGhost(): void {
-    const ghost = levelSave(this.save, this.courseId).ghost;
-    if (!ghost || !this.ghostRider) return;
-    this.mode = "ghost";
-    this.ghostClock = 0;
-    this.ghostRider.root.visible = true;
-    if (this.rider) this.rider.root.visible = false;
-    this.ui.showRace();
-  }
-
-  private frame(): void {
-    const now = performance.now();
-    let dt = Math.min(0.033, (now - this.last) / 1000);
-    this.last = now;
-    this.adapt(dt);
-    if (this.mode === "map") {
-      this.renderer.render(this.scene, this.camera);
-      return;
-    }
-    if (!this.paused) this.step(dt);
-    this.drawSpeedLines();
-    if (this.composer && this.tier !== "low") this.composer.render();
-    else this.renderer.render(this.scene, this.camera);
-  }
-
-  private step(dt: number): void {
-    if (!this.track || !this.rider) return;
-    const course = courseById(this.courseId);
-    if (this.mode === "ghost") {
-      this.ghostClock += dt;
-      this.playGhost(this.ghostClock);
-      this.followCamera(dt, true);
-      return;
-    }
-    if (this.mode === "crash") {
-      this.crashAge += dt;
-      this.tumble(dt);
-      this.particles.update(dt);
-      this.followCamera(dt, false);
-      return;
-    }
-    if (this.mode !== "race") {
-      this.particles.update(dt);
-      return;
-    }
-
-    this.input.update(dt);
-    if (this.bot) this.driveBot();
-    const tuck = this.input.tuck;
-    const fr = this.track.frameAt(this.s);
-    const slope = Math.max(0, -fr.tangent.y);
-    const cap = (tuck ? TUNING.maxSpeedTuck : TUNING.maxSpeed) + (this.boostTimer > 0 ? TUNING.boostCap : 0);
-    const drag = TUNING.drag * (tuck ? TUNING.tuckDrag : 1);
-    this.speed += (TUNING.basePush + slope * TUNING.gravity - drag * this.speed * this.speed) * dt;
-    this.speed = clamp(this.speed, 4, cap);
-    const grip = TUNING.grip * (tuck ? TUNING.tuckGrip : 1);
-    this.latVel += this.input.steer * TUNING.steerAccel * dt;
-    this.latVel += fr.curv * this.speed * this.speed * 0.012 * dt;
-    this.latVel *= Math.exp(-grip * dt);
-    this.lat += this.latVel * dt;
-    this.s += this.speed * dt;
-    this.time += dt;
-    this.boostTimer = Math.max(0, this.boostTimer - dt);
-
-    const grounded = this.air <= 0.02 && this.vy <= 0.1;
-    if (grounded && onRamp(course, this.track, this.s, this.lat) && this.vy <= 0.2) {
-      this.vy = TUNING.rampLift + this.speed * TUNING.rampBoost * 0.15;
-      this.air = 0.05;
-      this.audio.jump();
-    }
-    if (this.air > 0 || this.vy > 0) {
-      this.vy -= 22 * dt;
-      this.air += this.vy * dt;
-      if (this.air <= 0) {
-        this.air = 0;
-        this.vy = 0;
-        if (inGap(course, this.track, this.s)) {
-          this.crash("Missed the gap");
-          return;
-        }
-      }
-    } else if (inGap(course, this.track, this.s)) {
-      this.vy = -1;
-      this.air = 0.01;
-    }
-
-    if (this.air < TUNING.fallDepth * -1) {
-      this.crash("Fell off the mountain");
-      return;
-    }
-    const half = fr.width * 0.5 - TUNING.edgeGrace;
-    if (this.air < 0.35 && Math.abs(this.lat) > half) {
-      this.crash("Off the road");
-      return;
-    }
-    if (this.hitObstacle(course)) {
-      this.crash("Hit an obstacle");
-      return;
-    }
-    this.collectBoost(course);
-
-    if (this.s >= this.track.length - 2) {
-      this.finish();
-      return;
-    }
-
-    this.record(dt);
-    this.playGhost(this.time);
-    this.placeRider();
-    this.rider.update(dt, this.input.steer, tuck, this.air > 0.05, this.speed);
-    if (this.ghostRider?.root.visible) this.ghostRider.update(dt, 0, false, false, this.speed);
-    this.updateMovers();
-    if (Math.abs(this.input.steer) > 0.25 && this.air < 0.05) {
-      const p = this.track.point(this.s, this.lat, 0.05);
-      this.particles.spray(p, fr.right, 0xf4fbff);
-      this.audio.carve(Math.abs(this.input.steer));
-    }
-    this.particles.update(dt);
-    this.audio.setSpeed(this.speed, TUNING.maxSpeedTuck);
-    this.followCamera(dt, false);
-    this.sun.position.copy(this.rider.root.position).add(new THREE.Vector3(18, 32, 10));
-    this.sun.target.position.copy(this.rider.root.position);
-    const sky = this.world?.root.children[0];
-    if (sky) sky.position.copy(this.camera.position);
-    this.paintHud();
-  }
-
-  private driveBot(): void {
-    if (!this.track) return;
-    const course = courseById(this.courseId);
-    const track = this.track;
-    let target = 0;
-    for (const ob of course.obstacles) {
-      const os = ob.at * track.length;
-      if (os - this.s < 18 && os - this.s > -2) target = ob.lat > 0 ? -1.6 : 1.6;
-    }
-    for (const mover of course.movers) {
-      const os = mover.at * track.length;
-      if (os - this.s < 16 && os - this.s > -2) {
-        const lat = Math.sin(this.time * mover.speed + mover.phase) * mover.amp;
-        target = lat > 0 ? -1.8 : 1.8;
-      }
-    }
-    this.input.steer = clamp((target - this.lat) * 0.45 - this.latVel * 0.08, -1, 1);
-    const upcomingGap = course.gaps.some((g) => {
-      const gs = g.at * track.length;
-      return gs - this.s < 10 && gs - this.s > 0;
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: !low,
+      powerPreference: "high-performance",
+      alpha: false,
     });
-    this.input.setTuckHeld(upcomingGap || this.speed < 22);
-  }
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1 : 1.5));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.shadowMap.enabled = !low;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.setClearColor(0x8ec8f5, 1);
 
-  private hitObstacle(course: ReturnType<typeof courseById>): boolean {
-    if (!this.track || this.air > 0.85) return false;
-    for (const ob of course.obstacles) {
-      const os = ob.at * this.track.length;
-      if (Math.abs(this.s - os) < 1.3 && Math.abs(this.lat - ob.lat) < ob.span) return true;
-    }
-    if (this.world) {
-      for (const mover of this.world.movers) {
-        const os = mover.at * this.track.length;
-        const lat = Math.sin(this.time * mover.speed + mover.phase) * mover.amp;
-        if (Math.abs(this.s - os) < 1.4 && Math.abs(this.lat - lat) < 1.3) return true;
-      }
-    }
-    return false;
-  }
+    this.scene.fog = new THREE.Fog(0xc5def2, 48, low ? 160 : 230);
+    this.world = new RaceWorld(this.course, { low });
+    this.scene.add(this.world.group);
+    this.effects = new Effects(low);
+    this.scene.add(this.effects.group);
 
-  private collectBoost(course: ReturnType<typeof courseById>): void {
-    if (!this.track) return;
-    for (const boost of course.boosts) {
-      const bs = boost.at * this.track.length;
-      if (Math.abs(this.s - bs) < 1.8 && Math.abs(this.lat - boost.lat) < 1.5 && this.boostTimer <= 0) {
-        this.speed += TUNING.boostAdd;
-        this.boostTimer = 0.8;
-        this.runCoins += 8;
-        this.audio.boost();
-        this.particles.burst(this.track.point(this.s, this.lat, 0.4), 16, 0x7af0ff, 4, 0.5, 3);
-      }
-    }
-  }
-
-  private crash(reason: string): void {
-    this.mode = "crash";
-    this.lastCrash = reason;
-    this.crashAge = 0;
-    this.shake = 0.55;
-    this.audio.crash();
-    this.rider?.playCrash();
-    if (this.rider && this.track) {
-      const p = this.track.point(this.s, this.lat, 0.4);
-      this.particles.burst(p, 28, 0xd7a15c, 7, 0.9, 5);
-      this.particles.burst(p, 18, 0xffffff, 5, 0.7, 4);
-    }
-    const course = courseById(this.courseId);
-    const pace = this.paceDelta(course.starTimes.two);
-    this.ui.showCrash(`${reason} · ${formatSplit(pace)} vs 2 stars`);
-  }
-
-  private finish(): void {
-    const course = courseById(this.courseId);
-    this.rider?.playCelebrate();
-    if (this.time > course.starTimes.one) {
-      this.mode = "fail";
-      const rec = levelSave(this.save, course.id);
-      if (rec.bestTime == null || this.time < rec.bestTime) {
-        rec.bestTime = this.time;
-        rec.ghost = this.recording.slice();
-      }
-      writeSave(this.save);
-      this.ui.showFail(this.time, course.starTimes.one);
-      return;
-    }
-    const stars = this.time <= course.starTimes.three ? 3 : this.time <= course.starTimes.two ? 2 : 1;
-    const rec = levelSave(this.save, course.id);
-    const isBest = rec.bestTime == null || this.time < rec.bestTime;
-    rec.stars = Math.max(rec.stars, stars);
-    if (isBest) {
-      rec.bestTime = this.time;
-      rec.ghost = this.recording.slice();
-    }
-    const coins = 40 + stars * 35 + this.runCoins;
-    this.save.coins += coins;
-    if (this.daily) {
-      const key = todayKey();
-      if (this.save.dailyKey !== key) {
-        this.save.dailyKey = key;
-        this.save.dailyBest = this.time;
-      } else if (this.save.dailyBest == null || this.time < this.save.dailyBest) {
-        this.save.dailyBest = this.time;
-      }
-    }
-    writeSave(this.save);
-    this.mode = "finish";
-    this.audio.star(stars);
-    this.ui.showResults({
-      level: course.index,
-      time: this.time,
-      stars,
-      best: rec.bestTime,
-      isBest,
-      coins,
-      targets: course.starTimes,
-      hasGhost: !!rec.ghost,
+    this.input = new RaceInput(stage);
+    this.hud = new RaceHud(ui, {
+      onRetry: () => void this.beginRace(),
+      onNext: () => this.showHome(),
+      onPause: () => this.pause(),
+      onResume: () => this.resume(),
+      onQuality: () => this.toggleQuality(),
     });
-  }
 
-  private record(dt: number): void {
-    this.recordAcc += dt;
-    const step = 1 / TUNING.ghostHz;
-    if (this.recordAcc < step) return;
-    this.recordAcc -= step;
-    this.recording.push([this.s, this.lat, this.air, this.input.steer]);
-  }
-
-  private playGhost(time: number): void {
-    const ghost = levelSave(this.save, this.courseId).ghost;
-    if (!ghost || !this.ghostRider || !this.track || ghost.length < 2) return;
-    const idx = clamp(time * TUNING.ghostHz, 0, ghost.length - 1);
-    const i = Math.floor(idx);
-    const f = idx - i;
-    const a = ghost[i];
-    const b = ghost[Math.min(ghost.length - 1, i + 1)];
-    const s = a[0] + (b[0] - a[0]) * f;
-    const lat = a[1] + (b[1] - a[1]) * f;
-    const air = a[2] + (b[2] - a[2]) * f;
-    const fr = this.track.frameAt(s);
-    this.ghostRider.root.position.copy(fr.pos).addScaledVector(fr.right, lat + 0.15).addScaledVector(fr.up, air + 0.02);
-    this.ghostRider.root.quaternion.setFromRotationMatrix(basis(fr.tangent, fr.up));
-  }
-
-  private placeRider(): void {
-    if (!this.track || !this.rider) return;
-    const fr = this.track.frameAt(this.s);
-    this.rider.root.position.copy(fr.pos).addScaledVector(fr.right, this.lat).addScaledVector(fr.up, this.air + 0.02);
-    this.rider.root.quaternion.setFromRotationMatrix(basis(fr.tangent, fr.up));
-  }
-
-  private followCamera(dt: number, ghostCam: boolean): void {
-    const subject = ghostCam ? this.ghostRider?.root : this.rider?.root;
-    if (!subject || !this.track) return;
-    const s = ghostCam ? this.track.frames[0].s : this.s;
-    const fr = this.track.frameAt(ghostCam ? this.s : this.s);
-    void s;
-    const back = TUNING.camBack + this.speed * 0.04;
-    const desired = subject.position.clone().addScaledVector(fr.tangent, -back).addScaledVector(fr.up, TUNING.camHeight).addScaledVector(fr.right, -1.15 - this.lat * 0.05);
-    this.camera.position.lerp(desired, 1 - Math.exp(-6 * dt));
-    if (this.shake > 0) {
-      this.camera.position.x += (Math.random() - 0.5) * this.shake;
-      this.camera.position.y += (Math.random() - 0.5) * this.shake;
-      this.shake = Math.max(0, this.shake - dt);
-    }
-    const look = subject.position.clone().addScaledVector(fr.tangent, TUNING.camLook).addScaledVector(fr.up, 1.1);
-    this.camera.lookAt(look);
-    const targetFov = TUNING.fovBase + (this.speed / TUNING.maxSpeedTuck) * TUNING.fovKick;
-    this.camera.fov = damp(this.camera.fov, targetFov, 4, dt);
-    this.camera.updateProjectionMatrix();
-  }
-
-  private tumble(dt: number): void {
-    if (!this.rider) return;
-    this.rider.root.position.y += (1.2 - this.crashAge) * dt * 2;
-    this.rider.root.rotation.x += dt * 4.5;
-    this.rider.root.rotation.z += dt * 3.2;
-    this.rider.update(dt, 0, false, true, 0);
-  }
-
-  private updateMovers(): void {
-    if (!this.world || !this.track) return;
-    for (const mover of this.world.movers) {
-      const lat = Math.sin(this.time * mover.speed + mover.phase) * mover.amp;
-      const fr = this.track.frameAt(mover.at * this.track.length);
-      mover.mesh.position.copy(fr.pos).addScaledVector(fr.right, lat).addScaledVector(fr.up, 0.05);
-    }
-  }
-
-  private paintHud(): void {
-    const course = courseById(this.courseId);
-    const progress = this.track ? this.s / this.track.length : 0;
-    const target = this.time <= course.starTimes.three * Math.max(progress, 0.08) ? course.starTimes.three
-      : this.time <= course.starTimes.two * Math.max(progress, 0.08) ? course.starTimes.two
-      : course.starTimes.one;
-    const delta = this.paceDelta(target);
-    const label = `${delta <= 0 ? "AHEAD" : "BEHIND"} ${formatSplit(delta)}`;
-    const earned = this.time < course.starTimes.three ? 3 : this.time < course.starTimes.two ? 2 : this.time < course.starTimes.one ? 1 : 0;
-    const stars = `${"★".repeat(earned)}${"☆".repeat(3 - earned)}<br><small>${formatShort(course.starTimes.three)} · ${formatShort(course.starTimes.two)}</small>`;
-    this.ui.updateHud(this.time, this.save.coins + this.runCoins, this.speed, label, delta <= 0 ? "" : "behind", stars);
-  }
-
-  private paceDelta(target: number): number {
-    if (!this.track) return 0;
-    const progress = clamp(this.s / this.track.length, 0.02, 1);
-    return this.time - target * progress;
-  }
-
-  private drawSpeedLines(): void {
-    const ctx = this.lines.getContext("2d");
-    if (!ctx) return;
-    const w = this.lines.width;
-    const h = this.lines.height;
-    ctx.clearRect(0, 0, w, h);
-    if (this.mode !== "race" || this.speed < 16) return;
-    const intensity = clamp((this.speed - 16) / 24, 0, 1);
-    ctx.strokeStyle = `rgba(255,255,255,${0.08 + intensity * 0.22})`;
-    ctx.lineWidth = 2;
-    const cx = w * 0.5;
-    const cy = h * 0.42;
-    for (let i = 0; i < 18; i++) {
-      const a = (i / 18) * Math.PI * 2 + this.time;
-      const r0 = Math.min(w, h) * (0.18 + (i % 3) * 0.04);
-      const r1 = r0 + 40 + intensity * 90;
-      ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
-      ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
-      ctx.stroke();
-    }
+    const resize = () => this.resize();
+    window.addEventListener("resize", resize);
+    this.resize();
+    void lines;
   }
 
   private resize(): void {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    const cap = TUNING.pixelRatio[this.tier];
-    this.pixel = Math.min(cap, window.devicePixelRatio || 1);
-    this.renderer.setPixelRatio(this.pixel);
-    this.renderer.setSize(w, h, false);
-    this.composer?.setSize(w, h);
-    this.camera.aspect = w / h;
+    const stage = document.getElementById("race-stage")!;
+    const canvas = document.querySelector<HTMLCanvasElement>("#view")!;
+    const lines = document.querySelector<HTMLCanvasElement>("#speedlines")!;
+    const w = stage.clientWidth || window.innerWidth;
+    const h = stage.clientHeight || window.innerHeight;
+    this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
-    this.lines.width = Math.floor(w * this.pixel);
-    this.lines.height = Math.floor(h * this.pixel);
+    this.renderer?.setSize(w, h, false);
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    lines.width = Math.round(w * dpr);
+    lines.height = Math.round(h * dpr);
+    lines.style.width = `${w}px`;
+    lines.style.height = `${h}px`;
   }
 
-  private adapt(dt: number): void {
-    this.fpsAccum += dt;
-    this.fpsFrames++;
-    if (this.fpsAccum < 1.2) return;
-    const fps = this.fpsFrames / this.fpsAccum;
-    this.fpsAccum = 0;
-    this.fpsFrames = 0;
-    if (fps < 48 && this.pixel > 1) {
-      this.pixel = Math.max(1, this.pixel - 0.15);
-      this.renderer.setPixelRatio(this.pixel);
-      this.composer?.setPixelRatio(this.pixel);
+  private showHome(): void {
+    this.mode = "home";
+    this.ended = false;
+    document.body.classList.remove("racing");
+    const home = document.getElementById("home-screen");
+    const stage = document.getElementById("race-stage");
+    if (home) home.hidden = false;
+    if (stage) stage.hidden = true;
+    this.hud?.hideOverlay();
+    this.hud?.setHudVisible(false);
+    window.DOWNHILL_HOME?.setState(homeStateFromSave(this.save));
+    this.audio.setSpeed(0, 1);
+  }
+
+  private async beginRace(): Promise<void> {
+    this.sim.reset();
+    this.runCoins = this.save.coins;
+    this.ended = false;
+    this.autopilot = false;
+    this.input?.reset();
+    this.mode = "countdown";
+    this.countdown = 3.2;
+    document.body.classList.add("racing");
+    const home = document.getElementById("home-screen");
+    const stage = document.getElementById("race-stage");
+    if (home) home.hidden = true;
+    if (stage) stage.hidden = false;
+    this.resize();
+    this.hud?.hideOverlay();
+    this.hud?.setHudVisible(true);
+    this.hud?.showCountdown("3");
+    for (const rider of this.riders.values()) {
+      rider.play("Idle", 0);
+      rider.setFace("Determined");
+    }
+    this.syncViews(0);
+    this.snapCamera();
+  }
+
+  private pause(): void {
+    if (this.mode !== "race") return;
+    this.mode = "pause";
+    this.hud?.showPause(this.save.lowQuality);
+  }
+
+  private resume(): void {
+    if (this.mode !== "pause") return;
+    this.mode = "race";
+    this.hud?.hideOverlay();
+  }
+
+  private toggleQuality(): void {
+    this.save.lowQuality = !this.save.lowQuality;
+    writeSave(this.save);
+    location.reload();
+  }
+
+  private frame = (now: number): void => {
+    const rawDt = (now - this.last) / 1000;
+    const dt = clamp(rawDt, 0, 0.05);
+    this.last = now;
+    this.frames += 1;
+    this.fpsTime += rawDt;
+    if (this.fpsTime >= 0.5) {
+      this.fps = this.frames / this.fpsTime;
+      this.frames = 0;
+      this.fpsTime = 0;
+      document.body.dataset.fps = this.fps.toFixed(1);
+    }
+
+    if (this.mode === "countdown") {
+      this.countdown -= dt;
+      const label = this.countdown > 2.1 ? "3" : this.countdown > 1.1 ? "2" : this.countdown > 0.15 ? "1" : "GO";
+      this.hud?.showCountdown(label);
+      if (this.countdown <= -0.35) {
+        this.hud?.showCountdown(null);
+        this.mode = "race";
+        this.sim.start();
+      }
+      this.syncViews(dt);
+      this.hud?.update(0, this.sim.placeOf("hero"), this.runCoins);
+      this.render(dt);
+    } else if (this.mode === "race") {
+      const input = this.input?.consume() ?? { steer: 0, jump: false, tuck: false };
+      this.sim.update(dt, input, this.autopilot);
+      this.handleEvents();
+      this.syncViews(dt);
+      this.hud?.update(this.sim.time, this.sim.placeOf("hero"), this.runCoins + this.sim.coins);
+      this.audio.setSpeed(this.sim.player.speed, 28);
+      this.checkEnd();
+      this.render(dt);
+    } else if (this.mode === "wipeout" || this.mode === "win" || this.mode === "lost" || this.mode === "pause") {
+      this.syncViews(dt);
+      this.render(dt);
+    }
+
+    requestAnimationFrame(this.frame);
+  };
+
+  private handleEvents(): void {
+    const player = this.sim.player;
+    const pose = this.sim.worldOf(player);
+    for (const event of this.sim.events) {
+      if (event.id !== "hero" && event.type !== "crash") continue;
+      if (event.type === "boost") {
+        this.audio.boost();
+        this.effects?.boost(pose.position);
+      } else if (event.type === "land") {
+        this.effects?.land(pose.position);
+      } else if (event.type === "bump") {
+        this.shake = 0.28;
+        this.audio.carve(1);
+      } else if (event.type === "coin") {
+        this.audio.ui();
+        this.effects?.coin(pose.position);
+      } else if (event.type === "crash" && event.id === "hero") {
+        this.audio.crash();
+        this.shake = 0.55;
+        this.effects?.wipeout(pose.position);
+      }
+    }
+    if (player.speed > 10 && !player.air && !player.crashed) this.effects?.dust(pose.position, player.speed);
+  }
+
+  private checkEnd(): void {
+    if (this.ended) return;
+    const player = this.sim.player;
+    if (player.crashed) {
+      this.ended = true;
+      this.mode = "wipeout";
+      const rider = this.riders.get("hero");
+      rider?.play("Crash", 0.08);
+      rider?.setFace("Surprised");
+      const stars = this.save.levels["9"]?.stars ?? 0;
+      this.hud?.setHudVisible(false);
+      this.hud?.showWipeout(this.sim.time, stars >= 2 ? "Keep the racing line" : "0.8s from 2 stars");
+      return;
+    }
+    if (!player.finished) return;
+    this.ended = true;
+    const place = this.sim.placeOf("hero");
+    if (place === 1) {
+      this.mode = "win";
+      const stars = starsForTime(player.finishTime);
+      const prev = this.save.levels["9"];
+      const best = prev.bestTime === null || player.finishTime < prev.bestTime;
+      const gained = 40 + stars * 30 + this.sim.coins * 5;
+      this.save.coins += gained;
+      this.save.levels["9"] = {
+        stars: Math.max(prev.stars, stars),
+        bestTime: best ? player.finishTime : prev.bestTime,
+        status: "completed",
+      };
+      writeSave(this.save);
+      const rider = this.riders.get("hero");
+      rider?.play("Celebrate", 0.12);
+      rider?.setFace("Excited");
+      this.effects?.confetti(this.sim.worldOf(player).position);
+      this.audio.star(stars);
+      this.hud?.setHudVisible(false);
+      this.hud?.showWin(player.finishTime, stars, gained, best);
+    } else {
+      this.mode = "lost";
+      this.riders.get("hero")?.setFace("Disappointed");
+      this.hud?.setHudVisible(false);
+      this.hud?.showLost(place, player.finishTime);
     }
   }
 
-  private setupBloom(): void {
-    if (this.tier === "low") return;
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.28, 0.6, 0.82);
-    this.composer.addPass(bloom);
-    this.composer.addPass(new OutputPass());
+  private syncViews(dt: number): void {
+    for (const racer of this.sim.racers) {
+      const view = this.riders.get(racer.id);
+      if (!view) continue;
+      const pose = this.sim.worldOf(racer);
+      view.root.position.copy(pose.position);
+      view.root.rotation.y = pose.yaw;
+      view.setSteerVisual(racer.steer, racer.tuck ? 1 : 0);
+      view.update(dt, racer.crashed ? 0 : racer.speed);
+      this.driveClip(view, racer);
+    }
+    for (const coin of this.course.coins) {
+      const mesh = this.scene.getObjectByName(`coin-${this.course.coins.indexOf(coin)}`);
+      if (mesh) mesh.visible = !coin.taken;
+    }
   }
 
-  private exposeDebug(): void {
-    const api = {
-      start: (id: string) => this.begin(id, false),
-      state: () => ({ mode: this.mode, s: this.s, lat: this.lat, air: this.air, speed: this.speed, time: this.time, course: this.courseId, crash: this.lastCrash }),
-      crash: () => this.crash("Debug crash"),
-      finish: () => {
-        if (this.track) this.s = this.track.length;
-        this.time = Math.min(this.time, courseById(this.courseId).starTimes.three - 0.4);
-        this.finish();
+  private driveClip(view: RiderView, racer: Racer): void {
+    if (racer.crashed) {
+      view.play("Crash", 0.1);
+      view.setFace("Surprised");
+      return;
+    }
+    if (this.mode === "win" && racer.isPlayer) {
+      view.play("Celebrate", 0.12);
+      view.setFace("Excited");
+      return;
+    }
+    if (this.mode === "countdown") {
+      view.play(this.countdown < 0.8 ? "Push" : "Idle", 0.15);
+      return;
+    }
+    if (racer.air) {
+      view.play(view.clip === "Jump" && view.busy ? "Jump" : "Air", 0.12);
+      return;
+    }
+    if (racer.landTimer > 0.05) {
+      view.play("Land", 0.08);
+      return;
+    }
+    if (racer.push > 0.05) {
+      view.play("Push", 0.12);
+      return;
+    }
+    if (racer.tuck) {
+      view.play("Tuck", 0.14);
+      return;
+    }
+    if (racer.steer < -0.28) view.play("CarveLeft", 0.14);
+    else if (racer.steer > 0.28) view.play("CarveRight", 0.14);
+    else view.play("Cruise", 0.16);
+    if (this.mode === "lost" && racer.isPlayer) view.setFace("Worried");
+    else view.setFace("Determined");
+  }
+
+  private snapCamera(): void {
+    const player = this.sim.player;
+    const pose = this.sim.worldOf(player);
+    this.camPos.copy(pose.position).addScaledVector(pose.tangent, -6.4);
+    this.camPos.y += 3.15;
+    this.camLook.copy(pose.position).addScaledVector(pose.tangent, 8);
+    this.camLook.y += 1.1;
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
+  }
+
+  private render(dt: number): void {
+    if (!this.renderer || !this.world) return;
+    const player = this.sim.player;
+    const pose = this.sim.worldOf(player);
+    const back = 3.85 + clamp(player.speed, 0, 26) * 0.025;
+    const sample = this.course.sample(player.s);
+    const desired = pose.position.clone().addScaledVector(pose.tangent, -back).addScaledVector(sample.normal, -0.55);
+    desired.y += 2.15 + (player.air ? 0.55 : 0);
+    const look = pose.position.clone().addScaledVector(pose.tangent, 8.5);
+    look.y += 1.15;
+    this.camPos.lerp(desired, 1 - Math.exp(-6 * dt));
+    this.camLook.lerp(look, 1 - Math.exp(-7 * dt));
+    this.shake = Math.max(0, this.shake - dt);
+    const shakeAmt = this.shake * 0.18;
+    this.camera.position.copy(this.camPos);
+    this.camera.position.x += (Math.random() - 0.5) * shakeAmt;
+    this.camera.position.y += (Math.random() - 0.5) * shakeAmt;
+    this.camera.lookAt(this.camLook);
+    const targetFov = 56 + clamp(player.speed / 28, 0, 1) * 12 + (player.boost > 0 ? 3 : 0);
+    this.camera.fov = damp(this.camera.fov, targetFov, 4, dt);
+    this.camera.updateProjectionMatrix();
+    this.world.follow(this.camera, pose.position);
+    this.world.pulseBoosts(performance.now() / 1000);
+    this.effects?.update(dt);
+    this.renderer.render(this.scene, this.camera);
+    const lines = document.querySelector<HTMLCanvasElement>("#speedlines");
+    if (lines) drawSpeedLines(lines, player.speed, 28);
+  }
+
+  private installDebug(): void {
+    window.__DL = {
+      fps: () => this.fps,
+      mode: () => this.mode,
+      start: () => void this.beginRace(),
+      autopilot: (on: boolean) => {
+        this.autopilot = on;
       },
-      unlock: () => {
-        for (const c of COURSES) levelSave(this.save, c.id).stars = 3;
-        writeSave(this.save);
-        this.showMap();
+      state: () => ({
+        mode: this.mode,
+        time: this.sim.time,
+        place: this.sim.placeOf("hero"),
+        player: { ...this.sim.player },
+        racers: this.sim.racers.map((racer) => {
+          const pose = this.sim.worldOf(racer);
+          const road = this.course.sample(racer.s).position;
+          return { id: racer.id, s: racer.s, lat: racer.lat, crashed: racer.crashed, finished: racer.finished, x: +pose.position.x.toFixed(2), z: +pose.position.z.toFixed(2), roadX: +road.x.toFixed(2), roadZ: +road.z.toFixed(2) };
+        }),
+        length: this.course.length,
+        rampStart: this.course.rampStart,
+      }),
+      wipeout: () => {
+        this.sim.player.crashed = true;
+        this.checkEnd();
       },
-      save: () => this.save,
-      bones: () => {
-        const out: Record<string, number[]> = {};
-        this.rider?.root.traverse((obj) => {
-          const bone = obj as THREE.Bone;
-          if (bone.isBone) out[bone.name] = bone.quaternion.toArray();
+      finish: (place: number) => {
+        const player = this.sim.player;
+        player.finished = true;
+        player.finishTime = this.sim.time > 20 ? this.sim.time : 51.36;
+        this.sim.time = player.finishTime;
+        player.s = this.course.finishS + 1;
+        this.sim.racers.forEach((racer, index) => {
+          if (racer.isPlayer) return;
+          if (index < place) {
+            racer.finished = true;
+            racer.finishTime = player.finishTime - 1;
+            racer.s = this.course.finishS + 2;
+          } else {
+            racer.s = player.s - 12;
+          }
         });
-        return out;
+        this.ended = false;
+        this.mode = "race";
+        this.checkEnd();
+      },
+      riderYaw: () => {
+        const view = this.riders.get("hero");
+        const rider = view?.boardRoot.children.find((child) => child !== view.boardRoot.children[0]);
+        return { board: view?.boardRoot.rotation.y, rider: rider?.rotation.y, kids: view?.boardRoot.children.map((c) => c.type + ":" + c.name) };
+      },
+      skipTo: (s: number) => {
+        this.sim.player.s = s;
+        this.sim.running = true;
+        this.mode = "race";
+        this.hud?.showCountdown(null);
       },
     };
-    (window as unknown as { __DL: typeof api }).__DL = api;
   }
-}
-
-function basis(tangent: THREE.Vector3, up: THREE.Vector3): THREE.Matrix4 {
-  const z = tangent.clone().normalize();
-  const x = new THREE.Vector3().crossVectors(up, z).normalize();
-  const y = new THREE.Vector3().crossVectors(z, x).normalize();
-  return new THREE.Matrix4().makeBasis(x, y, z);
-}
-
-function formatShort(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  return `${m}:${s.toString().padStart(2, "0")}`;
 }

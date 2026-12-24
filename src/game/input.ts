@@ -1,14 +1,20 @@
-import { TUNING } from "./tuning";
-import { clamp } from "./math";
+export type InputState = {
+  steer: number;
+  jump: boolean;
+  tuck: boolean;
+};
 
-export class Input {
+export class RaceInput {
   steer = 0;
+  jumpQueued = false;
   tuck = false;
   private keys = new Set<string>();
   private pointerId: number | null = null;
-  private originX = 0;
+  private startX = 0;
+  private startY = 0;
+  private lastX = 0;
   private dragging = false;
-  onTap: (() => void) | null = null;
+  private tuckUntil = 0;
 
   constructor(private readonly target: HTMLElement) {
     window.addEventListener("keydown", this.onKeyDown);
@@ -19,57 +25,69 @@ export class Input {
     target.addEventListener("pointercancel", this.onPointerUp);
   }
 
-  update(dt: number): void {
-    if (this.dragging) return;
-    let key = 0;
-    if (this.keys.has("ArrowLeft") || this.keys.has("a") || this.keys.has("A")) key -= 1;
-    if (this.keys.has("ArrowRight") || this.keys.has("d") || this.keys.has("D")) key += 1;
-    if (key !== 0) this.steer = clamp(this.steer + key * TUNING.keySteerRate * dt, -1, 1);
-    else this.steer = Math.abs(this.steer) < 0.04 ? 0 : this.steer * Math.exp(-8 * dt);
-    this.tuck = this.keys.has("Shift") || this.keys.has(" ") || this.tuckHeld;
-  }
-
-  setTuckHeld(held: boolean): void {
-    this.tuckHeld = held;
+  consume(): InputState {
+    const keySteer = (this.keys.has("ArrowRight") || this.keys.has("d") || this.keys.has("D") ? 1 : 0)
+      - (this.keys.has("ArrowLeft") || this.keys.has("a") || this.keys.has("A") ? 1 : 0);
+    const steer = keySteer !== 0 ? keySteer : this.steer;
+    const jump = this.jumpQueued || this.keys.has("ArrowUp") || this.keys.has("w") || this.keys.has("W");
+    this.jumpQueued = false;
+    const tuck = this.tuck || performance.now() < this.tuckUntil
+      || this.keys.has("ArrowDown") || this.keys.has("s") || this.keys.has("S");
+    return { steer, jump, tuck };
   }
 
   reset(): void {
     this.steer = 0;
+    this.jumpQueued = false;
+    this.tuck = false;
+    this.tuckUntil = 0;
     this.dragging = false;
     this.pointerId = null;
-    this.tuckHeld = false;
   }
 
-  private tuckHeld = false;
+  dispose(): void {
+    window.removeEventListener("keydown", this.onKeyDown);
+    window.removeEventListener("keyup", this.onKeyUp);
+  }
 
-  private onKeyDown = (e: KeyboardEvent): void => {
-    this.keys.add(e.key);
-    if (["ArrowLeft", "ArrowRight", " ", "ArrowUp", "ArrowDown"].includes(e.key)) e.preventDefault();
+  private onKeyDown = (event: KeyboardEvent): void => {
+    this.keys.add(event.key);
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(event.key)) event.preventDefault();
+    if (event.key === "ArrowUp" || event.key === "w" || event.key === "W" || event.key === " ") this.jumpQueued = true;
   };
 
-  private onKeyUp = (e: KeyboardEvent): void => {
-    this.keys.delete(e.key);
+  private onKeyUp = (event: KeyboardEvent): void => {
+    this.keys.delete(event.key);
   };
 
-  private onPointerDown = (e: PointerEvent): void => {
-    const el = e.target as HTMLElement;
-    if (el.closest("button, .panel, .sheet, a")) return;
-    this.pointerId = e.pointerId;
-    this.originX = e.clientX;
+  private onPointerDown = (event: PointerEvent): void => {
+    if (this.pointerId !== null) return;
+    this.pointerId = event.pointerId;
+    this.startX = event.clientX;
+    this.startY = event.clientY;
+    this.lastX = event.clientX;
     this.dragging = true;
-    this.target.setPointerCapture(e.pointerId);
-    this.onTap?.();
+    this.target.setPointerCapture(event.pointerId);
   };
 
-  private onPointerMove = (e: PointerEvent): void => {
-    if (!this.dragging || e.pointerId !== this.pointerId) return;
-    this.steer = clamp((e.clientX - this.originX) / TUNING.steerPixels, -1, 1);
+  private onPointerMove = (event: PointerEvent): void => {
+    if (!this.dragging || event.pointerId !== this.pointerId) return;
+    const dx = event.clientX - this.startX;
+    this.steer = Math.max(-1, Math.min(1, dx / 78));
+    this.lastX = event.clientX;
   };
 
-  private onPointerUp = (e: PointerEvent): void => {
-    if (e.pointerId !== this.pointerId) return;
+  private onPointerUp = (event: PointerEvent): void => {
+    if (event.pointerId !== this.pointerId) return;
+    const dx = event.clientX - this.startX;
+    const dy = event.clientY - this.startY;
+    if (Math.abs(dy) > 46 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+      if (dy < 0) this.jumpQueued = true;
+      else this.tuckUntil = performance.now() + 1600;
+    }
     this.dragging = false;
     this.pointerId = null;
     this.steer = 0;
+    void this.lastX;
   };
 }
