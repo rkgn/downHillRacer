@@ -201,7 +201,10 @@ export class RaceSim {
     racer.speed = clamp(racer.speed - drag * dt, 0, maxSpeed + 1.5);
 
     const grip = racer.air ? 2.2 : 7.5;
-    racer.latVel = damp(racer.latVel, racer.steer * (racer.air ? 3.4 : 6.4), grip, dt);
+    // Chase camera looks along +tangent. Course normal is up × tangent, which
+    // points to screen-left, so the player’s screen-right steer must decrease lat.
+    const latSteer = racer.isPlayer ? -racer.steer : racer.steer;
+    racer.latVel = damp(racer.latVel, latSteer * (racer.air ? 3.4 : 6.4), grip, dt);
     racer.lat += racer.latVel * dt;
     racer.s += racer.speed * dt;
 

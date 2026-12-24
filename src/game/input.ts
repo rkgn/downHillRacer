@@ -62,6 +62,8 @@ export class RaceInput {
 
   private onPointerDown = (event: PointerEvent): void => {
     if (this.pointerId !== null) return;
+    const target = event.target;
+    if (target instanceof Element && target.closest("button, .race-overlay, #race-hud")) return;
     this.pointerId = event.pointerId;
     this.startX = event.clientX;
     this.startY = event.clientY;

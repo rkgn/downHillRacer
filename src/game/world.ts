@@ -165,20 +165,21 @@ export class RaceWorld {
 
   private makeTerrain(): THREE.Mesh {
     const size = 280;
-    const seg = this.quality.low ? 48 : 72;
+    const seg = this.quality.low ? 140 : 180;
     const geo = new THREE.PlaneGeometry(size, this.course.length + 160, seg, seg);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     const colors: number[] = [];
     const rng = mulberry32(11);
+    const samples = this.course.samples;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i) + this.course.length * 0.45;
       pos.setZ(i, z);
-      let nearest = this.course.samples[0];
+      let nearest = samples[0];
       let best = Infinity;
-      for (let s = 0; s < this.course.samples.length; s += 2) {
-        const sample = this.course.samples[s];
+      for (let s = 0; s < samples.length; s++) {
+        const sample = samples[s];
         const dx = sample.position.x - x;
         const dz = sample.position.z - z;
         const d = dx * dx + dz * dz;
@@ -190,10 +191,13 @@ export class RaceWorld {
       const dist = Math.sqrt(best);
       const hill = Math.sin(x * 0.035) * 2.4 + Math.cos(z * 0.028) * 2.1 + rng() * 0.15;
       let y = nearest.position.y - 0.7 + hill;
-      if (dist < ROAD_HALF + 1.6) y = nearest.position.y - 0.42;
+      // Coarse chords used to rise through the asphalt. Keep the road corridor
+      // well below the deck so interpolated terrain cannot poke through.
+      const bed = nearest.position.y - 1.35;
+      if (dist < ROAD_HALF + 2.4) y = bed;
       else if (dist < ROAD_HALF + 9) {
-        const t = (dist - ROAD_HALF - 1.6) / 7.4;
-        y = THREE.MathUtils.lerp(nearest.position.y - 0.42, y, t);
+        const t = (dist - ROAD_HALF - 2.4) / 6.6;
+        y = THREE.MathUtils.lerp(bed, y, t);
       }
       pos.setY(i, y);
       const grass = dist < ROAD_HALF + 2 ? 0.42 : 0.5 + rng() * 0.08;
@@ -204,6 +208,7 @@ export class RaceWorld {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = !this.quality.low;
+    mesh.name = "terrain";
     return mesh;
   }
 
@@ -229,9 +234,18 @@ export class RaceWorld {
     geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
     geo.setIndex(indices);
     geo.computeVertexNormals();
-    const mat = new THREE.MeshStandardMaterial({ map: asphaltTexture(), roughness: 0.86, metalness: 0.02 });
+    const mat = new THREE.MeshStandardMaterial({
+      map: asphaltTexture(),
+      roughness: 0.86,
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -2,
+    });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = !this.quality.low;
+    mesh.renderOrder = 1;
+    mesh.name = "road";
     return mesh;
   }
 

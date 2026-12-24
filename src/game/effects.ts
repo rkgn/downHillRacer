@@ -31,6 +31,14 @@ export class Effects {
     }
   }
 
+  clear(): void {
+    this.dustCooldown = 0;
+    for (const p of this.pool) {
+      p.life = 0;
+      p.mesh.visible = false;
+    }
+  }
+
   update(dt: number): void {
     for (const p of this.pool) {
       if (p.life <= 0) continue;

@@ -20,6 +20,7 @@ body.racing {
 .race-stage {
   display: none;
   background: #7eb7ea;
+  touch-action: none;
 }
 
 body.racing .race-stage {

@@ -65,6 +65,9 @@ export class Game {
   private autopilot = false;
   private runCoins = 0;
   private ended = false;
+  private shotLock = false;
+  private heldClip: string | null = null;
+  private suppressPlayUntil = 0;
 
   async start(): Promise<void> {
     this.audio.muted = this.save.muted;
@@ -84,6 +87,9 @@ export class Game {
     if (!home) return;
     home.setState(homeStateFromSave(this.save));
     home.onPlay = () => {
+      // NEXT hides the race overlay and can leave PLAY under the same finger.
+      // Swallow that delayed click so returning home does not start another race.
+      if (performance.now() < this.suppressPlayUntil) return;
       this.audio.unlock();
       void this.beginRace();
     };
@@ -132,7 +138,10 @@ export class Game {
     this.input = new RaceInput(stage);
     this.hud = new RaceHud(ui, {
       onRetry: () => void this.beginRace(),
-      onNext: () => this.showHome(),
+      onNext: () => {
+        this.showHome();
+        this.suppressPlayUntil = performance.now() + 500;
+      },
       onPause: () => this.pause(),
       onResume: () => this.resume(),
       onQuality: () => this.toggleQuality(),
@@ -181,6 +190,8 @@ export class Game {
     this.runCoins = this.save.coins;
     this.ended = false;
     this.autopilot = false;
+    this.shotLock = false;
+    this.heldClip = null;
     this.input?.reset();
     this.mode = "countdown";
     this.countdown = 3.2;
@@ -197,6 +208,9 @@ export class Game {
       rider.play("Idle", 0);
       rider.setFace("Determined");
     }
+    this.effects?.clear();
+    this.shake = 0;
+    for (const rider of this.riders.values()) rider.resetPose();
     this.syncViews(0);
     this.snapCamera();
   }
@@ -230,6 +244,12 @@ export class Game {
       this.frames = 0;
       this.fpsTime = 0;
       document.body.dataset.fps = this.fps.toFixed(1);
+    }
+
+    if (this.shotLock) {
+      this.renderer?.render(this.scene, this.camera);
+      requestAnimationFrame(this.frame);
+      return;
     }
 
     if (this.mode === "countdown") {
@@ -340,7 +360,8 @@ export class Game {
       view.root.rotation.y = pose.yaw;
       view.setSteerVisual(racer.steer, racer.tuck ? 1 : 0);
       view.update(dt, racer.crashed ? 0 : racer.speed);
-      this.driveClip(view, racer);
+      if (this.heldClip) view.play(this.heldClip as "Cruise", 0);
+      else this.driveClip(view, racer);
     }
     for (const coin of this.course.coins) {
       const mesh = this.scene.getObjectByName(`coin-${this.course.coins.indexOf(coin)}`);
@@ -477,10 +498,347 @@ export class Game {
         return { board: view?.boardRoot.rotation.y, rider: rider?.rotation.y, kids: view?.boardRoot.children.map((c) => c.type + ":" + c.name) };
       },
       skipTo: (s: number) => {
+        this.ended = false;
+        this.sim.player.crashed = false;
+        this.sim.player.finished = false;
+        this.sim.player.lat = 0;
+        this.sim.player.latVel = 0;
         this.sim.player.s = s;
+        this.sim.player.y = this.course.groundHeight(s, 0);
         this.sim.running = true;
         this.mode = "race";
+        this.hud?.hideOverlay();
+        this.hud?.setHudVisible(true);
         this.hud?.showCountdown(null);
+        this.syncViews(0);
+        this.snapCamera();
+      },
+      screenX: () => {
+        const pose = this.sim.worldOf(this.sim.player);
+        const projected = pose.position.clone().project(this.camera);
+        const stage = document.getElementById("race-stage");
+        const width = stage?.clientWidth || window.innerWidth;
+        return ((projected.x + 1) / 2) * width;
+      },
+      stance: () => {
+        const out: Record<string, unknown> = {};
+        for (const [id, rider] of this.riders) out[id] = rider.stance();
+        return out;
+      },
+      contact: (id: string) => this.riders.get(id)?.contactWorld() ?? null,
+      contactDebug: (id: string) => this.riders.get(id)?.contactDebug() ?? null,
+      projectContact: (id: string) => {
+        const rider = this.riders.get(id);
+        const debug = rider?.contactDebug();
+        if (!rider || !debug) return null;
+        const lowest = debug.lowest as { worldY: number };
+        const stage = document.getElementById("race-stage");
+        const width = stage?.clientWidth || window.innerWidth;
+        const height = stage?.clientHeight || window.innerHeight;
+        const project = (x: number, y: number, z: number) => {
+          const p = new THREE.Vector3(x, y, z).project(this.camera);
+          return { x: ((p.x + 1) / 2) * width, y: ((-p.y + 1) / 2) * height };
+        };
+        const meshes: Array<{ name: string; minY: number; maxY: number }> = [];
+        rider.root.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const box = new THREE.Box3().setFromObject(mesh);
+          meshes.push({ name: mesh.name || mesh.type, minY: +box.min.y.toFixed(3), maxY: +box.max.y.toFixed(3) });
+        });
+        const sole = debug.lowest as { worldY: number };
+        const shoeWorld = rider.lowestShoeWorld();
+        return {
+          lowest: sole,
+          deckMaxY: debug.deckMaxY,
+          meshes,
+          screen: { width, height },
+          shoeScreen: shoeWorld ? project(shoeWorld.x, shoeWorld.y, shoeWorld.z) : null,
+          deckScreen: project(shoeWorld?.x ?? 0, debug.deckMaxY as number, shoeWorld?.z ?? 0),
+        };
+      },
+      meshCount: () => {
+        let count = 0;
+        this.scene.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) count += 1;
+        });
+        return count;
+      },
+      roadProbe: () => {
+        const road = this.scene.getObjectByName("road");
+        const terrain = this.scene.getObjectByName("terrain");
+        if (!road || !terrain) return { ok: false, reason: "missing mesh" };
+        this.scene.updateMatrixWorld(true);
+        const ray = new THREE.Raycaster();
+        ray.far = 40;
+        const down = new THREE.Vector3(0, -1, 0);
+        const samples: Array<{ s: number; roadY: number; terrainY: number; gap: number }> = [];
+        let worst = Infinity;
+        let misses = 0;
+        for (let i = 0; i <= 40; i++) {
+          const s = (this.course.length * i) / 40;
+          const sample = this.course.sample(s);
+          for (const lat of [-2.4, 0, 2.4]) {
+            const origin = sample.position.clone().addScaledVector(sample.normal, lat);
+            origin.y += 12;
+            ray.set(origin, down);
+            const roadHit = ray.intersectObject(road, true)[0];
+            const terrainHit = ray.intersectObject(terrain, true)[0];
+            if (!roadHit || !terrainHit) {
+              misses += 1;
+              samples.push({ s, roadY: roadHit?.point.y ?? NaN, terrainY: terrainHit?.point.y ?? NaN, gap: -999 });
+              worst = -999;
+              continue;
+            }
+            const gap = roadHit.point.y - terrainHit.point.y;
+            worst = Math.min(worst, gap);
+            if (gap < 0.08) samples.push({ s: +s.toFixed(1), roadY: +roadHit.point.y.toFixed(3), terrainY: +terrainHit.point.y.toFixed(3), gap: +gap.toFixed(3) });
+          }
+        }
+        let roads = 0;
+        let terrains = 0;
+        this.scene.traverse((obj) => {
+          if (obj.name === "road") roads += 1;
+          if (obj.name === "terrain") terrains += 1;
+        });
+        const box = new THREE.Box3().setFromObject(road);
+        const start = this.course.sample(0).position;
+        return {
+          ok: worst >= 0.08 && roads === 1 && terrains === 1 && misses === 0,
+          worstGap: worst,
+          misses,
+          roads,
+          terrains,
+          roadBox: { min: box.min.toArray(), max: box.max.toArray() },
+          start: start.toArray(),
+          close: samples.slice(0, 12),
+        };
+      },
+      focus: (id: string, view: "side" | "rear") => {
+        const rider = this.riders.get(id);
+        if (!rider) return;
+        const target = rider.root.position.clone();
+        target.y += 0.42;
+        const yaw = rider.root.rotation.y;
+        const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+        const side = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+        if (view === "side") this.camera.position.copy(target).addScaledVector(side, -3.1).addScaledVector(forward, 0.15).add(new THREE.Vector3(0, 0.35, 0));
+        else this.camera.position.copy(target).addScaledVector(side, -2.1).addScaledVector(forward, -2.3).add(new THREE.Vector3(0, 0.7, 0));
+        this.camera.lookAt(target);
+        this.camera.fov = 42;
+        this.camera.updateProjectionMatrix();
+        if (this.heldClip) {
+          for (const rider of this.riders.values()) {
+            rider.play(this.heldClip as "Cruise", 0);
+            rider.update(0.35, 0);
+          }
+        }
+        this.hud?.setHudVisible(false);
+        this.hud?.showCountdown(null);
+        this.hud?.hideOverlay();
+        this.shotLock = true;
+        this.renderer?.render(this.scene, this.camera);
+      },
+      holdClip: (clip: string | null) => {
+        this.heldClip = clip;
+        this.shotLock = false;
+        if (clip) {
+          for (const rider of this.riders.values()) {
+            rider.play(clip as "Cruise", 0);
+            rider.update(0.4, 0);
+          }
+        }
+      },
+      freeze: (on: boolean) => {
+        this.shotLock = on;
+      },
+      unlockShot: () => {
+        this.shotLock = false;
+        this.heldClip = null;
+        for (const rider of this.riders.values()) rider.root.visible = true;
+        if (this.mode === "race" || this.mode === "countdown") this.hud?.setHudVisible(true);
+      },
+      isolate: (id: string | null) => {
+        for (const [riderId, rider] of this.riders) rider.root.visible = !id || riderId === id;
+      },
+      footGaps: (id: string) => {
+        const rider = this.riders.get(id);
+        return rider?.footGaps() ?? null;
+      },
+      deckProfile: (id: string) => {
+        const rider = this.riders.get(id);
+        return rider?.deckProfile() ?? null;
+      },
+      soleCloud: (id: string) => {
+        const rider = this.riders.get(id);
+        const mesh = rider?.root.getObjectByName("Trainers") as THREE.SkinnedMesh | undefined;
+        if (!mesh) return null;
+        mesh.skeleton.update();
+        mesh.updateMatrixWorld(true);
+        const vertex = new THREE.Vector3();
+        const rows: Array<{ i: number; x: number; y: number; z: number; sx: number; sy: number }> = [];
+        const stage = document.getElementById("race-stage");
+        const width = stage?.clientWidth || window.innerWidth;
+        const height = stage?.clientHeight || window.innerHeight;
+        for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+          mesh.getVertexPosition(i, vertex);
+          vertex.applyMatrix4(mesh.matrixWorld);
+          const p = vertex.clone().project(this.camera);
+          rows.push({
+            i,
+            x: vertex.x,
+            y: vertex.y,
+            z: vertex.z,
+            sx: ((p.x + 1) / 2) * width,
+            sy: ((-p.y + 1) / 2) * height,
+          });
+        }
+        rows.sort((a, b) => a.y - b.y);
+        return rows.slice(0, 12).map((row) => ({
+          i: row.i,
+          y: +row.y.toFixed(4),
+          sx: +row.sx.toFixed(1),
+          sy: +row.sy.toFixed(1),
+        }));
+      },
+      shoeHistogram: (id: string) => {
+        const rider = this.riders.get(id);
+        const mesh = rider?.root.getObjectByName("Trainers") as THREE.SkinnedMesh | undefined;
+        if (!mesh) return null;
+        mesh.skeleton.update();
+        mesh.updateMatrixWorld(true);
+        const vertex = new THREE.Vector3();
+        const ys: number[] = [];
+        for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+          mesh.getVertexPosition(i, vertex);
+          vertex.applyMatrix4(mesh.matrixWorld);
+          ys.push(vertex.y);
+        }
+        ys.sort((a, b) => a - b);
+        const pick = (t: number) => ys[Math.min(ys.length - 1, Math.floor(t * (ys.length - 1)))];
+        return {
+          count: ys.length,
+          min: ys[0],
+          p01: pick(0.01),
+          p05: pick(0.05),
+          p10: pick(0.1),
+          median: pick(0.5),
+          max: ys[ys.length - 1],
+          lowest10: ys.slice(0, 10),
+        };
+      },
+      hideMesh: (id: string, name: string, hidden: boolean) => {
+        const rider = this.riders.get(id);
+        const mesh = rider?.root.getObjectByName(name);
+        if (mesh) mesh.visible = !hidden;
+        this.renderer?.render(this.scene, this.camera);
+        return !!mesh;
+      },
+      nudgeRider: (id: string, dy: number) => {
+        const rider = this.riders.get(id);
+        const node = rider?.root.getObjectByName("Trainers")?.parent;
+        if (!node) return null;
+        node.position.y += dy;
+        this.scene.updateMatrixWorld(true);
+        this.renderer?.render(this.scene, this.camera);
+        return node.position.y;
+      },
+      markSole: (id: string) => {
+        const rider = this.riders.get(id);
+        const point = rider?.lowestShoeWorld();
+        if (!point) return null;
+        let marker = this.scene.getObjectByName("sole-marker") as THREE.Mesh | undefined;
+        if (!marker) {
+          marker = new THREE.Mesh(
+            new THREE.SphereGeometry(0.035, 12, 8),
+            new THREE.MeshBasicMaterial({ color: 0xff2040, depthTest: false }),
+          );
+          marker.name = "sole-marker";
+          marker.renderOrder = 10;
+          this.scene.add(marker);
+        }
+        marker.position.copy(point);
+        this.scene.updateMatrixWorld(true);
+        this.renderer?.render(this.scene, this.camera);
+        const mesh = rider?.root.getObjectByName("Trainers") as THREE.SkinnedMesh | undefined;
+        const foot = rider?.root.getObjectByName("FootL");
+        const footPos = new THREE.Vector3();
+        foot?.getWorldPosition(footPos);
+        const boneIndex = mesh?.skeleton.bones.findIndex((bone) => bone.name === "FootL") ?? -1;
+        const boneMat = boneIndex >= 0 ? mesh!.skeleton.bones[boneIndex].matrixWorld.elements.slice(12, 15) : null;
+        const gpu = boneIndex >= 0 && mesh?.skeleton.boneMatrices
+          ? Array.from(mesh.skeleton.boneMatrices.slice(boneIndex * 16, boneIndex * 16 + 16))
+          : null;
+        const boneWorld = boneIndex >= 0 ? Array.from(mesh!.skeleton.bones[boneIndex].matrixWorld.elements) : null;
+        const boneInverse = boneIndex >= 0 ? Array.from(mesh!.skeleton.boneInverses[boneIndex].elements) : null;
+        const inverse = boneIndex >= 0 ? mesh!.skeleton.boneInverses[boneIndex].elements.slice(12, 15) : null;
+        const debug = rider?.contactDebug();
+        const lowest = debug?.lowest as { index: number; mesh: string } | undefined;
+        let shaderWorld: number[] | null = null;
+        let cpuWorld: number[] | null = null;
+        if (mesh && lowest) {
+          mesh.skeleton.update();
+          mesh.updateMatrixWorld(true);
+          const cpu = new THREE.Vector3();
+          mesh.getVertexPosition(lowest.index, cpu);
+          cpu.applyMatrix4(mesh.matrixWorld);
+          cpuWorld = cpu.toArray();
+          const geom = mesh.geometry;
+          const pos = new THREE.Vector3().fromBufferAttribute(geom.attributes.position, lowest.index);
+          const skinIndex = geom.attributes.skinIndex;
+          const skinWeight = geom.attributes.skinWeight;
+          const bindPos = pos.clone().applyMatrix4(mesh.bindMatrix);
+          const skinned = new THREE.Vector3();
+          const tmp = new THREE.Vector3();
+          for (let k = 0; k < 4; k++) {
+            const w = skinWeight.getComponent(lowest.index, k);
+            if (!w) continue;
+            const bi = skinIndex.getComponent(lowest.index, k);
+            tmp.copy(bindPos).applyMatrix4(mesh.skeleton.boneInverses[bi]).applyMatrix4(mesh.skeleton.bones[bi].matrixWorld);
+            skinned.addScaledVector(tmp, w);
+          }
+          skinned.applyMatrix4(mesh.bindMatrixInverse).applyMatrix4(mesh.matrixWorld);
+          shaderWorld = skinned.toArray();
+        }
+        const project = (p: number[] | null) => {
+          if (!p) return null;
+          const v = new THREE.Vector3(p[0], p[1], p[2]).project(this.camera);
+          const stage = document.getElementById("race-stage");
+          const width = stage?.clientWidth || window.innerWidth;
+          const height = stage?.clientHeight || window.innerHeight;
+          return { x: ((v.x + 1) / 2) * width, y: ((-v.y + 1) / 2) * height };
+        };
+        return {
+          cpuWorld,
+          shaderWorld,
+          cpuScreen: project(cpuWorld),
+          shaderScreen: project(shaderWorld),
+          footScreen: project(footPos.toArray()),
+          lowestIndex: lowest?.index,
+          point: point.toArray(),
+          bind: mesh?.bindMatrix.elements.slice(12, 15),
+          bindInv: mesh?.bindMatrixInverse.elements.slice(12, 15),
+          world: mesh?.matrixWorld.elements.slice(12, 15),
+          bindMode: mesh?.bindMode,
+          foot: footPos.toArray(),
+          boneInScene: !!foot && foot.parent !== null,
+          boneMat,
+          textureDiff: (() => {
+            const tex = mesh?.skeleton.boneTexture;
+            const data = tex?.image?.data as Float32Array | undefined;
+            const mats = mesh?.skeleton.boneMatrices;
+            if (!data || !mats) return null;
+            let diff = 0;
+            const n = Math.min(data.length, mats.length);
+            for (let i = 0; i < n; i++) diff = Math.max(diff, Math.abs(data[i] - mats[i]));
+            return { diff, texLen: data.length, matLen: mats.length, version: tex?.version, needsUpdate: tex?.needsUpdate };
+          })(),
+          gpuOffset: gpu,
+          boneWorld,
+          boneInverse,
+          inverse,
+          riderY: rider?.root.getObjectByName("FootL") ? undefined : null,
+        };
       },
     };
   }

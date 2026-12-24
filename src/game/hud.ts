@@ -38,7 +38,26 @@ export class RaceHud {
     this.stars = root.querySelector("#race-stars")!;
     this.countdown = root.querySelector("#countdown")!;
     this.overlay = root.querySelector("#race-overlay")!;
-    root.querySelector("#pause-btn")!.addEventListener("click", () => handlers.onPause());
+    this.bindTap(root.querySelector("#pause-btn")!, () => handlers.onPause());
+  }
+
+  private bindTap(target: Element, handler: () => void): void {
+    let armed = false;
+    target.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      armed = true;
+    });
+    target.addEventListener("pointerup", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!armed) return;
+      armed = false;
+      handler();
+    });
+    target.addEventListener("pointercancel", () => {
+      armed = false;
+    });
   }
 
   setHudVisible(visible: boolean): void {
@@ -76,9 +95,9 @@ export class RaceHud {
         <button type="button" class="gloss-btn gloss-btn--blue" id="pause-retry">RETRY</button>
       </div>
     `;
-    this.overlay.querySelector("#resume-btn")!.addEventListener("click", () => this.handlers.onResume());
-    this.overlay.querySelector("#quality-btn")!.addEventListener("click", () => this.handlers.onQuality());
-    this.overlay.querySelector("#pause-retry")!.addEventListener("click", () => this.handlers.onRetry());
+    this.bindTap(this.overlay.querySelector("#resume-btn")!, () => this.handlers.onResume());
+    this.bindTap(this.overlay.querySelector("#quality-btn")!, () => this.handlers.onQuality());
+    this.bindTap(this.overlay.querySelector("#pause-retry")!, () => this.handlers.onRetry());
   }
 
   showWipeout(time: number, starsNeeded: string): void {
@@ -91,8 +110,8 @@ export class RaceHud {
         <button type="button" class="retry-banner" id="wipe-retry"><span class="retry-ico">↻</span> TAP TO RETRY</button>
       </div>
     `;
-    this.overlay.querySelector("#wipe-retry")!.addEventListener("click", () => this.handlers.onRetry());
-    this.overlay.addEventListener("click", () => this.handlers.onRetry(), { once: true });
+    this.bindTap(this.overlay.querySelector("#wipe-retry")!, () => this.handlers.onRetry());
+    this.bindTap(this.overlay, () => this.handlers.onRetry());
   }
 
   showLost(place: number, time: number): void {
@@ -106,7 +125,7 @@ export class RaceHud {
         <button type="button" class="gloss-btn gloss-btn--green" id="lost-retry">RETRY</button>
       </div>
     `;
-    this.overlay.querySelector("#lost-retry")!.addEventListener("click", () => this.handlers.onRetry());
+    this.bindTap(this.overlay.querySelector("#lost-retry")!, () => this.handlers.onRetry());
   }
 
   showWin(time: number, stars: number, coins: number, best: boolean): void {
@@ -129,8 +148,8 @@ export class RaceHud {
         <button type="button" class="gloss-btn gloss-btn--blue" id="win-retry">↻ RETRY</button>
       </div>
     `;
-    this.overlay.querySelector("#next-btn")!.addEventListener("click", () => this.handlers.onNext());
-    this.overlay.querySelector("#win-retry")!.addEventListener("click", () => this.handlers.onRetry());
+    this.bindTap(this.overlay.querySelector("#next-btn")!, () => this.handlers.onNext());
+    this.bindTap(this.overlay.querySelector("#win-retry")!, () => this.handlers.onRetry());
   }
 }
 
