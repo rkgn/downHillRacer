@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { clamp, mulberry32 } from "./math";
+import { clamp, mulberry32 } from "../shared/math";
 
 export const ROAD_HALF = 4.15;
 export const FENCE_LAT = 4.55;

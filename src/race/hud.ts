@@ -1,4 +1,4 @@
-import { formatTime } from "./math";
+import { formatTime } from "../shared/math";
 
 export type HudHandlers = {
   onRetry: () => void;

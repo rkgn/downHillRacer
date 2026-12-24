@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { mulberry32 } from "./math";
-import { FENCE_LAT, RaceCourse, ROAD_HALF } from "./course";
+import { mulberry32 } from "../shared/math";
+import { FENCE_LAT, RaceCourse, ROAD_HALF } from "../race/course";
 
 export type Quality = { low: boolean };
 

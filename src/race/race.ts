@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { clamp, damp } from "./math";
+import { clamp, damp } from "../shared/math";
 import { FENCE_LAT, RaceCourse, RIDER_RADIUS, ROAD_HALF } from "./course";
 
 export type RacerId = "hero" | "girl" | "frost" | "zip";

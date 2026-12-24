@@ -1,14 +1,14 @@
 import * as THREE from "three";
-import { GameAudio } from "./audio";
-import { RaceCourse } from "./course";
-import { drawSpeedLines, Effects } from "./effects";
-import { RaceHud, starsForTime } from "./hud";
-import { RaceInput } from "./input";
-import { clamp, damp } from "./math";
-import { RaceSim, type Racer } from "./race";
-import { RiderView, type RiderClip } from "./rider";
-import { homeStateFromSave, loadSave, writeSave, type SaveData } from "./save";
-import { RaceWorld } from "./world";
+import { GameAudio } from "../audio/audio";
+import { RaceCourse } from "../race/course";
+import { drawSpeedLines, Effects } from "../rendering/effects";
+import { RaceHud, starsForTime } from "../race/hud";
+import { RaceInput } from "../race/input";
+import { clamp, damp } from "../shared/math";
+import { RaceSim, type Racer } from "../race/race";
+import { RiderView, type RiderClip } from "../rendering/rider";
+import { homeStateFromSave, loadSave, writeSave, type SaveData } from "../persistence/save";
+import { RaceWorld } from "../rendering/world";
 
 type HomeApi = {
   state: unknown;
