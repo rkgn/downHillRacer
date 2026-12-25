@@ -28,6 +28,14 @@ Snapshot: 25 December 2026. Existing organization reported by Codex; not a new s
 - Keep animation synchronized to simulation state and actual foot-ground/board contact. No duplicate animation loops.
 - Future traffic, track branching, economy, audio events, equipment selection, level editor and platform ads should extend clear existing owners. Build only when needed; no empty speculative modules.
 
+## Approved Alpine road and environment
+
+- `RaceCourse` supplies the sampled path, road dimensions and fence line shared by simulation and rendering. The spline deck, paint, shoulders and fence visuals follow that geometry. The imported steel rail spans use the same fence line.
+- `src/rendering/alpineRoad.ts` builds the textured deck, separate paint and shoulder geometry, wooden fences and selected steel rail spans. `src/rendering/alpineScenery.ts` builds the terrain, places instanced pines, boulders, shrubs and warning signs, and assembles the world-space mountain ridges.
+- `src/rendering/alpineAssets.ts` loads the optimized CC0 textures and GLBs from `src/assets/alpine/`. `RaceWorld` assembles the scene and applies the lighting, fog and graphics preset settings from `src/config/rendering.ts`, which also contains the current Alpine art settings. The low preset uses the asphalt color map and skips the roughness map.
+- Original asset downloads are kept in Git-ignored `asset-source/`. Runtime derivatives and their provenance are tracked. [Asset credits](../CREDITS.md)
+- Phase 4D is the next milestone. It will make the road system configurable while retaining the approved Alpine baseline. The current implementation uses Alpine-specific settings.
+
 ## Known historical debt (verify current status before tackling)
 - Home map initially routed all PLAY actions to level 9; scalable level routing/progression deferred.
 - Save validation, asset cache lifecycle, listener/renderer teardown were reported open in the architecture pass.

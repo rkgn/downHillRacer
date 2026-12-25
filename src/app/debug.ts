@@ -203,7 +203,8 @@ function createDebugApi(context: DebugContext) {
       let worst = Infinity;
       let misses = 0;
       for (let i = 0; i <= 40; i++) {
-        const s = (context.course.length * i) / 40;
+        // Probe just inside the terminal cross sections to avoid ray misses at floating-point triangle edges.
+        const s = THREE.MathUtils.lerp(0.01, context.course.length - 0.01, i / 40);
         const sample = context.course.sample(s);
         for (const lat of [-2.4, 0, 2.4]) {
           const origin = sample.position.clone().addScaledVector(sample.normal, lat);

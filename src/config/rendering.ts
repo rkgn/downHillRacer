@@ -38,7 +38,7 @@ export const COIN_EFFECTS = {
 type EnvironmentSettings = Readonly<{
   fog: Readonly<{ color: number; near: number; lowFar: number; highFar: number }>;
   sun: Readonly<{ color: number; intensity: number; initialPosition: readonly [number, number, number]; followOffset: readonly [number, number, number] }>;
-  shadow: Readonly<{ lowSize: number; highSize: number; near: number; far: number; extent: number; bias: number }>;
+  shadow: Readonly<{ lowSize: number; highSize: number; near: number; far: number; extent: number; bias: number; normalBias: number }>;
   hemisphere: Readonly<{ sky: number; ground: number; intensity: number }>;
   ambient: Readonly<{ color: number; intensity: number }>;
   detail: Readonly<{
@@ -48,19 +48,35 @@ type EnvironmentSettings = Readonly<{
 }>;
 
 const alpine: EnvironmentSettings = {
-  fog: { color: 0xc5def2, near: 48, lowFar: 160, highFar: 230 },
-  sun: { color: 0xfff1d2, intensity: 2.15, initialPosition: [-28, 46, -18], followOffset: [-28, 42, -16] },
-  shadow: { lowSize: 512, highSize: 1024, near: 2, far: 90, extent: 28, bias: -0.0008 },
-  hemisphere: { sky: 0xb9dcff, ground: 0x6f8f4a, intensity: 0.85 },
-  ambient: { color: 0xfff6e8, intensity: 0.28 },
+  fog: { color: 0xb6d5e2, near: 42, lowFar: 145, highFar: 210 },
+  sun: { color: 0xffedcf, intensity: 2.35, initialPosition: [-32, 48, 24], followOffset: [-27, 38, 21] },
+  shadow: { lowSize: 512, highSize: 1024, near: 2, far: 100, extent: 31, bias: -0.00035, normalBias: 0.025 },
+  hemisphere: { sky: 0xc5e2ff, ground: 0x67794d, intensity: 1.04 },
+  ambient: { color: 0xe4efff, intensity: 0.17 },
   detail: {
-    low: { clouds: 7, terrainSegments: 140, pineSpacing: 7, rockSpacing: 16, bushSpacing: 12 },
-    high: { clouds: 12, terrainSegments: 180, pineSpacing: 4.5, rockSpacing: 9, bushSpacing: 7 },
+    low: { clouds: 7, terrainSegments: 140, pineSpacing: 14, rockSpacing: 22, bushSpacing: 19 },
+    high: { clouds: 11, terrainSegments: 180, pineSpacing: 9, rockSpacing: 15, bushSpacing: 13 },
   },
 };
 
 export const ENVIRONMENTS = { alpine } as const;
 export type { EnvironmentSettings };
+
+export const ALPINE_ART = {
+  chunkLength: 72,
+  terrain: { width: 280, padding: 160, roadBed: 1.35, vergeWidth: 3.9, blendWidth: 9 },
+  road: {
+    height: 0.06, textureMetres: 13, asphaltColor: 0xc4cbd5,
+    paint: 0xf6f2df, edgeInset: 0.28, edgeWidth: 0.17, dashWidth: 0.13, dash: 3.2, dashGap: 5.8,
+    shoulderFlatWidth: 0.9, shoulderWidth: 2.8,
+    shoulderInner: 0xb5a992, shoulderOuter: 0x797552,
+  },
+  fence: {
+    spacing: 2.2, railLength: 8.8,
+    railRanges: [[0.055, 0.095], [0.223, 0.264], [0.43, 0.47], [0.615, 0.66], [0.83, 0.875]],
+    signs: [[0.035, 1], [0.209, 1], [0.377, 1], [0.60, 1], [0.81, 1]],
+  },
+} as const;
 
 export const OBSTACLE_GEOMETRY = {
   cone: { radius: 0.28, height: 0.7, base: [0.46, 0.06, 0.46] },

@@ -13,7 +13,7 @@ As of 25 December 2026. Start here when opening a new chat.
 2. MASTER_REQUIREMENTS.md (latest approved product behavior).
 3. RACING-MECHANICS.md (precise acceptance scenarios).
 4. DEVELOPMENT_ROADMAP.md.
-5. ARCHITECTURE.md (reported module structure, not live audit).
+5. ARCHITECTURE.md (module structure and Alpine rendering contracts).
 6. AGENTS.md (workflow guidance, merge with actual repository instructions).
 
 ## Progress
@@ -23,10 +23,14 @@ As of 25 December 2026. Start here when opening a new chat.
 - Codex reported booster test URL `http://127.0.0.1:4173/?debug&boosters`, run `npm.cmd run dev` in PowerShell, PLAY, five test charges, B/touch activation and retries restore charges. Actual port may vary; use dev server output. Reported test config: `src/content/powerUpTest.ts`, 11 magnets, 80 background coins, trails starting 2 m after magnets with 6 m spacing for up to 180 m. These are historical test values, not approved production values.
 - A rider immobilization bug caused a blocked push animation, zero speed and later fall. Earlier fix fell immediately when >=90% forward motion was blocked. Codex reported Chrome Alpine checks with cone/hay/fence, 23 tests, strict TS/build passed. That rule was rejected because even low-speed direct hits could trigger a fall.
 - Latest approved rule: any obstacle/roadside encounter smoothly physically deflects rider laterally, halves current speed once, immediately continues; no falling/remount/recovery delay. User subsequently said the implemented gameplay looks good; treat as manual acceptance, but latest corrective diff/test transcript not supplied and independently unverified.
-- User requested Git push and was given commands; **actual final push/commit remains unconfirmed**. Check before starting a new implementation. Do not revisit completed fixes merely because formal records are incomplete.
+- The user tested and approved the Phase 4 Alpine visual prototype on `feature/racing-mechanics`. The hybrid approach uses a procedural spline deck, paint, shoulders and terrain with CC0 asphalt textures, bridge rails at selected bends, warning signs, instanced roadside scenery and layered snow ridges. The existing course still supplies the layout and collision geometry. Git tracks the runtime derivatives in `src/assets/alpine/` and ignores the original downloads in `asset-source/`. [Asset credits](../CREDITS.md)
+- Prototype verification recorded Chrome chase-camera checks at launch, through rail and ramp sections and at the finish, including a continuous run at 94 km/h on high. Production preview on low was inspected at 93 km/h through the second rail section. The road/terrain probe passed at 123 points on each preset. All 23 race tests, TypeScript and the production build passed. Hardware frame timing on a representative mobile device remains unrecorded.
 
 ## Immediate next step
-Phase 3B — rival interactions/kicking. Discuss and finalize rules first. Do not yet implement:
+Phase 4D is next. Build a configurable road system from the approved Alpine baseline while preserving its visuals, course layout and gameplay. Phase 4D implementation is pending.
+
+## Deferred Phase 3B
+Before implementing rival interaction or kicking, discuss and finalize:
 - Player trigger (automatic/contextual vs other).
 - Whether AI may attack the player and under what conditions.
 - Distance/side relation, cooldown and safe interactions.
@@ -38,7 +42,7 @@ The approved obstacle collision rule applies to obstacle/roadside encounters; do
 ## New chat starter
 Paste the following in a new conversation within the same DownHill Racer project and provide these handover files:
 
-> Continue Downhill Racer from the attached project handover, master requirements, racing mechanics, roadmap, architecture and development instructions. Do not restart or rewrite the game. The latest requirements override older conflicting decisions. Confirm Git status only if needed; current next milestone is Phase 3B rival interaction design and existing animation capability check. Discuss rules before implementing. Provide self-contained Codex prompts with model and lowest suitable effort; preserve working mechanics and do not generate images without consent.
+> Continue Downhill Racer from the attached project handover, master requirements, racing mechanics, roadmap, architecture and development instructions. The latest requirements override older conflicting decisions. The Phase 4 Alpine visual prototype is tested and approved. Phase 4D configurable road system is next. Phase 3B kicking remains deferred. Provide self-contained Codex prompts with model and lowest suitable effort. Preserve the approved Alpine visuals and working mechanics. Do not generate images without consent.
 
 ## Updating this handover
 After a meaningful milestone record date, actual branch/commit if known, implemented vs approved vs proposed, manual visual outcomes, unresolved defects, updated decisions and exactly one next action. Remove obsolete rules or annotate superseded decisions. Do not claim repository files updated unless actually edited.

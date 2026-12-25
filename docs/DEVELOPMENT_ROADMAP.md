@@ -2,9 +2,9 @@
 Snapshot: 25 December 2026. This is a priority plan, not a time commitment.
 
 ## Current checkpoint
-Architecture, core racing, board performance, purchased speed boosters and magnets have been developed. User has manually accepted the latest obstacle collision experience. Current feature branch: `feature/racing-mechanics`. Verify the actual commit/push and working tree; exact latest Git state is not confirmed.
+Architecture, core racing, board performance, purchased speed boosters and magnets have been developed. The user accepted the current obstacle collision experience and tested and approved the Phase 4 Alpine visual prototype on `feature/racing-mechanics`.
 
-## Next milestone: one premium 60–90-second race
+## Benchmark goal for one premium 60–90-second race
 Do not expand campaign content until the benchmark race is fun across repeated plays (aim for 20 playthroughs).
 
 | Workstream | Status | Completion criteria |
@@ -13,8 +13,9 @@ Do not expand campaign content until the benchmark race is fun across repeated p
 | Phase 1: automatic acceleration, manual steering, collisions | User accepted current play | No auto road following; responsive direction controls; collision rule from MASTER_REQUIREMENTS |
 | Phase 2: board attributes and speed penalties | Reported implemented/user accepted corrections | Distinct performance profiles; actual steering affects speed |
 | Phase 3A: purchased boost, magnet, coins | Reported implemented; user tested; confirm any remaining visual feedback issues | Existing road pads preserved; boost inventory and HUD; smooth magnet feedback |
-| Phase 3B: rival interactions | NEXT — design first | Inspect existing rig/clip capability; finalize kick trigger, AI behavior and reaction rules; implement only approved scope; visual test |
-| Phase 4: premium road/environment and camera/animation polish | Planned | Convincing course, natural movement, excellent speed sensation and camera |
+| Phase 3B: rival interaction and kicking mechanics | Deferred | Inspect existing rig and clips and finalize kick trigger, AI behavior and reactions before implementation |
+| Phase 4: premium road/environment and camera/animation polish | Alpine visual prototype implemented, tested and user-approved | Convincing course, natural movement, excellent speed sensation and camera |
+| Phase 4D: configurable road system | Next, pending implementation | Make the road reusable through typed configuration while retaining the approved Alpine look, course layout and gameplay |
 | Phase 5: traffic, ramps, shortcuts and cinematic transitions | Planned | Configurable dynamic hazards and transitions; no degradation of core handling |
 | Phase 6: equipment/shop/economy/cosmetics | Planned | Meaningful upgrades and persistent ownership; balanced progression |
 | Phase 7: level definitions/editor | Planned | Reusable content without rewriting race engine |
@@ -22,7 +23,9 @@ Do not expand campaign content until the benchmark race is fun across repeated p
 | Phase 9: audio and effects | Planned | Licensed assets, event-linked feedback, suitable voice/landing/celebration reactions |
 | Phase 10: optimization, QA, platforms | Planned | Responsive touch/keyboard UI, representative device testing, stable builds |
 
-Ordering after Phase 3B can change to prioritize the benchmark race. Polish animation, camera, sound and performance throughout as appropriate; no big feature dumps. Audio assets still require scope confirmation.
+The approved Alpine approach combines a procedural spline road deck, markings, shoulders and terrain with CC0 asphalt textures, instanced scenery and selected roadside kit parts. The existing course defines the shared layout and collision geometry. [Asset credits](../CREDITS.md)
+
+Start Phase 4D after the Alpine checkpoint. Polish animation, camera, sound and performance as appropriate for the benchmark race. Audio assets still require scope confirmation.
 
 ## Suggested environments — not locked
 Alpine Valley (intro), Coastal Rush (curves/traffic), Desert Canyon (steep/rocks), Frozen Peaks (traction), Urban Downhill (technical corners/traffic). Reuse content intelligently. No commitment to two levels each or to any particular hazards.

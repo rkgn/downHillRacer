@@ -62,11 +62,13 @@ Existing track-integrated boost pads activate when ridden over. Keep behavior, p
 - Camera chase view should communicate speed, keep road/obstacles visible and respect actual heading; restrained effects, smooth motion. Do not disguise automatic steering through camera.
 - Finish crossing should lock timing/place, decelerate naturally and provide appropriate celebration/results (existing implementation to be reviewed when polishing).
 - Attractive original stylized environments; existing Alpine course is baseline. Do not replace assets or generate images without explicit user permission.
+- The user tested and approved the Alpine hybrid approach. The road deck, markings, shoulders and terrain are generated from the course path and use CC0 asphalt textures and selected CC0 scenery and roadside assets. Preserve the approved Alpine visuals and the existing course and collision geometry as the baseline for Phase 4D. [Asset credits](../CREDITS.md)
 - Preserve existing rig/model interoperability. For new compatible rider assets use actual hero rig contract; historical brief calls for exact 51-bone rig, same hierarchy/names, 21 facial shapes, in-place 30 fps clips and sideways skate stance. Verify against actual GLBs before editing or ordering assets.
 
 ## 7. Future approved direction, not implemented requirements
-- Rival interaction/kicking: next discussion and animation capability check. User previously liked contextual kicks, but trigger, direction, eligibility, AI attacks, reaction, speed penalty, cooldown and animation implementation require explicit final approval.
-- Reusable modular road geometry, ramps, scenic terrain, traffic (cars/trucks), alternate routes, shortcuts and cinematic jumps. Plan and test before finalizing level design.
+- Phase 3B rival interaction and kicking mechanics are deferred. Trigger, direction, eligibility, AI attacks, reaction, speed penalty, cooldown and animation implementation still require explicit approval.
+- Phase 4D configurable road system is the next development milestone. Use typed road configuration and retain the approved Alpine visuals, course layout and gameplay.
+- Future route features include ramps, scenic terrain, traffic (cars/trucks), alternate routes, shortcuts and cinematic jumps. Plan and test before finalizing level design.
 - Equipment inventory, board upgrades, cosmetics (shirts, helmets, outfits, riders), shop and economy using coins; exact costs/stats undecided.
 - Versioned levels, placement, difficulty, unlock rules, rewards and eventual visual editor. Ten polished levels first.
 - Immersive wheels/wind/landing/impact audio, voice reactions, celebrations and particle effects. Audio asset implementation deferred previously; re-confirm before starting. CC0 or appropriately licensed assets preferred.

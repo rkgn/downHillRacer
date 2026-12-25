@@ -13,6 +13,7 @@ import { RaceSim, type Racer } from "../race/race";
 import { RiderView, type RiderClip } from "../rendering/rider";
 import { changeSpeedBoosterQuantity, loadSave, writeSave, type SaveData } from "../persistence/save";
 import { RaceWorld } from "../rendering/world";
+import { loadAlpineAssets } from "../rendering/alpineAssets";
 
 import { RaceCamera } from "../rendering/camera";
 import { debugPlayerBoard, FrameDiagnostics, installDebug, type DebugShot } from "./debug";
@@ -56,8 +57,7 @@ export class Game {
   async start(): Promise<void> {
     this.audio.muted = this.save.muted;
     this.bindHome();
-    await this.loadRiders();
-    this.buildRaceView();
+    await Promise.all([this.loadRiders(), this.buildRaceView()]);
     this.showHome();
     const boot = document.getElementById("boot-screen");
     if (boot) boot.hidden = true;
@@ -107,7 +107,7 @@ export class Game {
     }));
   }
 
-  private buildRaceView(): void {
+  private async buildRaceView(): Promise<void> {
     const stage = document.getElementById("race-stage")!;
     const canvas = document.querySelector<HTMLCanvasElement>("#view")!;
     const ui = document.querySelector<HTMLElement>("#race-ui")!;
@@ -131,7 +131,8 @@ export class Game {
     const environment = ENVIRONMENTS[PLAYABLE_LEVEL.environment];
     const { color, near, lowFar, highFar } = environment.fog;
     this.scene.fog = new THREE.Fog(color, near, low ? lowFar : highFar);
-    this.world = new RaceWorld(this.course, { low }, environment);
+    const assets = await loadAlpineAssets(low, this.renderer.capabilities.getMaxAnisotropy());
+    this.world = new RaceWorld(this.course, { low }, environment, assets);
     this.scene.add(this.world.group);
     this.course.coins.forEach((_, index) => {
       const mesh = this.world?.group.getObjectByName("coin-" + index);
