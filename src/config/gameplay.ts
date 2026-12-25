@@ -6,7 +6,7 @@ export const PHYSICS = {
   airTurnRate: 0.28,
   turnSpeedReference: 20,
   minimumSteering: 0.65,
-  jump: { animationSeconds: 0.16, landSeconds: 0.38, landingLoss: [0.045, 0.16], landingImpactSpeed: 12 },
+  jump: { animationSeconds: 0.24, landSeconds: 0.38, landingLoss: [0.045, 0.16], landingImpactSpeed: 12 },
   // Course distances use metres (the longboard is approximately one metre long).
   speed: { minimumBoardSpeed: 18, maximum: 30 },
   boardMultiplier: { min: 0.75, max: 1.5 },
@@ -18,9 +18,10 @@ export const PHYSICS = {
   turning: { lateralAcceleration: 20.5, drag: 0.10, brakeResponse: 2.4, speedTolerance: 0.3 },
   collision: {
     riderRadius: 0.48, riderLoss: 0.12, lateralBump: 1.8, cooldown: 0.65,
-    riderHalfWidth: 0.28, riderHalfLength: 0.49, cornerBevel: 0.23, cornerSlope: 0.55,
-    airSeparation: 0.65, riderRelease: 0.28, contactRelease: 0.24,
+    riderHalfWidth: 0.28, riderHalfLength: 0.5, cornerBevel: 0.23, cornerSlope: 0.55, skin: 0.005,
+    airSeparation: 0.65, riderRelease: 0.28, riderSolverPasses: 8, contactRelease: 0.24,
     obstacleSpeedLoss: 0.5, deflectionSpeed: 7, deflectionResponse: 16,
+    fenceExitAngle: 0.07,
     deflectionLaneStep: 0.2, deflectionLookAhead: 3, deflectionRetreat: 4,
     driftResponse: 15,
     fallOutMargin: 0.7, remountClearance: 0.65, remountRiderGap: 3,

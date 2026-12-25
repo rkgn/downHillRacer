@@ -16,6 +16,7 @@ Do not expand campaign content until the benchmark race is fun across repeated p
 | Phase 3B: rival interaction and kicking mechanics | Deferred | Inspect existing rig and clips and finalize kick trigger, AI behavior and reactions before implementation |
 | Phase 4: premium road/environment and camera/animation polish | Alpine visual prototype implemented, tested and user-approved | Convincing course, natural movement, excellent speed sensation and camera |
 | Phase 4D: configurable road system | Implemented, awaiting approval | Typed sections and isolated debug course, with the approved Alpine layout retained |
+| Phase 4E: multiple environment zones | Implemented, awaiting manual acceptance | Four continuous environments, one full debug race and physical rider separation |
 | Phase 5: traffic, ramps, shortcuts and cinematic transitions | Planned | Configurable dynamic hazards and transitions; no degradation of core handling |
 | Phase 6: equipment/shop/economy/cosmetics | Planned | Meaningful upgrades and persistent ownership; balanced progression |
 | Phase 7: level definitions/editor | Planned | Reusable content without rewriting race engine |
@@ -25,7 +26,7 @@ Do not expand campaign content until the benchmark race is fun across repeated p
 
 The approved Alpine approach combines a procedural spline road deck, markings, shoulders and terrain with CC0 asphalt textures, instanced scenery and selected roadside kit parts. The existing course defines the shared layout and collision geometry. [Asset credits](../CREDITS.md)
 
-See [Configurable Road System](CONFIGURABLE_ROAD.md) for the Phase 4D schema and verification steps. Polish animation, camera, sound and performance as appropriate for the benchmark race. Audio assets still require scope confirmation.
+The authoring schema and manual checks cover the configurable road and Phase 4E environment zones. [Configurable Road System](CONFIGURABLE_ROAD.md)
 
 ## Suggested environments — not locked
 Alpine Valley (intro), Coastal Rush (curves/traffic), Desert Canyon (steep/rocks), Frozen Peaks (traction), Urban Downhill (technical corners/traffic). Reuse content intelligently. No commitment to two levels each or to any particular hazards.

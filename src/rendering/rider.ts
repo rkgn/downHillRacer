@@ -199,7 +199,14 @@ export class RiderView {
   driveRace(racer: RideState, phase: number, countdown: number | null, dt: number): boolean {
     const clip = selectRiderClip(racer, phase, countdown, this.currentName);
     const settings = RIDER_CLIPS[clip];
-    this.play(clip, settings.fade, "seconds" in settings ? settings.seconds : undefined);
+    this.play(clip, settings.fade);
+    if (this.current && (clip === "Jump" || clip === "Land")) {
+      // Sample one-shot clips from the simulation clock, including render frames that span several steps.
+      const seconds = RIDER_CLIPS[clip].seconds;
+      const remaining = clip === "Jump" ? racer.jumpTimer : racer.landTimer;
+      this.current.paused = true;
+      this.current.time = this.current.getClip().duration * clamp(1 - remaining / seconds, 0, 1);
+    }
     const finish = racer.finished && !racer.air && racer.landTimer <= 0;
     this.setFace(clip === "Crash" ? "Surprised" : racer.remounting ? "Worried"
       : finish ? racer.place === 1 ? "Excited" : racer.place === 4 ? "Disappointed" : "Neutral"
@@ -464,7 +471,7 @@ export class RiderView {
     return { soleY: sole.y, deckY: deckBox.max.y, riderMinY, gap: sole.y - deckBox.max.y };
   }
 
-  play(name: RiderClip, fade = 0.18, seconds?: number): void {
+  play(name: RiderClip, fade = 0.18): void {
     if (!this.mixer) return;
     const next = this.actions.get(name);
     if (!next) return;
@@ -481,7 +488,7 @@ export class RiderView {
       const once = "once" in settings;
       next.reset().setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
       next.clampWhenFinished = once;
-      next.setEffectiveTimeScale(seconds ? next.getClip().duration / seconds : 1);
+      next.setEffectiveTimeScale(1);
       next.setEffectiveWeight(0).play();
     }
     this.fadeFrom.set(next, next.getEffectiveWeight());

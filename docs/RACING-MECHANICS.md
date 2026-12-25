@@ -13,7 +13,11 @@ Automatic launch/push, gravity-influenced acceleration and tuck; manual directio
 6. No obstacle-related falling, stumbling, remounting, restart, forward teleport or pass-through. Preserve all race state.
 7. Prevent a persistent encounter from becoming a zero-speed deadlock. Keep parameters in existing configuration, not scattered constants.
 
-This supersedes past threshold-based falls, 90% forward-motion-loss trigger and sustained barrier cap. Stability must not change the initial half-speed loss. Recovery attribute may affect ordinary acceleration after contact, not add a waiting state. Treat race-vs-race interaction and off-course hazards separately pending decisions.
+This supersedes past threshold-based falls, 90% forward-motion-loss trigger and sustained barrier cap. Stability must not change the initial half-speed loss. Recovery attribute may affect ordinary acceleration after contact.
+
+### Rider contact
+
+Player–AI and AI–AI pairs sweep their relative positions during each fixed physics step. The solver removes inward movement while allowing a rider to slide past once there is clearance. It checks the fence and obstacles when correcting positions. The existing 12% base speed loss still scales with board stability, with the existing lateral impulse and contact lean. The penalty applies once until the pair separates beyond the release margin. A rider sufficiently high above another can clear the contact. Obstacle and roadside encounters follow the independent half-speed rule.
 
 ### Focused visual acceptance matrix
 Example controlled entry speeds (not board-specific mandatory values):

@@ -10,6 +10,7 @@ import { PHYSICS, POWER_UPS, RIVAL_PROFILES } from "../config/gameplay";
 export type Racer = ReturnType<typeof makeRacer>;
 type Braking = "none" | "foot" | "slide";
 type Deflection = { s: number; lat: number; lateralSpeed: number; retreating: boolean };
+type RiderStation = Pick<Racer, "s" | "lat" | "y">;
 
 export type RaceEvent =
   | { type: "boost" | "magnet" | "land" | "crash" | "finish" | "nearMiss"; id: RacerId }
@@ -23,6 +24,7 @@ export class RaceSim {
   coins = 0;
   events: RaceEvent[] = [];
   private accumulated = 0;
+  private readonly stepStart = this.racers.map(() => ({ s: 0, lat: 0, y: 0 }));
 
   constructor(
     readonly course: RaceCourse,
@@ -96,8 +98,17 @@ export class RaceSim {
     while (this.accumulated + 1e-9 >= step) {
       this.accumulated -= step;
       this.time += step;
-      for (const racer of this.racers) this.advance(racer, step, input, autopilot);
-      this.resolveRiderCollisions();
+      this.racers.forEach((racer, i) => {
+        const start = this.stepStart[i];
+        start.s = racer.s;
+        start.lat = racer.lat;
+        start.y = racer.y;
+        this.advance(racer, step, input, autopilot);
+      });
+      this.resolveRiderCollisions(step);
+      this.racers.forEach((racer, i) => {
+        if (!racer.finished && !racer.crashed) this.completeStep(racer, this.stepStart[i], step);
+      });
       const player = this.player;
       player.speedBooster = player.speedBooster > step + 1e-9 ? player.speedBooster - step : 0;
       player.magnet = player.magnet > step + 1e-9 ? player.magnet - step : 0;
@@ -180,7 +191,11 @@ export class RaceSim {
       racer.s = Math.min(racer.s, this.course.finishS - 0.01);
       return;
     }
-    this.updateElevation(racer, previous, lateral, dt, !racer.air);
+  }
+
+  private completeStep(racer: Racer, start: RiderStation, dt: number): void {
+    const { s: previous, lat } = start;
+    this.updateElevation(racer, previous, lat, dt, !racer.air);
     this.checkPickups(racer, dt);
     if (racer.s >= this.course.finishS && previous < this.course.finishS) {
       const fraction = (this.course.finishS - previous) / (racer.s - previous);
@@ -353,24 +368,102 @@ export class RaceSim {
     return (racer.kicks - racer.push / racer.pushPeriod) % 1;
   }
 
-  private resolveRiderCollisions(): void {
+  private resolveRiderCollisions(dt: number): void {
     const c = PHYSICS.collision;
+    const diameter = c.riderRadius * 2;
+    // Iterate the small contact set so that separating one pair does not leave another pair overlapped.
+    for (let pass = 0; pass < c.riderSolverPasses; pass++) {
+      let corrected = false;
+      for (let i = 0; i < this.racers.length; i++) {
+        const a = this.racers[i];
+        for (let j = i + 1; j < this.racers.length; j++) {
+          const b = this.racers[j];
+          if (a.finished || b.finished || a.crashed || b.crashed) {
+            a.riderContacts.delete(b.id);
+            continue;
+          }
+          const ds = a.s - b.s;
+          const dl = a.lat - b.lat;
+          const separation = Math.hypot(ds, dl);
+          if (pass > 0 && separation >= diameter) continue;
+          const startA = this.stepStart[i], startB = this.stepStart[j];
+          if (separation > diameter && Math.hypot(startA.s - startB.s, startA.lat - startB.lat)
+            > diameter + Math.hypot(ds - (startA.s - startB.s), dl - (startA.lat - startB.lat))) continue;
+          const dy = this.movementHeight(a, a.s, a.lat, dt) - this.movementHeight(b, b.s, b.lat, dt);
+          const normal = pass === 0 ? sweptRiderNormal(startA, startB, ds, dl, dy, diameter) : undefined;
+          if (!normal && (separation >= diameter || Math.abs(dy) > c.airSeparation)) continue;
+          const ns = normal?.s ?? (separation > 1e-8 ? ds / separation : 0);
+          const nl = normal?.lat ?? (separation > 1e-8 ? dl / separation : 1);
+          const overlap = diameter - (ds * ns + dl * nl);
+          if (overlap <= 1e-7) continue;
+          if (!a.riderContacts.has(b.id)) {
+            a.riderContacts.add(b.id);
+            const side = nl >= 0 ? 1 : -1;
+            this.riderContact(a, side);
+            this.riderContact(b, -side);
+          }
+          // Resolve only the inward component. A fence or obstacle can transfer correction to the other rider.
+          const movedA = this.separateRider(a, ns, nl, overlap / 2);
+          const movedB = this.separateRider(b, -ns, -nl, overlap - movedA);
+          const remaining = overlap - movedA - movedB;
+          const extra = remaining > 1e-7 ? this.separateRider(a, ns, nl, remaining) : 0;
+          corrected ||= movedA + movedB + extra > 1e-7;
+        }
+      }
+      if (!corrected) break;
+    }
     for (let i = 0; i < this.racers.length; i++) {
       const a = this.racers[i];
       for (let j = i + 1; j < this.racers.length; j++) {
         const b = this.racers[j];
-        if (a.finished || b.finished || a.crashed || b.crashed || Math.abs(a.y - b.y) > c.airSeparation) continue;
-        const ds = a.s - b.s;
-        const dl = a.lat - b.lat;
-        const separation = Math.hypot(ds, dl);
-        if (separation > c.riderRadius * 2 + c.riderRelease) a.riderContacts.delete(b.id);
-        if (separation >= c.riderRadius * 2 || a.riderContacts.has(b.id)) continue;
-        a.riderContacts.add(b.id);
-        const side = dl >= 0 ? 1 : -1;
-        this.riderContact(a, side);
-        this.riderContact(b, -side);
+        if (Math.hypot(a.s - b.s, a.lat - b.lat) > diameter + c.riderRelease
+          || Math.abs(a.y - b.y) > c.airSeparation + c.riderRelease) a.riderContacts.delete(b.id);
       }
     }
+  }
+
+  private separateRider(racer: Racer, ds: number, dl: number, amount: number): number {
+    if (amount <= 1e-7) return 0;
+    const course = this.course;
+    const reach = Math.abs(ds * amount) + 2;
+    const obstacles = course.obstacles.filter(obstacle => Math.abs(obstacle.s - racer.s) < reach);
+    const from = obstacles.length ? course.worldPosition(racer.s, racer.lat) : undefined;
+    if (from) from.y = this.movementHeight(racer, racer.s, racer.lat);
+    const clear = (distance: number) => {
+      const s = racer.s + ds * distance;
+      const lat = racer.lat + dl * distance;
+      // A correction may trim progress, but cannot push a rider across the finish line.
+      if (s < 0 || s > course.length || (racer.s < course.finishS && s >= course.finishS)
+        || Math.abs(lat) > course.fenceLimitAt(s, racer.heading, lat < 0 ? -1 : 1)) return false;
+      if (!from) return true;
+      const to = course.worldPosition(s, lat);
+      to.y = this.movementHeight(racer, s, lat);
+      return obstacles.every(obstacle => !sweepObstacle(obstacle, from, to)
+        || (withinObstacle(obstacle, from, 0) && !withinObstacle(obstacle, to, 0)));
+    };
+    let distance = amount;
+    if (!clear(amount)) {
+      let blocked = amount;
+      distance = 0;
+      for (let i = 0; i < 10; i++) {
+        const mid = (distance + blocked) / 2;
+        if (clear(mid)) distance = mid;
+        else blocked = mid;
+      }
+    }
+    racer.s += ds * distance;
+    racer.lat += dl * distance;
+    return distance;
+  }
+
+  private movementHeight(racer: Racer, s: number, lat: number, dt = 0): number {
+    return racer.air ? racer.y + (racer.vy - PHYSICS.gravity * dt) * dt : this.course.groundHeight(s, lat);
+  }
+
+  private movementPoint(racer: Racer, s: number, lat: number, dt = 0): THREE.Vector3 {
+    const point = this.course.worldPosition(s, lat);
+    point.y = this.movementHeight(racer, s, lat, dt);
+    return point;
   }
 
   private checkHazards(
@@ -385,7 +478,7 @@ export class RaceSim {
       return;
     }
 
-    to.y = racer.air ? racer.y + (racer.vy - PHYSICS.gravity * dt) * dt : course.groundHeight(racer.s, racer.lat);
+    to.y = this.movementHeight(racer, racer.s, racer.lat, dt);
     for (const obstacle of racer.obstacleContacts) {
       if (!racer.deflection && !withinObstacle(obstacle, from, c.contactRelease)) racer.obstacleContacts.delete(obstacle);
     }
@@ -401,18 +494,17 @@ export class RaceSim {
       if (hit && (!first || hit.fraction < first.hit.fraction)) first = { obstacle, hit };
     }
     const fenceSide = racer.lat < 0 ? -1 : 1;
-    const outside = Math.abs(racer.lat) - course.fenceLimitAt(racer.s, racer.heading, fenceSide);
-    const clearance = Math.max(0, course.fenceLimitAt(previous, previousHeading, fenceSide) - fenceSide * lateral);
-    const fenceFraction = outside > 0 ? clearance / (clearance + outside) : Infinity;
+    const fenceFraction = this.fenceImpact(previous, lateral, previousHeading, racer, from, to, fenceSide);
     if (first && first.hit.fraction <= fenceFraction) {
-      this.resolveContact(racer, first.obstacle, first.hit, previous, lateral, from, to, nearby);
+      this.resolveContact(racer, first.obstacle, first.hit, previous, previousHeading, from, to);
     } else if (fenceFraction !== Infinity) {
-      this.resolveContact(racer, undefined, { fraction: fenceFraction, separation: new THREE.Vector3() },
-        previous, lateral, from, to, nearby);
+      this.resolveContact(racer, undefined, { fraction: fenceFraction },
+        previous, previousHeading, from, to);
     }
 
     const deflection = racer.deflection;
-    if (deflection && Math.abs(racer.lat - deflection.lat) < 0.01) {
+    const inward = !racer.fenceContact || fenceSide * Math.sin(racer.heading - this.roadHeading(racer.s)) <= 0;
+    if (deflection && Math.abs(racer.lat - deflection.lat) < 0.01 && inward) {
       racer.deflection = undefined;
     }
     if (racer.fenceContact && !racer.deflection
@@ -430,22 +522,73 @@ export class RaceSim {
     }
   }
 
+  private fenceImpact(
+    previous: number, lateral: number, heading: number, racer: Racer, from: THREE.Vector3, to: THREE.Vector3, side: number,
+  ): number {
+    const course = this.course;
+    const c = PHYSICS.collision;
+    const reach = c.riderHalfLength + c.riderHalfWidth + c.skin;
+    if (Math.max(Math.abs(lateral), Math.abs(racer.lat)) + reach < Math.min(course.fenceInnerEdge(previous), course.fenceInnerEdge(racer.s))) {
+      return Infinity;
+    }
+    const outside = (fraction: number) => {
+      const { s, lat } = fraction === 0 ? { s: previous, lat: lateral } : fraction === 1 ? racer
+        : course.projectPosition(lerp(previous, racer.s, fraction), from.clone().lerp(to, fraction));
+      return side * lat > course.fenceLimitAt(s, lerp(heading, racer.heading, fraction), side);
+    };
+    const mid = outside(0.5);
+    if (!mid && !outside(1)) return Infinity;
+    if (outside(0)) return 0;
+    let low = mid ? 0 : 0.5;
+    let high = mid ? 0.5 : 1;
+    for (let i = 0; i < 9; i++) {
+      const t = (low + high) / 2;
+      if (outside(t)) high = t;
+      else low = t;
+    }
+    return low;
+  }
+
+  private roadHeading(s: number): number {
+    const { normal } = this.course.sample(s);
+    return Math.atan2(-normal.z, normal.x);
+  }
+
   private deflectedPosition(racer: Racer, deflection: Deflection, movement: THREE.Vector3, dt: number): THREE.Vector3 {
     const c = PHYSICS.collision;
     const { normal } = this.course.sample(racer.s);
-    const heading = Math.atan2(-normal.z, normal.x);
+    const heading = Math.atan2(-normal.z, normal.x)
+      - (racer.fenceContact ? Math.sign(racer.lat) * c.fenceExitAngle : 0);
     const turn = heading - racer.heading;
-    racer.heading += damp(0, Math.atan2(Math.sin(turn), Math.cos(turn)), c.deflectionResponse, dt);
+    const alignedHeading = racer.heading + damp(0, Math.atan2(Math.sin(turn), Math.cos(turn)), c.deflectionResponse, dt);
 
     if (racer.s > deflection.s + 0.01 && deflection.retreating) {
-      return this.course.worldPosition(Math.max(deflection.s, racer.s - c.deflectionSpeed * dt), racer.lat);
+      return this.movementPoint(racer, Math.max(deflection.s, racer.s - c.deflectionSpeed * dt), racer.lat, dt);
     }
     const offset = deflection.lat - racer.lat;
     const lateralSpeed = clamp(offset * c.deflectionResponse, -c.deflectionSpeed, c.deflectionSpeed);
     deflection.lateralSpeed = damp(deflection.lateralSpeed, lateralSpeed, c.deflectionResponse, dt);
     const lateralStep = Math.min(Math.abs(offset), Math.abs(deflection.lateralSpeed) * dt) * Math.sign(offset);
     const forwardStep = deflection.retreating ? 0 : Math.max(0, movement.z * normal.x - movement.x * normal.z);
-    return this.course.worldPosition(racer.s + forwardStep, racer.lat + lateralStep);
+    const targetLat = racer.lat + lateralStep;
+    const targetS = racer.s + forwardStep;
+    const sideSign = targetLat < 0 ? -1 : 1;
+    // Turning a broadside board can briefly extend its outer corner into the rail.
+    // Keep moving inward and wait for that corner to clear before rotating farther.
+    if (!racer.fenceContact || Math.abs(targetLat) <= this.course.fenceLimitAt(targetS, alignedHeading, sideSign)) {
+      racer.heading = alignedHeading;
+    }
+    const target = this.movementPoint(racer, targetS, targetLat, dt);
+    if (forwardStep === 0) return target;
+    const start = this.movementPoint(racer, racer.s, racer.lat);
+    const side = this.movementPoint(racer, racer.s, targetLat, dt);
+    // Preserve the lateral step when the diagonal still points into the face.
+    // Test both paths at the same height as the actual board, including bank and ramp lift.
+    for (const obstacle of this.course.obstacles) {
+      if (Math.abs(obstacle.s - racer.s) > obstacle.halfLength + c.riderHalfLength + 1) continue;
+      if (sweepObstacle(obstacle, start, target) && !sweepObstacle(obstacle, start, side)) return side;
+    }
+    return target;
   }
 
   private planDeflection(racer: Racer): Deflection | undefined {
@@ -459,11 +602,7 @@ export class RaceSim {
     const nearby = course.obstacles.filter((obstacle) =>
       Math.abs(obstacle.s - racer.s) <= c.deflectionRetreat + c.deflectionLookAhead
         + obstacle.halfLength + c.riderHalfLength);
-    const position = (s: number, lat: number) => {
-      const point = course.worldPosition(s, lat);
-      if (racer.air) point.y = racer.y;
-      return point;
-    };
+    const position = (s: number, lat: number) => this.movementPoint(racer, s, lat);
     const blocked = (from: THREE.Vector3, to: THREE.Vector3, clearance = 0) =>
       nearby.some((obstacle) => sweepObstacle(obstacle, from, to, clearance) !== null);
     const start = position(racer.s, racer.lat);
@@ -487,19 +626,18 @@ export class RaceSim {
   }
 
   private resolveContact(
-    racer: Racer, obstacle: Obstacle | undefined, hit: Pick<ObstacleHit, "fraction" | "separation">, previous: number, lateral: number,
-    from: THREE.Vector3, to: THREE.Vector3, nearby: readonly Obstacle[],
+    racer: Racer, obstacle: Obstacle | undefined, hit: ObstacleHit | { fraction: number }, previous: number, previousHeading: number,
+    from: THREE.Vector3, to: THREE.Vector3,
   ): void {
     const course = this.course;
     const continuing = Boolean(racer.deflection);
-    const intendedLat = racer.lat;
-    // For a swept entry, leave the separation skin on the path the rider just traveled.
-    const fraction = hit.fraction > 0
-      ? Math.max(0, hit.fraction - hit.separation.length() / from.distanceTo(to)) : 0;
+    // Keep clearance along the entry normal, including a glancing approach.
+    const closing = "normal" in hit ? -hit.normal.dot(to.clone().sub(from)) : 0;
+    const fraction = closing > 0 ? Math.max(0, hit.fraction - PHYSICS.collision.skin / closing) : hit.fraction;
     const atContact = from.clone().lerp(to, fraction);
-    if (hit.fraction === 0) atContact.add(hit.separation);
+    if (hit.fraction === 0 && "separation" in hit) atContact.add(hit.separation);
     racer.s = lerp(previous, racer.s, fraction);
-    racer.lat = lerp(lateral, racer.lat, fraction);
+    racer.heading = lerp(previousHeading, racer.heading, fraction);
     this.projectPosition(racer, atContact);
     const leftLimit = course.fenceLimitAt(racer.s, racer.heading, -1);
     const rightLimit = course.fenceLimitAt(racer.s, racer.heading, 1);
@@ -518,15 +656,6 @@ export class RaceSim {
       this.events.push({ type: "bump", id: racer.id });
     }
     if (!continuing || firstContact) racer.deflection = this.planDeflection(racer);
-
-    if (continuing && racer.deflection && !racer.deflection.retreating) {
-      // Forward motion may still meet the face while the side step is in progress.
-      const start = course.worldPosition(racer.s, racer.lat);
-      const side = course.worldPosition(racer.s, intendedLat);
-      start.y = side.y = atContact.y;
-      if (intendedLat >= -leftLimit && intendedLat <= rightLimit
-        && !nearby.some((other) => sweepObstacle(other, start, side))) racer.lat = intendedLat;
-    }
   }
 
 
@@ -667,6 +796,34 @@ export class RaceSim {
     }
     this.updateElevation(racer, previous, racer.lat, dt, false);
   }
+}
+
+function sweptRiderNormal(
+  a: RiderStation, b: RiderStation, endS: number, endLat: number, endY: number, diameter: number,
+): { s: number; lat: number } | undefined {
+  const s = a.s - b.s, lat = a.lat - b.lat, y = a.y - b.y;
+  const ds = endS - s, dl = endLat - lat, dy = endY - y;
+  const speedSquared = ds * ds + dl * dl;
+  const offset = s * s + lat * lat - diameter * diameter;
+  if (speedSquared < 1e-12 || (offset > 0 && s * ds + lat * dl >= 0)) return;
+  const dot = s * ds + lat * dl;
+  const discriminant = dot * dot - speedSquared * offset;
+  if (discriminant < 0) return;
+  const root = Math.sqrt(discriminant);
+  let entry = Math.max(0, (-dot - root) / speedSquared);
+  let exit = Math.min(1, (-dot + root) / speedSquared);
+  const height = PHYSICS.collision.airSeparation;
+  if (Math.abs(dy) < 1e-9) {
+    if (Math.abs(y) > height) return;
+  } else {
+    const low = (-height - y) / dy, high = (height - y) / dy;
+    entry = Math.max(entry, Math.min(low, high));
+    exit = Math.min(exit, Math.max(low, high));
+  }
+  if (entry > exit) return;
+  const hitS = s + ds * entry, hitLat = lat + dl * entry;
+  const distance = Math.hypot(hitS, hitLat);
+  if (distance > 1e-8) return { s: hitS / distance, lat: hitLat / distance };
 }
 
 function compareRacers(a: Racer, b: Racer): number {

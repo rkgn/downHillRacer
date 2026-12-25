@@ -34,7 +34,7 @@ Snapshot: 25 December 2026. Existing organization reported by Codex; not a new s
 - `src/rendering/alpineRoad.ts` builds the textured deck, separate paint and shoulder geometry, wooden fences and selected steel rail spans. `src/rendering/alpineScenery.ts` builds the terrain, places instanced pines, boulders, shrubs and warning signs, and assembles the world-space mountain ridges.
 - `src/rendering/alpineAssets.ts` loads the optimized CC0 textures and GLBs from `src/assets/alpine/`. `RaceWorld` assembles the scene and applies the lighting, fog and graphics preset settings from `src/config/rendering.ts`, which also contains the current Alpine art settings. The low preset uses the asphalt color map and skips the roughness map.
 - Original asset downloads are kept in Git-ignored `asset-source/`. Runtime derivatives and their provenance are tracked. [Asset credits](../CREDITS.md)
-- Phase 4D is the next milestone. It will make the road system configurable while retaining the approved Alpine baseline. The current implementation uses Alpine-specific settings.
+- Phase 4D defines the sectioned road. Phase 4E compiles an independent environment-zone timeline in `RaceCourse`. The same blend query drives road and terrain material attributes, instanced scenery placement and player-position lighting. The production Alpine path retains its existing single environment. [Configurable Road System](CONFIGURABLE_ROAD.md)
 
 ## Known historical debt (verify current status before tackling)
 - Home map initially routed all PLAY actions to level 9; scalable level routing/progression deferred.

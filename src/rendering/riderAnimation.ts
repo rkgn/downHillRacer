@@ -11,7 +11,7 @@ export const RIDER_CLIPS = {
   CarveLeft: { fade: 0.16 },
   CarveRight: { fade: 0.16 },
   Tuck: { fade: 0.22 },
-  Jump: { fade: 0.08, once: true, seconds: PHYSICS.jump.animationSeconds },
+  Jump: { fade: 0.05, once: true, seconds: PHYSICS.jump.animationSeconds },
   Air: { fade: 0.1 },
   Land: { fade: 0.09, once: true, seconds: PHYSICS.jump.landSeconds },
   Crash: { fade: 0.08, once: true },

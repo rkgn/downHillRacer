@@ -93,6 +93,8 @@ function createDebugApi(context: DebugContext) {
       }),
       length: context.course.length,
       sections: context.course.sections.map(({ id, start, end, surface }) => ({ id, start, end, surface })),
+      environments: context.course.environments?.zones.map(({ environment, start, end }) => ({ environment, start, end })),
+      environmentTransitions: context.course.environments?.transitions.map(({ start, end }) => ({ start, end })),
       rampStart: context.course.rampStart,
     }),
     wipeout: () => {
@@ -223,6 +225,11 @@ function createDebugApi(context: DebugContext) {
       // Probe inside the terminal edges and on both sides of every section seam.
       const stations = Array.from({ length: 41 }, (_, i) => THREE.MathUtils.lerp(0.01, context.course.length - 0.01, i / 40));
       for (const section of context.course.sections.slice(1)) stations.push(section.start - 0.01, section.start + 0.01);
+      for (const { start, to, end } of context.course.environments?.transitions ?? []) {
+        for (const s of [start, to.start, end]) {
+          stations.push(Math.max(0.01, s - 0.01), Math.min(context.course.length - 0.01, s + 0.01));
+        }
+      }
       for (const s of stations) {
         const edge = sectioned ? context.course.halfWidth(s) * 0.94 : 2.4;
         for (const lat of [-edge, 0, edge]) {

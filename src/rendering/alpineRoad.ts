@@ -4,29 +4,40 @@ import { ALPINE_ART, FENCE_POST_WIDTH } from "../config/rendering";
 import type { RaceCourse, TrackSample } from "../race/course";
 import type { RoadSurfaceId } from "../race/road";
 import type { AlpineAssets } from "./alpineAssets";
+import { lerp } from "../shared/math";
+import type { EnvironmentBlend } from "../content/environments";
 
 const { road, fence, chunkLength } = ALPINE_ART;
 
-type RibbonPoint = { lat: number; edge?: number; getY: (position: THREE.Vector3) => number; color?: THREE.Color };
+type RibbonPoint = { lat: number; edge?: number; getY: (position: THREE.Vector3) => number; color?: THREE.Color;
+  zoneColor?: (profile: EnvironmentBlend["from"], target: THREE.Color) => THREE.Color };
 const deckY = (position: THREE.Vector3) => position.y + road.height;
 const paintY = (position: THREE.Vector3) => deckY(position) + 0.027;
 
 function ribbon(
   course: RaceCourse,
   runs: readonly { start: number; end: number; profile: readonly RibbonPoint[] }[],
+  roadRoughness = false,
 ) {
   const vertices: number[] = [];
   const uvs: number[] = [];
   const colors: number[] = [];
+  const roughness: number[] = [];
   const indices: number[] = [];
   const point = new THREE.Vector3();
+  const tint = new THREE.Color();
+  const otherTint = new THREE.Color();
   const appendRow = (sample: TrackSample, profile: readonly RibbonPoint[]) => {
-    for (const { lat: offset, edge = 0, getY, color } of profile) {
+    const blend = course.environmentAt(sample.s);
+    for (const { lat: offset, edge = 0, getY, color, zoneColor } of profile) {
       const lat = offset + edge * sample.halfWidth;
       course.offsetPosition(sample, lat, 0, point);
       vertices.push(point.x, getY(point), point.z);
       uvs.push((lat + sample.halfWidth) / road.textureMetres, sample.s / road.textureMetres);
-      if (color) colors.push(color.r, color.g, color.b);
+      const rowColor = blend && zoneColor
+        ? zoneColor(blend.from, tint).lerp(zoneColor(blend.to, otherTint), blend.mix) : color;
+      if (rowColor) colors.push(rowColor.r, rowColor.g, rowColor.b);
+      if (roadRoughness && blend) roughness.push(lerp(blend.from.road.roughness, blend.to.road.roughness, blend.mix));
     }
   };
   for (const { start, end, profile } of runs) {
@@ -50,9 +61,20 @@ function ribbon(
   geo.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
   geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   if (colors.length) geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  if (roughness.length) geo.setAttribute("zoneRoughness", new THREE.Float32BufferAttribute(roughness, 1));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
+}
+
+export function useZoneRoughness(material: THREE.MeshStandardMaterial): void {
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = "attribute float zoneRoughness;\nvarying float vZoneRoughness;\n"
+      + shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvZoneRoughness = zoneRoughness;");
+    shader.fragmentShader = "varying float vZoneRoughness;\n" + shader.fragmentShader.replace(
+      "#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor *= vZoneRoughness;",
+    );
+  };
 }
 
 export function makeAlpineRoad(
@@ -60,7 +82,8 @@ export function makeAlpineRoad(
 ) {
   const group = new THREE.Group();
   const wholeCourse = { start: 0, end: course.length };
-  const deckProfile = [{ lat: 0, edge: -1, getY: deckY }, { lat: 0, edge: 1, getY: deckY }];
+  const roadTint: NonNullable<RibbonPoint["zoneColor"]> = (profile, target) => target.setHex(profile.road.tint);
+  const deckProfile = [-1, 1].map(edge => ({ lat: 0, edge, getY: deckY, zoneColor: roadTint }));
   const materials = new Map<RoadSurfaceId, THREE.MeshStandardMaterial>();
   const materialFor = (id: RoadSurfaceId) => {
     let material = materials.get(id);
@@ -74,9 +97,22 @@ export function makeAlpineRoad(
     }
     return material;
   };
-  const geometry = ribbon(course, [{ ...wholeCourse, profile: deckProfile }]);
+  const geometry = ribbon(course, [{ ...wholeCourse, profile: deckProfile }], true);
   const surfaceIds = [...new Set(course.sections.map(section => section.surface))];
-  const procedural = new THREE.Mesh(geometry, surfaceIds.length ? surfaceIds.map(materialFor) : materialFor("alpine-asphalt"));
+  const zonedMaterials = new Map<RoadSurfaceId, THREE.MeshStandardMaterial>();
+  const deckMaterial = (id: RoadSurfaceId) => {
+    const material = materialFor(id);
+    if (!course.environments) return material;
+    let zoned = zonedMaterials.get(id);
+    if (!zoned) {
+      zoned = material.clone();
+      zoned.vertexColors = true;
+      useZoneRoughness(zoned);
+      zonedMaterials.set(id, zoned);
+    }
+    return zoned;
+  };
+  const procedural = new THREE.Mesh(geometry, surfaceIds.length ? surfaceIds.map(deckMaterial) : deckMaterial("alpine-asphalt"));
   procedural.receiveShadow = shadows;
   procedural.renderOrder = 1;
   const deck = course.sections.length ? new THREE.Group().add(procedural) : procedural;
@@ -87,17 +123,18 @@ export function makeAlpineRoad(
       const end = section.end === course.length ? course.samples.length - 1 : course.sampleIndex(section.end);
       geometry.addGroup(start * 6, (end - start) * 6, surfaceIds.indexOf(section.surface));
     }
-    if (section.asset) deck.add(makeImportedRoad(course, section, assets, shadows, materialFor(section.surface)));
+    if (section.asset) deck.add(makeImportedRoad(course, section, assets, shadows, deckMaterial(section.surface)));
   }
   group.add(deck);
 
   const gravel = new THREE.Color(road.shoulderInner);
   const earth = new THREE.Color(road.shoulderOuter);
+  const verge: NonNullable<RibbonPoint["zoneColor"]> = (profile, target) => target.setHex(profile.terrain.verge);
   const shoulder = new THREE.Mesh(ribbon(course, [-1, 1].map((side) => {
     const profile = [
       { edge: side, lat: 0, getY: deckY, color: gravel },
-      { edge: side, lat: side * road.shoulderFlatWidth, getY: (p: THREE.Vector3) => p.y - 0.09, color: gravel },
-      { edge: side, lat: side * road.shoulderWidth, getY: (p: THREE.Vector3) => Math.min(p.y - 0.45, terrainHeight(p.x, p.z) - 0.06), color: earth },
+      { edge: side, lat: side * road.shoulderFlatWidth, getY: (p: THREE.Vector3) => p.y - 0.09, color: gravel, zoneColor: verge },
+      { edge: side, lat: side * road.shoulderWidth, getY: (p: THREE.Vector3) => Math.min(p.y - 0.45, terrainHeight(p.x, p.z) - 0.06), color: earth, zoneColor: verge },
     ];
     return { ...wholeCourse, profile: side < 0 ? profile.reverse() : profile };
   })), new THREE.MeshStandardMaterial({
@@ -139,6 +176,9 @@ function makeImportedRoad(
   group.name = section.id;
   const count = Math.ceil((section.end - section.start) / asset.tileLength);
   const stride = (section.end - section.start) / count;
+  const zoned = course.environments && asset.replacesDeck;
+  const tint = new THREE.Color();
+  const otherTint = new THREE.Color();
   scene.traverse(object => {
     if (!(object instanceof THREE.Mesh)) return;
     const source = object.geometry.clone().applyMatrix4(object.matrixWorld).applyMatrix4(rotation);
@@ -147,6 +187,8 @@ function makeImportedRoad(
     for (let tile = 0; tile < count; tile++) {
       const geometry = source.clone();
       const position = geometry.getAttribute("position");
+      const colors = [];
+      const roughness = [];
       for (let i = 0; i < position.count; i++) {
         vertex.fromBufferAttribute(position, i);
         const s = section.start + (tile + THREE.MathUtils.clamp(vertex.z / asset.sourceLength, 0, 1)) * stride;
@@ -157,6 +199,17 @@ function makeImportedRoad(
         const point = course.worldPosition(s, lat,
           vertex.y - (asset.baseY ?? 0) + road.height);
         position.setXYZ(i, point.x, point.y, point.z);
+        const blend = zoned ? course.environmentAt(s) : undefined;
+        if (blend) {
+          const { from, to, mix } = blend;
+          tint.setHex(from.road.tint).lerp(otherTint.setHex(to.road.tint), mix);
+          colors.push(tint.r, tint.g, tint.b);
+          roughness.push(lerp(from.road.roughness, to.road.roughness, mix));
+        }
+      }
+      if (zoned) {
+        geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+        geometry.setAttribute("zoneRoughness", new THREE.Float32BufferAttribute(roughness, 1));
       }
       geometry.computeVertexNormals();
       geometries.push(geometry);

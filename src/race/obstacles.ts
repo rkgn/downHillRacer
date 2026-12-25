@@ -99,7 +99,7 @@ export function sweepObstacle(obstacle: Obstacle, from: THREE.Vector3, to: THREE
     nearestSide = plane;
   }
   const side = enteringPlane && !enteringPlane.top ? enteringPlane : nearestSide;
-  const skin = 0.005;
+  const { skin } = PHYSICS.collision;
   return {
     fraction: enter,
     normal: enteringPlane?.normal ?? side.normal,

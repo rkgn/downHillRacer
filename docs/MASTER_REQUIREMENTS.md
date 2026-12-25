@@ -67,7 +67,8 @@ Existing track-integrated boost pads activate when ridden over. Keep behavior, p
 
 ## 7. Future approved direction, not implemented requirements
 - Phase 3B rival interaction and kicking mechanics are deferred. Trigger, direction, eligibility, AI attacks, reaction, speed penalty, cooldown and animation implementation still require explicit approval.
-- Phase 4D configurable road system is the next development milestone. Use typed road configuration and retain the approved Alpine visuals, course layout and gameplay.
+- Phase 4D introduced typed road configuration. Phase 4E adds an isolated full-race debug route with Alpine, desert, green countryside and snow. Environment zones can be reordered independently of road sections. The approved Alpine course remains the production baseline. Phase 4E awaits manual acceptance.
+- Phase 4E rider contact applies to player–AI and AI–AI pairs, including side contact while steering and overtaking. Riders physically separate, use the existing contact lean and continue racing with the existing stability-scaled speed loss once per encounter. Kicking, combat and rider-contact falls remain deferred.
 - Future route features include ramps, scenic terrain, traffic (cars/trucks), alternate routes, shortcuts and cinematic jumps. Plan and test before finalizing level design.
 - Equipment inventory, board upgrades, cosmetics (shirts, helmets, outfits, riders), shop and economy using coins; exact costs/stats undecided.
 - Versioned levels, placement, difficulty, unlock rules, rewards and eventual visual editor. Ten polished levels first.

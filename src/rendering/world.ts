@@ -1,7 +1,7 @@
 import type { EnvironmentSettings } from "../config/rendering";
 import { ALPINE_ART, OBSTACLE_GEOMETRY } from "../config/rendering";
 import * as THREE from "three";
-import { mulberry32 } from "../shared/math";
+import { lerp, mulberry32 } from "../shared/math";
 import { COIN_HEIGHT, type RaceCourse } from "../race/course";
 import type { ObstacleKind } from "../content/levels";
 import type { AlpineAssets } from "./alpineAssets";
@@ -13,16 +13,25 @@ export type Quality = { low: boolean };
 export class RaceWorld {
   readonly group = new THREE.Group();
   readonly sun: THREE.DirectionalLight;
+  private readonly hemi: THREE.HemisphereLight;
+  private readonly ambient: THREE.AmbientLight;
   private readonly sky: THREE.Mesh;
   private readonly scenery: THREE.Group;
   private readonly boostMeshes: THREE.Mesh[] = [];
   private readonly magnetViews: THREE.Group[] = [];
+  private readonly color = new THREE.Color();
+  private readonly skyColors = {
+    top: { value: new THREE.Color(0.12, 0.39, 0.71) },
+    mid: { value: new THREE.Color(0.34, 0.62, 0.82) },
+    horizon: { value: new THREE.Color(0.71, 0.84, 0.90) },
+  };
 
   constructor(
     private readonly course: RaceCourse,
     private readonly quality: Quality,
     private readonly environment: EnvironmentSettings,
     assets: AlpineAssets,
+    private readonly fog?: THREE.Fog,
   ) {
     const lighting = environment;
     this.sun = new THREE.DirectionalLight(lighting.sun.color, lighting.sun.intensity);
@@ -41,15 +50,16 @@ export class RaceWorld {
     this.group.add(this.sun);
     this.group.add(this.sun.target);
 
-    const hemi = new THREE.HemisphereLight(lighting.hemisphere.sky, lighting.hemisphere.ground, lighting.hemisphere.intensity);
-    this.group.add(hemi);
-    this.group.add(new THREE.AmbientLight(lighting.ambient.color, lighting.ambient.intensity));
+    this.hemi = new THREE.HemisphereLight(lighting.hemisphere.sky, lighting.hemisphere.ground, lighting.hemisphere.intensity);
+    this.ambient = new THREE.AmbientLight(lighting.ambient.color, lighting.ambient.intensity);
+    this.group.add(this.hemi, this.ambient);
 
     this.sky = this.makeSky();
     const shadows = !quality.low;
     const terrain = makeAlpineTerrain(course, this.detail.terrainSegments, shadows);
     this.scenery = makeAlpineScenery(course, assets, this.detail, shadows, terrain.height);
-    this.group.add(this.sky, this.makeClouds(), makeAlpineMountains(course, assets.peak));
+    this.group.add(this.sky, this.makeClouds());
+    if (!course.environments) this.group.add(makeAlpineMountains(course, assets.peak));
     this.group.add(terrain.group, makeAlpineRoad(course, assets, shadows, terrain.height));
     this.group.add(makeAlpineFences(course, assets, shadows), this.scenery);
     if (course.definition.ramp) this.group.add(this.makeRamp());
@@ -64,15 +74,47 @@ export class RaceWorld {
     return this.quality.low ? this.environment.detail.low : this.environment.detail.high;
   }
 
-  follow(camera: THREE.Camera, focus: THREE.Vector3): void {
+  follow(camera: THREE.Camera, focus: THREE.Vector3, s: number): void {
     this.sky.position.copy(camera.position);
-    const fogFar = this.quality.low ? this.environment.fog.lowFar : this.environment.fog.highFar;
+    const zone = this.course.environmentAt(s);
+    const farKey = this.quality.low ? "lowFar" : "highFar";
+    let fogFar = this.environment.fog[farKey];
+    const offset = this.environment.sun.followOffset;
+    if (zone) {
+      const { from, to, mix } = zone;
+      const a = from.lighting, b = to.lighting;
+      const color = (target: THREE.Color, first: number, second: number) => {
+        target.setHex(first).lerp(this.color.setHex(second), mix);
+      };
+      fogFar = lerp(a.fog[farKey], b.fog[farKey], mix);
+      if (this.fog) {
+        color(this.fog.color, a.fog.color, b.fog.color);
+        this.fog.near = lerp(a.fog.near, b.fog.near, mix);
+        this.fog.far = fogFar;
+      }
+      color(this.sun.color, a.sun.color, b.sun.color);
+      this.sun.intensity = lerp(a.sun.intensity, b.sun.intensity, mix);
+      color(this.hemi.color, a.hemisphere.sky, b.hemisphere.sky);
+      color(this.hemi.groundColor, a.hemisphere.ground, b.hemisphere.ground);
+      this.hemi.intensity = lerp(a.hemisphere.intensity, b.hemisphere.intensity, mix);
+      color(this.ambient.color, a.ambient.color, b.ambient.color);
+      this.ambient.intensity = lerp(a.ambient.intensity, b.ambient.intensity, mix);
+      for (const key of ["top", "mid", "horizon"] as const) {
+        this.skyColors[key].value.setHex(from.sky[key], THREE.LinearSRGBColorSpace)
+          .lerp(this.color.setHex(to.sky[key], THREE.LinearSRGBColorSpace), mix);
+      }
+      this.sun.position.set(
+        focus.x + lerp(a.sun.followOffset[0], b.sun.followOffset[0], mix),
+        focus.y + lerp(a.sun.followOffset[1], b.sun.followOffset[1], mix),
+        focus.z + lerp(a.sun.followOffset[2], b.sun.followOffset[2], mix),
+      );
+    } else {
+      this.sun.position.set(focus.x + offset[0], focus.y + offset[1], focus.z + offset[2]);
+    }
     for (const object of this.scenery.children as THREE.InstancedMesh[]) {
       const bounds = object.boundingSphere!;
       object.visible = bounds.center.distanceToSquared(camera.position) < (fogFar + 24 + bounds.radius) ** 2;
     }
-    const [x, y, z] = this.environment.sun.followOffset;
-    this.sun.position.set(focus.x + x, focus.y + y, focus.z + z);
     this.sun.target.position.copy(focus);
     this.sun.target.updateMatrixWorld();
   }
@@ -99,7 +141,7 @@ export class RaceWorld {
       side: THREE.BackSide,
       depthTest: false,
       depthWrite: false,
-      uniforms: {},
+      uniforms: { skyTop: this.skyColors.top, skyMid: this.skyColors.mid, skyHorizon: this.skyColors.horizon },
       vertexShader: `
         varying vec3 vPos;
         void main() {
@@ -109,13 +151,13 @@ export class RaceWorld {
       `,
       fragmentShader: `
         varying vec3 vPos;
+        uniform vec3 skyTop;
+        uniform vec3 skyMid;
+        uniform vec3 skyHorizon;
         void main() {
           float h = clamp(vPos.y / 420.0, -0.1, 1.0);
-          vec3 top = vec3(0.12, 0.39, 0.71);
-          vec3 mid = vec3(0.34, 0.62, 0.82);
-          vec3 bot = vec3(0.71, 0.84, 0.90);
-          vec3 col = mix(bot, mid, smoothstep(-0.05, 0.25, h));
-          col = mix(col, top, smoothstep(0.2, 0.85, h));
+          vec3 col = mix(skyHorizon, skyMid, smoothstep(-0.05, 0.25, h));
+          col = mix(col, skyTop, smoothstep(0.2, 0.85, h));
           float glow = pow(max(dot(normalize(vPos), normalize(vec3(-0.62, 0.4, 0.58))), 0.0), 7.0);
           col = mix(col, vec3(1.0, 0.88, 0.68), glow * 0.25);
           gl_FragColor = vec4(col, 1.0);

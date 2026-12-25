@@ -5,6 +5,7 @@ import { ALPINE_ART, FENCE_POST_WIDTH } from "../config/rendering";
 import type { CourseDefinition } from "../content/levels";
 import { makeObstacle, type Obstacle } from "./obstacles";
 import { compileRoad, type TrackSample } from "./road";
+import { compileEnvironmentZones, environmentBlendAt } from "../content/environments";
 export type { TrackSample } from "./road";
 
 export type BoostPad = { s: number; lat: number; halfWidth: number; halfLength: number };
@@ -23,6 +24,7 @@ export class RaceCourse {
   private readonly curve?: THREE.CatmullRomCurve3;
   readonly sections: ReturnType<typeof compileRoad>;
   readonly length: number;
+  readonly environments?: ReturnType<typeof compileEnvironmentZones>;
   readonly samples: TrackSample[] = [];
   readonly obstacles: Obstacle[] = [];
   readonly boosts: BoostPad[] = [];
@@ -59,6 +61,7 @@ export class RaceCourse {
       this.curve = new THREE.CatmullRomCurve3(points, false, "catmullrom", spline.tension);
       this.length = this.curve.getLength();
     }
+    if (definition.environments) this.environments = compileEnvironmentZones(definition.environments, this.length);
     this.magnets = (definition.magnets ?? []).map(([fraction, lat]) => ({ s: fraction * this.length, lat, taken: false }));
     this.finishS = this.length - finishInset;
     this.rampStart = ramp ? this.length * ramp.fraction : Infinity;
@@ -68,6 +71,7 @@ export class RaceCourse {
     const count = Math.ceil(this.length / sampleStep);
     const stations = Array.from({ length: count + 1 }, (_, i) => Math.min(this.length, i * sampleStep));
     stations.push(...this.sections.map(section => section.end));
+    for (const { start, end, to } of this.environments?.transitions ?? []) stations.push(start, to.start, end);
     for (const s of [...new Set(stations)].sort((a, b) => a - b)) this.samples.push(this.sampleAt(s));
 
     this.placeFeatures();
@@ -75,6 +79,10 @@ export class RaceCourse {
 
   sectionAt(s: number) {
     return this.sections.find(section => s < section.end) ?? this.sections[this.sections.length - 1];
+  }
+
+  environmentAt(s: number) {
+    if (this.environments) return environmentBlendAt(this.environments, s);
   }
 
   private sampleAt(s: number): TrackSample {
@@ -89,7 +97,7 @@ export class RaceCourse {
   }
 
   sampleIndex(s: number): number {
-    if (this.curve) return Math.min(this.samples.length - 2, Math.floor(s / this.definition.sampleStep));
+    if (this.curve && !this.environments) return Math.min(this.samples.length - 2, Math.floor(s / this.definition.sampleStep));
     let low = 0;
     let high = this.samples.length - 1;
     while (high - low > 1) {
@@ -145,8 +153,8 @@ export class RaceCourse {
 
   fenceLimitAt(s: number, heading?: number, side = 1): number {
     const edge = this.fenceInnerEdge(s);
-    const { riderHalfLength, riderHalfWidth } = PHYSICS.collision;
-    if (this.curve || heading === undefined) return edge - riderHalfWidth;
+    const { riderHalfLength, riderHalfWidth, skin } = PHYSICS.collision;
+    if (heading === undefined) return edge - riderHalfWidth;
 
     // In plan view the far corner of a turning board reaches the fence before its centre does.
     // Use the local barrier direction, which can differ from the centreline on a taper.
@@ -159,7 +167,7 @@ export class RaceCourse {
     const alignment = Math.cos(fenceHeading - Math.atan2(-normal.z, normal.x));
     const angle = heading - fenceHeading;
     const reach = Math.abs(Math.sin(angle)) * riderHalfLength + Math.abs(Math.cos(angle)) * riderHalfWidth;
-    return alignment > 0 ? Math.max(0, edge - reach / alignment) : 0;
+    return alignment > 0 ? Math.max(0, edge - reach / alignment - skin) : 0;
   }
 
   narrowingFenceLimit(s: number): number {

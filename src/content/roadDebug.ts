@@ -1,7 +1,8 @@
 import type { CourseDefinition } from "./levels";
 import bridgeRail from "../assets/alpine/bridge-rail.glb?url";
+import { POWER_UP_TEST_COURSE } from "./powerUpTest";
 
-export const ROAD_DEBUG_COURSE: CourseDefinition = {
+export const ROAD_DEBUG_COURSE = {
   fenceClearance: 0.4,
   sampleStep: 0.75,
   finishInset: 8,
@@ -60,4 +61,28 @@ export const ROAD_DEBUG_COURSE: CourseDefinition = {
   boostHalfLength: 2.4,
   magnets: [],
   coins: { seed: 19, count: 0, first: 0, spacing: 0, spread: 0 },
+} satisfies CourseDefinition;
+
+export const ZONE_DEBUG_COURSE: CourseDefinition = {
+  ...ROAD_DEBUG_COURSE,
+  road: {
+    ...ROAD_DEBUG_COURSE.road,
+    initial: { ...ROAD_DEBUG_COURSE.road.initial, halfWidth: 4.15 },
+    sections: ROAD_DEBUG_COURSE.road.sections.map(section => ({
+      ...section,
+      profile: section.profile.map(knot => ({ ...knot, halfWidth: Math.max(4.15, knot.halfWidth) })),
+    })),
+  },
+  environments: [
+    { environment: "alpine", start: 0, end: 0.23 },
+    { environment: "desert", start: 0.23, end: 0.46 },
+    { environment: "countryside", start: 0.46, end: 0.73 },
+    { environment: "snow", start: 0.73, end: 1 },
+  ],
+  ramp: { ...POWER_UP_TEST_COURSE.ramp, fraction: 0.43 },
+  obstacles: POWER_UP_TEST_COURSE.obstacles,
+  boosts: POWER_UP_TEST_COURSE.boosts,
+  magnets: POWER_UP_TEST_COURSE.magnets,
+  coins: POWER_UP_TEST_COURSE.coins,
+  magnetCoinTrail: { ...POWER_UP_TEST_COURSE.magnetCoinTrail, lengthMetres: 54 },
 };

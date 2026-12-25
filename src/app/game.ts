@@ -18,7 +18,7 @@ import { loadAlpineAssets } from "../rendering/alpineAssets";
 import { RaceCamera } from "../rendering/camera";
 import { debugPlayerBoard, debugRaceSpeedLimit, FrameDiagnostics, installDebug, type DebugShot } from "./debug";
 import { PLAYABLE_LEVEL } from "../content/levels";
-import { ROAD_DEBUG_COURSE } from "../content/roadDebug";
+import { ROAD_DEBUG_COURSE, ZONE_DEBUG_COURSE } from "../content/roadDebug";
 import { POWER_UP_TEST_COURSE, POWER_UP_TEST_SPEED_BOOSTERS } from "../content/powerUpTest";
 import { CHARACTERS, SKATEBOARDS } from "../content/equipment";
 import { RACE_ROSTER } from "../content/roster";
@@ -27,10 +27,11 @@ export class Game {
   private readonly params = new URLSearchParams(location.search);
   private readonly debug = this.params.has("debug");
   private readonly roadTest = this.debug && this.params.get("course") === "road";
-  private readonly powerUpTest = this.debug && !this.roadTest && this.params.has("boosters");
+  private readonly zoneTest = this.debug && this.params.get("course") === "zones";
+  private readonly powerUpTest = this.debug && !this.roadTest && (this.zoneTest || this.params.has("boosters"));
   private save: SaveData = loadSave();
   private readonly audio = new GameAudio();
-  private readonly course = new RaceCourse(this.roadTest ? ROAD_DEBUG_COURSE
+  private readonly course = new RaceCourse(this.zoneTest ? ZONE_DEBUG_COURSE : this.roadTest ? ROAD_DEBUG_COURSE
     : this.powerUpTest ? POWER_UP_TEST_COURSE : PLAYABLE_LEVEL.course);
   private readonly sim = new RaceSim(this.course, debugPlayerBoard(this.params), debugRaceSpeedLimit(this.params));
   private renderer: THREE.WebGLRenderer | null = null;
@@ -115,7 +116,8 @@ export class Game {
     const stage = document.getElementById("race-stage")!;
     const canvas = document.querySelector<HTMLCanvasElement>("#view")!;
     const ui = document.querySelector<HTMLElement>("#race-ui")!;
-    const low = this.save.lowQuality || new URLSearchParams(location.search).get("quality") === "low";
+    const quality = this.params.get("quality");
+    const low = quality === "low" || (this.save.lowQuality && !(this.debug && quality === "high"));
     this.save.lowQuality = low;
 
     this.renderer = new THREE.WebGLRenderer({
@@ -137,7 +139,7 @@ export class Game {
     this.scene.fog = new THREE.Fog(color, near, low ? lowFar : highFar);
     const roadUrls = this.course.sections.flatMap(section => section.asset ? [section.asset.url] : []);
     const assets = await loadAlpineAssets(low, this.renderer.capabilities.getMaxAnisotropy(), roadUrls);
-    this.world = new RaceWorld(this.course, { low }, environment, assets);
+    this.world = new RaceWorld(this.course, { low }, environment, assets, this.scene.fog);
     this.scene.add(this.world.group);
     this.course.coins.forEach((_, index) => {
       const mesh = this.world?.group.getObjectByName("coin-" + index);
@@ -198,8 +200,8 @@ export class Game {
 
   private async beginRace(): Promise<void> {
     this.sim.reset();
-    if (this.powerUpTest) this.testSpeedBoosters = POWER_UP_TEST_SPEED_BOOSTERS;
-    this.runCoins = this.save.coins;
+    if (this.debug) this.testSpeedBoosters = this.powerUpTest ? POWER_UP_TEST_SPEED_BOOSTERS : this.save.inventory.speedBoosters;
+    this.runCoins = this.debug ? 0 : this.save.coins;
     this.ended = false;
     this.autopilot = false;
     this.debugShot.locked = false;
@@ -249,11 +251,11 @@ export class Game {
   };
 
   private get speedBoosterQuantity(): number {
-    return this.roadTest ? 0 : this.powerUpTest ? this.testSpeedBoosters : this.save.inventory.speedBoosters;
+    return this.roadTest ? 0 : this.debug ? this.testSpeedBoosters : this.save.inventory.speedBoosters;
   }
 
   private spendSpeedBooster = (): boolean => {
-    if (!this.powerUpTest) return changeSpeedBoosterQuantity(this.save, -1);
+    if (!this.debug) return changeSpeedBoosterQuantity(this.save, -1);
     this.testSpeedBoosters--;
     return true;
   };
@@ -264,6 +266,11 @@ export class Game {
   }
 
   private toggleQuality(): void {
+    if (this.debug) {
+      this.params.set("quality", this.save.lowQuality ? "high" : "low");
+      location.search = this.params.toString();
+      return;
+    }
     this.save.lowQuality = !this.save.lowQuality;
     writeSave(this.save);
     location.reload();
@@ -368,7 +375,7 @@ export class Game {
       const prev = this.save.levels[String(PLAYABLE_LEVEL.id)];
       const best = prev.bestTime === null || player.finishTime < prev.bestTime;
       const gained = RACE_RULES.reward.finish + stars * RACE_RULES.reward.perStar + this.sim.coins * RACE_RULES.reward.perPickup;
-      if (!this.powerUpTest && !this.roadTest) {
+      if (!this.debug) {
         this.save.coins += gained;
         this.save.levels[String(PLAYABLE_LEVEL.id)] = {
           stars: Math.max(prev.stars, stars),
@@ -448,7 +455,7 @@ export class Game {
     const player = this.sim.player;
     const pose = this.sim.worldOf(player);
     this.raceCamera.track(pose, pose.normal, player, dt);
-    this.world.follow(this.raceCamera.camera, pose.position);
+    this.world.follow(this.raceCamera.camera, pose.position, player.s);
     this.world.pulseBoosts(performance.now() / 1000);
     this.world.animateMagnets(this.sim.time + Math.max(0, RACE_RULES.countdown.start - this.countdown));
     this.effects?.showMagnetField(pose.position, player.magnet > 0 && !player.crashed, this.sim.time);

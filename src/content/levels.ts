@@ -1,5 +1,6 @@
 import type { ENVIRONMENTS } from "../config/rendering";
 import type { SectionedRoad } from "../race/road";
+import type { EnvironmentZoneDefinition } from "./environments";
 
 export type ObstacleKind = "barrier" | "cone" | "log" | "hay" | "rock";
 
@@ -14,6 +15,7 @@ type AlpineLayout = Readonly<{
 export type CourseDefinition = (AlpineLayout | Readonly<{ road: SectionedRoad; fenceClearance: number }>) & Readonly<{
   sampleStep: number;
   finishInset: number;
+  environments?: readonly EnvironmentZoneDefinition[];
   ramp: Readonly<{ fraction: number; length: number; height: number; halfWidth: number; flatHalfWidth: number; edgeWidth: number }> | null;
   obstacles: readonly (readonly [kind: ObstacleKind, fraction: number, lateral: number])[];
   boosts: readonly (readonly [fraction: number, lateral: number])[];
@@ -29,7 +31,7 @@ export type CourseDefinition = (AlpineLayout | Readonly<{ road: SectionedRoad; f
   coins: Readonly<{ seed: number; count: number; first: number; spacing: number; spread: number }>;
 }>;
 
-const ALPINE_COURSE: CourseDefinition = {
+const ALPINE_COURSE = {
   roadHalf: 4.15,
   fenceOffset: 4.55,
   spline: { segments: 28, stride: 46, elevation: 52, descent: 46, tension: 0.35 },
@@ -69,11 +71,11 @@ const ALPINE_COURSE: CourseDefinition = {
   boostHalfLength: 2.4,
   magnets: [[0.075, 0], [0.435, 0], [0.795, 0]],
   coins: { seed: 19, count: 14, first: 0.08, spacing: 0.06, spread: 3.2 },
-};
+} satisfies CourseDefinition;
 
 type LevelDefinition = Readonly<{ id: number; environment: keyof typeof ENVIRONMENTS; course: CourseDefinition }>;
 
-export const PLAYABLE_LEVEL: LevelDefinition = { id: 9, environment: "alpine", course: ALPINE_COURSE };
+export const PLAYABLE_LEVEL = { id: 9, environment: "alpine", course: ALPINE_COURSE } satisfies LevelDefinition;
 
 type MapLevel = Readonly<{ id: number; x: number; y: number; seedStars: number; isBoss?: boolean }>;
 

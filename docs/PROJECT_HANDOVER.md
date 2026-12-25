@@ -28,7 +28,13 @@ As of 25 December 2026. Start here when opening a new chat.
 - The rider animation pass on `feature/racing-mechanics` gives carves priority over high-speed tuck, smooths transitions across interrupted clips, and synchronizes deck contact with pushing, banking and ramp flight. The Alpine ramp surface now follows the existing simulation curve. Node verified all four native clip sets and all 35 tests passed, including the obstacle and roadside speed-loss regressions. TypeScript and the production build passed. Rendered gameplay and physical mobile performance await manual verification.
 
 ## Immediate next step
-Run the [manual rider acceptance checks](RACING-MECHANICS.md#manual-rider-acceptance) on Alpine and the isolated [road debug course](CONFIGURABLE_ROAD.md). The debug course exercises variable widths, grades, banking, material changes and an imported rail kit.
+Manually verify the [Phase 4E debug race](CONFIGURABLE_ROAD.md#phase-4e-environment-zones) on `feature/racing-mechanics`, including rider clearance, zone transitions and frame timing on a representative mobile device. Use the approved Alpine course as the visual reference.
+
+## Phase 4E implementation
+- The new debug route uses the regular race simulation and HUD, four riders, the configurable road and five booster test charges. It runs across Alpine, desert, countryside and snow. `maxSpeed=40` caps all riders for animation review.
+- Rider contact now sweeps the relative path during each physics step and resolves position while the pair remains in contact. The existing stability-scaled speed loss, lateral impulse and decaying lean still apply once per encounter. Obstacle and roadside collisions retain their own half-speed rule.
+- The demonstration uses existing CC0 scenery and asphalt assets plus procedural broadleaf trees and cacti. The production Alpine course still uses its original configuration.
+- The Phase 4E scope is user-approved and implemented. All 43 tests, standalone TypeScript checking and the production build passed. Rendered acceptance is pending. [Manual acceptance steps](CONFIGURABLE_ROAD.md#manual-acceptance)
 
 ## Deferred Phase 3B
 Before implementing rival interaction or kicking, discuss and finalize:
@@ -43,7 +49,7 @@ The approved obstacle collision rule applies to obstacle/roadside encounters; do
 ## New chat starter
 Paste the following in a new conversation within the same DownHill Racer project and provide these handover files:
 
-> Continue Downhill Racer from the attached project handover, master requirements, racing mechanics, roadmap, architecture and development instructions. The latest requirements override older conflicting decisions. The Phase 4 Alpine visual prototype is tested and approved. Phase 4D awaits approval. Phase 3B kicking remains deferred. Provide self-contained Codex prompts with model and lowest suitable effort. Preserve the approved Alpine visuals and working mechanics. Do not generate images without consent.
+> Continue Downhill Racer from the attached handover and project requirements. The Alpine visual prototype is user-approved. Phase 4E is implemented and awaits manual acceptance on the unified debug race. Kicking remains deferred. Preserve the approved Alpine visuals and racing mechanics. Include the recommended model and minimum suitable effort in self-contained Codex prompts. Do not generate images without consent.
 
 ## Updating this handover
 After a meaningful milestone record date, actual branch/commit if known, implemented vs approved vs proposed, manual visual outcomes, unresolved defects, updated decisions and exactly one next action. Remove obsolete rules or annotate superseded decisions. Do not claim repository files updated unless actually edited.

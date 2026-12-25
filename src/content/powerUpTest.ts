@@ -3,7 +3,7 @@ import { PLAYABLE_LEVEL, type CourseDefinition } from "./levels";
 
 export const POWER_UP_TEST_SPEED_BOOSTERS = 5;
 
-export const POWER_UP_TEST_COURSE: CourseDefinition = {
+export const POWER_UP_TEST_COURSE = {
   ...PLAYABLE_LEVEL.course,
   magnets: [
     [0.025, 0], [0.12, 0.65], [0.21, -0.65], [0.30, 0],
@@ -17,4 +17,4 @@ export const POWER_UP_TEST_COURSE: CourseDefinition = {
     lengthMetres: PHYSICS.speed.maximum * POWER_UPS.magnet.duration,
     lateralOffsets: [-2.1, 2.1],
   },
-};
+} satisfies CourseDefinition;

@@ -15,6 +15,8 @@ Rider models, the longboard, and the home-screen artwork were supplied for Downh
 
 The Alpine road deck, paint, shoulders, terrain, sky, clouds, wooden fences, ramp, obstacles, boost pads, start line, and finish arch use original Three.js rendering.
 
+The Phase 4E demo shares the Alpine runtime assets listed below. The broadleaf trees and cacti are procedural Three.js meshes.
+
 ## Alpine environment assets
 
 The following source assets are [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). The game ships the selected runtime derivatives in `src/assets/alpine/`. Original downloads belong in the local, Git-ignored `asset-source/` directory.
