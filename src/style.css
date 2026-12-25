@@ -63,8 +63,7 @@ body.racing .race-stage {
 .coin-pill,
 .place-pill,
 .star-pill,
-.speed-pill,
-.brake-btn {
+.speed-pill {
   position: absolute;
   color: var(--color-text-light);
   font-family: var(--font-race-display);
@@ -266,8 +265,7 @@ body.racing .race-stage {
   box-shadow: 0 5px 0 #1d4d86, inset 0 2px 0 rgba(255, 255, 255, 0.35);
 }
 
-.speed-pill,
-.brake-btn {
+.speed-pill {
   bottom: calc(var(--race-hud-inset) + var(--safe-bottom));
   background: var(--surface-race-hud);
   border-radius: var(--radius-race-timer);
@@ -291,6 +289,3 @@ body.racing .race-stage {
 }
 
 .riding-status { display: block; min-height: 1em; }
-.brake-btn { right: var(--race-hud-inset); min-height: 44px; padding: 0 14px; border: 0; }
-.brake-btn:active { filter: brightness(1.25); }
-.brake-btn:disabled { visibility: hidden; }

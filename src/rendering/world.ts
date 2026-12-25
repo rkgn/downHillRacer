@@ -1,7 +1,9 @@
 import type { EnvironmentSettings } from "../config/rendering";
+import { FENCE_POST_WIDTH, OBSTACLE_GEOMETRY } from "../config/rendering";
 import * as THREE from "three";
 import { mulberry32 } from "../shared/math";
 import type { RaceCourse } from "../race/course";
+import type { ObstacleKind } from "../content/levels";
 
 export type Quality = { low: boolean };
 
@@ -259,7 +261,7 @@ export class RaceWorld {
 
   private makeFences(): THREE.Group {
     const group = new THREE.Group();
-    const postGeo = new THREE.BoxGeometry(0.16, 1.15, 0.16);
+    const postGeo = new THREE.BoxGeometry(FENCE_POST_WIDTH, 1.15, FENCE_POST_WIDTH);
     const railGeo = new THREE.BoxGeometry(0.08, 0.1, 2.15);
     const wood = new THREE.MeshStandardMaterial({ color: 0xb07a45, roughness: 0.78 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x8a5a30, roughness: 0.8 });
@@ -527,54 +529,59 @@ function finishTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function obstacleMesh(kind: string): THREE.Group {
+function obstacleMesh(kind: ObstacleKind): THREE.Group {
   const group = new THREE.Group();
   if (kind === "cone") {
+    const { radius, height, base: baseSize } = OBSTACLE_GEOMETRY.cone;
     const cone = new THREE.Mesh(
-      new THREE.ConeGeometry(0.28, 0.7, 8),
+      new THREE.ConeGeometry(radius, height, 8),
       new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: 0.55 }),
     );
-    cone.position.y = 0.35;
+    cone.position.y = height / 2;
     const base = new THREE.Mesh(
-      new THREE.BoxGeometry(0.46, 0.06, 0.46),
+      new THREE.BoxGeometry(...baseSize),
       new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.7 }),
     );
-    base.position.y = 0.03;
+    base.position.y = baseSize[1] / 2;
     group.add(cone, base);
   } else if (kind === "hay") {
+    const { radius, length, centerY } = OBSTACLE_GEOMETRY.hay;
     const bale = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.55, 0.55, 1.15, 10),
+      new THREE.CylinderGeometry(radius, radius, length, 10),
       new THREE.MeshStandardMaterial({ color: 0xd7b15a, roughness: 0.9 }),
     );
     bale.rotation.z = Math.PI / 2;
-    bale.position.y = 0.55;
+    bale.position.y = centerY;
     group.add(bale);
   } else if (kind === "log") {
+    const { topRadius, bottomRadius, length, centerY } = OBSTACLE_GEOMETRY.log;
     const log = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.28, 0.32, 2.1, 8),
+      new THREE.CylinderGeometry(topRadius, bottomRadius, length, 8),
       new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 0.86 }),
     );
     log.rotation.z = Math.PI / 2;
-    log.position.y = 0.3;
+    log.position.y = centerY;
     group.add(log);
   } else if (kind === "rock") {
+    const { radius, centerY } = OBSTACLE_GEOMETRY.rock;
     const rock = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.62, 0),
+      new THREE.DodecahedronGeometry(radius, 0),
       new THREE.MeshStandardMaterial({ color: 0x8a847c, roughness: 0.92, flatShading: true }),
     );
-    rock.position.y = 0.4;
+    rock.position.y = centerY;
     group.add(rock);
   } else {
+    const { body, bodyY, stripe: stripeSize, stripeY } = OBSTACLE_GEOMETRY.barrier;
     const barrier = new THREE.Mesh(
-      new THREE.BoxGeometry(2.1, 0.85, 0.38),
+      new THREE.BoxGeometry(...body),
       new THREE.MeshStandardMaterial({ color: 0xf2f4f7, roughness: 0.5 }),
     );
-    barrier.position.y = 0.48;
+    barrier.position.y = bodyY;
     const stripe = new THREE.Mesh(
-      new THREE.BoxGeometry(2.12, 0.18, 0.4),
+      new THREE.BoxGeometry(...stripeSize),
       new THREE.MeshStandardMaterial({ color: 0xe23b3b, roughness: 0.5 }),
     );
-    stripe.position.y = 0.62;
+    stripe.position.y = stripeY;
     group.add(barrier, stripe);
   }
   return group;

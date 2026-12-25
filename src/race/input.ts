@@ -1,23 +1,16 @@
 import { INPUT } from "../config/gameplay";
+import { clamp } from "../shared/math";
 
 export type InputState = {
   steer: number;
-  jump: boolean;
-  tuck: boolean;
-  brake: boolean;
 };
 
 export class RaceInput {
   private steer = 0;
-  private jumpQueued = false;
-  private brakePointer: number | null = null;
-  private brakeButton: HTMLButtonElement | null = null;
   private keys = new Set<string>();
   private pointerId: number | null = null;
   private startX = 0;
-  private startY = 0;
-  private dragging = false;
-  private tuckUntil = 0;
+  private dragDistance = 1;
 
   constructor(private readonly target: HTMLElement) {
     window.addEventListener("keydown", this.onKeyDown);
@@ -30,43 +23,21 @@ export class RaceInput {
     target.addEventListener("lostpointercapture", this.onPointerUp);
   }
 
-  bindBrake(button: HTMLButtonElement): void {
-    this.brakeButton = button;
-    button.addEventListener("pointerdown", this.onBrakeDown);
-    button.addEventListener("lostpointercapture", this.onBrakeUp);
-  }
-
-  private onBrakeDown = (event: PointerEvent): void => {
-    if (this.brakePointer !== null) return;
-    this.brakePointer = event.pointerId;
-    this.brakeButton?.setPointerCapture(event.pointerId);
-  };
-
-  private onBrakeUp = (event: PointerEvent): void => {
-    if (this.brakePointer === event.pointerId) this.brakePointer = null;
-  };
-
   private onBlur = (): void => this.reset();
 
   consume(): InputState {
     const keySteer = (INPUT.right.some((key) => this.keys.has(key)) ? 1 : 0)
       - (INPUT.left.some((key) => this.keys.has(key)) ? 1 : 0);
     const steer = keySteer !== 0 ? keySteer : this.steer;
-    const jump = this.jumpQueued;
-    this.jumpQueued = false;
-    const tuck = performance.now() < this.tuckUntil
-      || INPUT.tuck.some((key) => this.keys.has(key));
-    const brake = this.brakePointer !== null || INPUT.brake.some((key) => this.keys.has(key));
-    return { steer, jump, tuck, brake };
+    return { steer };
   }
 
   reset(): void {
     this.keys.clear();
-    this.brakePointer = null;
+    if (this.pointerId !== null && this.target.hasPointerCapture(this.pointerId)) {
+      this.target.releasePointerCapture(this.pointerId);
+    }
     this.steer = 0;
-    this.jumpQueued = false;
-    this.tuckUntil = 0;
-    this.dragging = false;
     this.pointerId = null;
   }
 
@@ -79,15 +50,13 @@ export class RaceInput {
     this.target.removeEventListener("pointerup", this.onPointerUp);
     this.target.removeEventListener("pointercancel", this.onPointerUp);
     this.target.removeEventListener("lostpointercapture", this.onPointerUp);
-    this.brakeButton?.removeEventListener("pointerdown", this.onBrakeDown);
-    this.brakeButton?.removeEventListener("lostpointercapture", this.onBrakeUp);
   }
 
   private onKeyDown = (event: KeyboardEvent): void => {
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    if (![...INPUT.left, ...INPUT.right].some((steeringKey) => steeringKey === key)) return;
     this.keys.add(key);
-    if (INPUT.preventDefault.some((key) => key === event.key)) event.preventDefault();
-    if (!event.repeat && (INPUT.jump.some((jumpKey) => jumpKey === key) || key === INPUT.extraJumpKey)) this.jumpQueued = true;
+    if (key === "ArrowLeft" || key === "ArrowRight") event.preventDefault();
   };
 
   private onKeyUp = (event: KeyboardEvent): void => {
@@ -95,31 +64,24 @@ export class RaceInput {
   };
 
   private onPointerDown = (event: PointerEvent): void => {
-    if (this.pointerId !== null) return;
+    if (this.pointerId !== null || event.button !== 0) return;
     const target = event.target;
     if (target instanceof Element && target.closest("button, .race-overlay, #race-hud")) return;
     this.pointerId = event.pointerId;
     this.startX = event.clientX;
-    this.startY = event.clientY;
-    this.dragging = true;
+    this.dragDistance = Math.max(1, this.target.clientWidth * INPUT.dragFraction);
     this.target.setPointerCapture(event.pointerId);
   };
 
   private onPointerMove = (event: PointerEvent): void => {
-    if (!this.dragging || event.pointerId !== this.pointerId) return;
-    const dx = event.clientX - this.startX;
-    this.steer = Math.max(-1, Math.min(1, dx / INPUT.dragDistance));
+    if (event.pointerId !== this.pointerId) return;
+    const drag = (event.clientX - this.startX) / this.dragDistance;
+    const magnitude = clamp((Math.abs(drag) - INPUT.dragDeadzone) / (1 - INPUT.dragDeadzone), 0, 1);
+    this.steer = Math.sign(drag) * magnitude;
   };
 
   private onPointerUp = (event: PointerEvent): void => {
     if (event.pointerId !== this.pointerId) return;
-    const dx = event.clientX - this.startX;
-    const dy = event.clientY - this.startY;
-    if (event.type === "pointerup" && Math.abs(dy) > INPUT.swipeDistance && Math.abs(dy) > Math.abs(dx) * INPUT.swipeDominance) {
-      if (dy < 0) this.jumpQueued = true;
-      else this.tuckUntil = performance.now() + INPUT.tuckMs;
-    }
-    this.dragging = false;
     this.pointerId = null;
     this.steer = 0;
   };

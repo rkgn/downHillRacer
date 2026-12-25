@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { PHYSICS } from "../config/gameplay";
+import { SKATEBOARDS, type SkateboardId } from "../content/equipment";
 import type { RaceCourse } from "../race/course";
 import type { RaceHud } from "../race/hud";
 import type { RaceSim } from "../race/race";
@@ -58,6 +59,13 @@ export function installDebug(context: DebugContext): void {
   window.__DL = createDebugApi(context);
 }
 
+export function debugPlayerBoard(params: URLSearchParams): SkateboardId | undefined {
+  if (!params.has("debug")) return;
+  const requested = params.get("board");
+  const board = requested === "starter" ? "longboard" : requested;
+  if (board !== null && Object.hasOwn(SKATEBOARDS, board)) return board as SkateboardId;
+}
+
 function createDebugApi(context: DebugContext) {
   return {
     fps: () => context.fps(),
@@ -74,7 +82,7 @@ function createDebugApi(context: DebugContext) {
       racers: context.sim.racers.map((racer) => {
         const pose = context.sim.worldOf(racer);
         const road = context.course.sample(racer.s).position;
-        return { id: racer.id, s: racer.s, lat: racer.lat, crashed: racer.crashed, finished: racer.finished, x: +pose.position.x.toFixed(2), z: +pose.position.z.toFixed(2), roadX: +road.x.toFixed(2), roadZ: +road.z.toFixed(2) };
+        return { id: racer.id, board: racer.board, speed: racer.speed, s: racer.s, lat: racer.lat, crashed: racer.crashed, finished: racer.finished, x: +pose.position.x.toFixed(2), z: +pose.position.z.toFixed(2), roadX: +road.x.toFixed(2), roadZ: +road.z.toFixed(2) };
       }),
       length: context.course.length,
       rampStart: context.course.rampStart,
@@ -93,6 +101,7 @@ function createDebugApi(context: DebugContext) {
       context.sim.time = player.finishTime;
       player.s = context.course.finishS + 1;
       player.y = context.course.groundHeight(player.s, player.lat);
+      context.sim.alignForStart(player);
       context.sim.racers.forEach((racer, index) => {
         if (racer.isPlayer) return;
         if (index < place) {
@@ -121,9 +130,9 @@ function createDebugApi(context: DebugContext) {
       context.sim.player.finishLocked = false;
       context.sim.player.remounting = false;
       context.sim.player.lat = 0;
-      context.sim.player.latVel = 0;
       context.sim.player.s = s;
       context.sim.player.y = context.course.groundHeight(s, 0);
+      context.sim.alignForStart(context.sim.player);
       context.sim.running = true;
       context.enterRace();
       context.hud?.hideOverlay();

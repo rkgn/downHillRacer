@@ -41,7 +41,7 @@ export class RaceCamera {
     this.camera.lookAt(this.camLook);
   }
 
-  track(pose: CameraPose, roadNormal: THREE.Vector3, player: Pick<Racer, "speed" | "air" | "boost" | "finished">, dt: number): void {
+  track(pose: CameraPose, travelRight: THREE.Vector3, player: Pick<Racer, "speed" | "air" | "boost" | "finished">, dt: number): void {
     const chase = CAMERA.chase;
     const finish = CAMERA.finish;
     this.finishBlend = damp(this.finishBlend, player.finished ? 1 : 0, finish.blendResponse, dt);
@@ -49,7 +49,7 @@ export class RaceCamera {
     const back = chase.back + clamp(player.speed, 0, chase.backSpeedLimit) * chase.backSpeedGain;
     const desired = this.desired.copy(pose.position)
       .addScaledVector(pose.tangent, -THREE.MathUtils.lerp(back, finish.back, blend))
-      .addScaledVector(roadNormal, THREE.MathUtils.lerp(chase.sideOffset, finish.side, blend));
+      .addScaledVector(travelRight, THREE.MathUtils.lerp(chase.sideOffset, finish.side, blend));
     desired.y += THREE.MathUtils.lerp(chase.height + (player.air ? chase.airHeight : 0), finish.height, blend);
     const look = this.look.copy(pose.position).addScaledVector(pose.tangent, chase.lookAhead * (1 - blend));
     look.y += THREE.MathUtils.lerp(chase.lookHeight, finish.lookHeight, blend);
@@ -59,7 +59,7 @@ export class RaceCamera {
     const shakeAmt = this.shake * CAMERA.shake.scale;
     this.camera.position.copy(this.camPos);
     this.phase += CAMERA.shake.frequency * dt;
-    this.camera.position.addScaledVector(roadNormal, Math.sin(this.phase) * shakeAmt);
+    this.camera.position.addScaledVector(travelRight, Math.sin(this.phase) * shakeAmt);
     this.camera.position.y += Math.sin(this.phase * 0.7) * shakeAmt * 0.4;
     this.camera.lookAt(this.camLook);
     const racingFov = chase.fov + clamp(player.speed / RENDERING.maxVisualSpeed, 0, 1) * chase.fovGain + (player.boost > 0 ? chase.boostFov : 0);

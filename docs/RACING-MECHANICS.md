@@ -3,10 +3,10 @@
 ## Driving and race rules
 
 - The countdown releases the grid on GO. The player and Zip take three kick-pushes. Mia and Frost take two at different cadences. Each stroke applies forward force during the same phase that places the pushing foot on the road.
-- The 120 Hz simulation applies road grade, rolling resistance, aerodynamic drag, steering grip and the same 30 m/s cap to all riders. The speedometer converts longitudinal simulation speed directly to km/h. Brakes, powerslides, tucks, pads, slipstreams and near misses act through the simulation.
-- On keyboard, use Left/Right or A/D to steer, Down or S to tuck, and Up, W or Space to ollie. Hold Shift or X to brake. On touch, drag sideways to steer, swipe down to tuck, swipe up to ollie, and hold BRAKE to slow down. Braking during a hard turn at speed initiates a powerslide. Steering during a ramp launch adds a small airborne board tweak.
-- Glancing contact removes 5–15% of speed, fence scraping 10–20%, and direct impact 30–60%. Racer contact adds lateral instability. Severe impacts cost 1.55 seconds of recovery and off-road incidents cost 2.25 seconds. The race clock keeps running. Per-obstacle and sustained-contact tracking prevent the same impact from charging repeatedly.
-- The rival profiles use different obstacle margins, lookahead, launch timing, tuck thresholds and decision-error rates. Their positions come from simulation progress and actual finish crossings.
+- Use Left/Right or A/D on keyboard, or drag horizontally on the race view. A longer drag applies stronger steering. Releasing input holds the rider's world heading. Steer through bends and countersteer to straighten out. The chase camera follows the rider's heading.
+- The 120 Hz simulation manages acceleration, kick-pushes, tuck, braking, ramp takeoff and recovery. Speed loss rises with the rider's turn rate and speed. Better handling reduces that loss. Normal drive returns on straight travel. Grade, rolling resistance and aerodynamic drag also affect speed. Pads, drafting and near misses can raise speed within the global 30 m/s (108 km/h) cap.
+- Starter loses 5–15% of speed from light obstacle contact, 18–32% from barrier or fence scrapes, and 30–60% from direct hits that do not already cause a crash. Solid obstacles also remove inward motion, and rider contact adds lateral instability. After the initial hit, sustained barrier contact gradually brings the speed ceiling down to 74% of the board's normal top speed. Starter crash recovery takes 1.55 seconds for severe impacts or 2.25 seconds off-road when a clear remount is available. The race clock keeps running.
+- Rival personalities vary their obstacle margins, lookahead, launch timing and decision-error rates. Each rival uses the same board physics as the player. Positions come from simulation progress and actual finish crossings.
 - Crossing the line locks place and interpolated crossing time. Riders coast during a 2.35-second presentation. First place gets the full celebration and confetti. Second gets a shorter celebration, third a nod, and fourth a slumped posture and disappointed expression. Only first place qualifies, with the existing star thresholds, rewards and save format.
 
 ## Asset audit and limitations
@@ -17,18 +17,21 @@ The launch and foot brake reuse Push with two-bone leg IK. Deck anchors use each
 
 There are no dedicated foot-brake, powerslide, get-up, remount, grab or place-specific finish clips. Slides and aerial tweaks use procedural board motion and the supplied riding clips. Recovery uses Crash, a safe reposition, and a blend back to the riding stance. A full animated get-up and remount and hand-to-board grabs need authored clips with matching contact poses. Second through fourth use the existing rig and facial controls for their reactions.
 
-## Configuration and changed files
+## Board profiles and testing
 
-- Simulation targets, collision and recovery timing, rival profiles, and controls are in [gameplay.ts](../src/config/gameplay.ts). The roster assigns profiles in [roster.ts](../src/content/roster.ts).
-- Simulation, road grade, browser input and HUD are in [race.ts](../src/race/race.ts), [course.ts](../src/race/course.ts), [input.ts](../src/race/input.ts) and [hud.ts](../src/race/hud.ts).
-- Camera, rider posing and speed effects are in [rendering.ts](../src/config/rendering.ts), [camera.ts](../src/rendering/camera.ts), [rider.ts](../src/rendering/rider.ts) and [effects.ts](../src/rendering/effects.ts).
-- Countdown, finish presentation and diagnostic entry points are in [game.ts](../src/app/game.ts) and [debug.ts](../src/app/debug.ts). The speed and brake UI use [tokens.css](../src/shared/tokens.css) and [style.css](../src/style.css).
-- [package.json](../package.json) exposes the deterministic checks in [race.test.mjs](../tests/race.test.mjs).
+| Profile | Max normal speed (m/s) | Acceleration | Handling | Stability | Recovery | Landing control |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Starter (`longboard`) | 26.9 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| Speed (`speed`) | 29.5 | 1.35 | 0.90 | 0.90 | 0.95 | 0.90 |
+| Handling (`handling`) | 26.9 | 1.00 | 1.35 | 1.20 | 1.20 | 1.25 |
+
+Normal speed is bounded to 18–30 m/s. The other attributes are multipliers bounded to 0.75–1.50. Acceleration scales forward drive and kick force. Handling scales steering authority, response and corner grip. Stability reduces light, scrape and rider-contact losses. Recovery shortens the wait before remount and improves post-contact drive. Landing control reduces the speed loss scaled by downward impact speed.
+
+Run `npm run dev`, then open the local URL with `?debug&board=starter`, `?debug&board=speed` or `?debug&board=handling` and press PLAY. Retry keeps the selection. `window.__DL.state()` reports each racer's board and speed in m/s. Compare the launch and a clear section for Speed, a bend for Handling, and the barrier and ramp for contact and landing behavior.
+
+Starter is the player default. Mia uses Starter, Frost uses Handling, and Zip uses Speed. The debug override applies to the player for the current page session. Edit the `board` assignment in the roster to change a rider's configured default. Board values and simulation limits live in equipment content and gameplay configuration. [roster.ts](../src/content/roster.ts), [equipment.ts](../src/content/equipment.ts), [gameplay.ts](../src/config/gameplay.ts)
 
 ## Verification
 
-- Installed from the lockfile with npm ci in an isolated workspace directory because running Vite processes held binary dependencies open in the root install.
-- Strict TypeScript, the production build, and nine deterministic tests passed. The tests cover launch strokes, equivalent simulation at 30 and 120 fps, grade and tuck, braking, ollies, ramp takeoff, impact classes and recovery, drafting and boosts, crossing order, AI position changes, and a reachable three-star Alpine time.
-- Rendered Edge production-preview checks covered home and PLAY, launch and brake poses, the live speed conversion, keyboard jump, emulated touch steering with simultaneous braking, tuck and jump swipes, pause and retry, recovery, finish/results, NEXT, fresh and existing saves, both quality settings, and the side-camera debug hook. The finish check used a debug course skip and then crossed the line through normal simulation. All five model requests returned HTTP 200.
-- Vite still reports the runtime-resolved font stylesheet and the large client chunk. The stylesheet is present in the public asset tree. The browser also requested a missing favicon.
-- Physical touch devices and a full hands-on race from grid to finish still need testing. On-device frame pacing, the feel of simultaneous touch gestures, and shoe contact during steep turns and abrupt transitions are the main follow-up checks.
+- Simulation checks cover heading retention through bends, turn-related speed loss, sustained barrier contact and speed recovery after separation, along with profile and race behavior. [race.test.mjs](../tests/race.test.mjs)
+- Phase 2 keyboard and physical touch feel, animation transitions, and a full hands-on race remain to be verified.

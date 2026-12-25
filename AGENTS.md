@@ -1,6 +1,12 @@
 # DownHillRacer
 
-Downhill Legends is a portrait downhill longboard racing game. It uses strict TypeScript, Vite, Three.js, browser DOM and Canvas APIs, Web Audio, and localStorage.
+Downhill Legends is an accessible arcade downhill skateboard racing game. Players steer the rider's heading left and right. The simulation manages acceleration, kick-pushing, tucking, turn-related speed loss, ramp jumps and recovery. Racing mechanics are shared across platforms, with device-specific input and presentation. The current portrait browser implementation uses strict TypeScript, Vite, Three.js, browser DOM and Canvas APIs, Web Audio, and localStorage.
+
+## Product and delivery
+
+- Read [master requirements](docs/MASTER_REQUIREMENTS.md) for feature status and [development roadmap](docs/DEVELOPMENT_ROADMAP.md) for implementation order. Consult [architecture](docs/ARCHITECTURE.md) for ownership and [racing mechanics](docs/RACING-MECHANICS.md) for the existing race behavior.
+- Keep implemented behavior, approved direction, proposals and deferred work distinct. Product direction does not authorize gameplay edits in documentation or structural tasks.
+- Extend existing owners when delivering a feature. Introduce modules only when a concrete implementation needs them. Avoid placeholder systems for future features.
 
 ## Module ownership
 
@@ -27,6 +33,7 @@ Downhill Legends is a portrait downhill longboard racing game. It uses strict Ty
 
 ## Verification
 
+- For documentation-only work, review the complete diff and check changed links and claims against the repository. Skip dependency installation, builds and browser tests.
 - Install from the lockfile with `npm ci`.
 - Run `npm exec -- tsc --noEmit` for the strict type check and `npm run build` for the production build.
 - Use `npm run dev` for local gameplay and `npm run preview` to inspect the production output. Smoke-test home, PLAY, mobile and keyboard controls, pause, retry, results, NEXT, both quality settings, and debug hooks. Check asset requests and test with a fresh and existing save.

@@ -1,15 +1,9 @@
 import * as THREE from "three";
 import { clamp, mulberry32 } from "../shared/math";
-
-import type { CourseDefinition, ObstacleKind } from "../content/levels";
-
-export type Obstacle = {
-  kind: ObstacleKind;
-  s: number;
-  lat: number;
-  radius: number;
-  height: number;
-};
+import { PHYSICS } from "../config/gameplay";
+import { FENCE_POST_WIDTH } from "../config/rendering";
+import type { CourseDefinition } from "../content/levels";
+import { makeObstacle, type Obstacle } from "./obstacles";
 
 export type BoostPad = { s: number; lat: number; halfWidth: number; halfLength: number };
 export type CoinPickup = { s: number; lat: number; taken: boolean };
@@ -32,6 +26,7 @@ export class RaceCourse {
   readonly rampEnd: number;
   readonly rampHeight: number;
   readonly finishS: number;
+  readonly fenceLimit: number;
 
   constructor(readonly definition: CourseDefinition) {
     const { spline, bends, sampleStep, finishInset, ramp } = definition;
@@ -50,6 +45,7 @@ export class RaceCourse {
     this.rampStart = this.length * ramp.fraction;
     this.rampEnd = this.rampStart + ramp.length;
     this.rampHeight = ramp.height;
+    this.fenceLimit = definition.fenceOffset - FENCE_POST_WIDTH / 2 - PHYSICS.collision.riderHalfWidth;
 
     const count = Math.ceil(this.length / sampleStep);
     for (let i = 0; i <= count; i++) {
@@ -117,14 +113,12 @@ export class RaceCourse {
     return 2 * this.rampLift(s, lat) / (s - this.rampStart);
   }
 
-  onRamp(s: number, lat: number): boolean {
-    return s >= this.rampStart && s <= this.rampEnd && Math.abs(lat) <= this.definition.ramp.aiHalfWidth;
-  }
-
   private placeFeatures(): void {
     const { obstacles, boosts, boostHalfWidth, boostHalfLength, coins } = this.definition;
-    for (const [kind, fraction, lat, radius, height] of obstacles) {
-      this.obstacles.push({ kind, s: this.length * fraction, lat, radius, height });
+    for (const [kind, fraction, lat] of obstacles) {
+      const s = this.length * fraction;
+      const { position, normal } = this.sample(s);
+      this.obstacles.push(makeObstacle(kind, s, lat, position.addScaledVector(normal, lat), normal));
     }
     for (const [fraction, lat] of boosts) {
       this.boosts.push({ s: this.length * fraction, lat, halfWidth: boostHalfWidth, halfLength: boostHalfLength });

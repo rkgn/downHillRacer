@@ -12,7 +12,6 @@ export type HudHandlers = {
 
 export class RaceHud {
   readonly root: HTMLElement;
-  readonly brakeButton: HTMLButtonElement;
   private readonly speed: HTMLElement;
   private readonly ridingStatus: HTMLElement;
   private readonly timer: HTMLElement;
@@ -37,14 +36,12 @@ export class RaceHud {
           <div><span id="race-speed">0</span> <span class="speed-unit">km/h</span></div>
           <span id="riding-status" class="riding-status"></span>
         </div>
-        <button type="button" class="brake-btn" title="Hold to brake (Shift or X)">BRAKE</button>
       </div>
       <div class="countdown" id="countdown" hidden>3</div>
       <div class="race-overlay" id="race-overlay" hidden></div>
     `;
     this.speed = root.querySelector("#race-speed")!;
     this.ridingStatus = root.querySelector("#riding-status")!;
-    this.brakeButton = root.querySelector(".brake-btn")!;
     this.timer = root.querySelector("#race-timer")!;
     this.place = root.querySelector("#race-place")!;
     this.coins = root.querySelector("#race-coins")!;
@@ -85,7 +82,6 @@ export class RaceHud {
       : racer.drafting ? "DRAFTING" : racer.boost > 0 ? "BOOST" : "";
     if (this.speed.textContent !== speed) this.speed.textContent = speed;
     if (this.ridingStatus.textContent !== status) this.ridingStatus.textContent = status;
-    this.brakeButton.disabled = racer.finished;
     this.timer.textContent = formatTime(time);
     this.place.textContent = `${ordinal(place)}/${this.racerCount}`;
     this.coins.textContent = String(coins);

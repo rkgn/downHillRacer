@@ -1,12 +1,12 @@
 # DownHillRacer architecture
 
-The application renders a home map and one playable downhill race from a single Vite entry point. TypeScript drives DOM, Canvas and Web Audio interfaces and Three.js drives the race view.
+The current application renders a home map and one playable downhill race from a single Vite entry point. TypeScript drives DOM, Canvas and Web Audio interfaces and Three.js drives the race view. The [master requirements](MASTER_REQUIREMENTS.md) distinguish current behavior from approved, proposed and deferred features. The [development roadmap](DEVELOPMENT_ROADMAP.md) sets delivery order.
 
 ## Runtime flow
 
 1. `main.ts` imports shared tokens, home CSS and race CSS in cascade order. It renders seeded home state, constructs `Game` with the typed home interface, and starts it.
 2. `Game` projects persisted progress into home, loads the roster in parallel, creates the renderer, camera, world, HUD and input handlers, and reveals home. With `?debug`, it installs `window.__DL` after boot.
-3. PLAY starts the current alpine course. Countdown and run transitions belong to `Game`. Each race frame consumes input, advances `RaceSim`, handles events, updates rider views and the HUD, processes the result, then tracks the camera and renders.
+3. PLAY starts the current Alpine course. Countdown and run transitions belong to `Game`. Each race frame consumes steering input, advances the fixed-step `RaceSim`, handles events, updates rider views and the HUD, processes the result, then tracks the camera and renders. The simulation advances the rider along their world heading and projects the resulting position onto the course for progress and road features. The camera chases the rider's heading.
 4. A first-place finish awards coins and stars and writes level 9 progress. NEXT refreshes home and applies the existing tap-through guard. Retry resets the same course's run state.
 
 ## Ownership and dependencies
@@ -25,12 +25,22 @@ The application renders a home map and one playable downhill race from a single 
 
 The app composes these modules. Simulation and rendering both read the course. The world builds the visuals while the simulation updates coin state on that course instance. The camera receives a pose, road normal and speed-related state. Debug receives a typed context from the app. Content and configuration have no runtime dependency on the consumers.
 
+## Boundaries for approved changes
+
+- Keep device input translation at the input boundary. The shared simulation should interpret steering and decide acceleration, pushes, tuck, turning resistance, jumping and recovery with the same rules and tuning across platforms.
+- Keep collision resolution, crash and recovery state, pickups, rival decisions, traffic interactions and race placement authoritative in the simulation. Rendering, HUD and audio consume race state and events for feedback. Coordinate cinematic transitions through the app and use rider animation events for presentation timing.
+- Keep stable equipment IDs and board attributes in content, shared handling rules in config, and attribute application in the simulation. Keep road and route definitions, feature placement and opponent selections in authored content. Course construction should provide the geometry used by both simulation and rendering.
+- Keep campaign and equipment definitions in content, runtime transitions and rewards in the app, home and shop interactions in the home layer, and saved progress, inventory and loadouts in persistence. Preserve compatible loading when approved features require save changes.
+- Add authoring tools or platform integrations when their work is scheduled. A future visual editor should produce the same authored formats consumed by the game. Any approved rewarded-ad integration belongs at the app boundary, where its outcome can affect rewards without changing simulation rules.
+
+Extend the existing modules as features land. Introduce new modules when concrete implementation needs establish their responsibilities.
+
 ## Tuning, content and presentation
 
 - `config/gameplay.ts` defines race timing, scoring thresholds and rewards, physics, AI, collisions, pickups and controls.
 - `config/rendering.ts` defines camera, renderer and environment settings, including the alpine lighting, fog and detail profiles. Scene construction, generated material artwork and rig-specific transforms live with their consumers.
 - `content/levels.ts` defines the level 9 course, its environment key, and the ten home-map entries. Authored feature coordinates are fractions of the course length. The coin seed and generation order are stable.
-- `content/equipment.ts` contains independent character and skateboard definitions. `content/roster.ts` defines race slots, equipment references, the start grid and AI tuning. The current player occupies the first slot and all riders use the existing longboard.
+- `content/equipment.ts` defines character assets and board performance profiles. `content/roster.ts` assigns boards and AI personalities independently. The player occupies the first slot and defaults to Starter. The debug URL can override the player board for the session.
 - `shared/tokens.css` holds reusable typography, colors, spacing, sizes, radii and shadows. Component styles retain their own artwork and layout. The portrait media breakpoint remains a literal matching the stage aspect token.
 - Saves still use `downhill-legends-race-v1` and the existing numeric IDs serialized as object keys. The map is a view of the save and its layout comes from content. Asset paths continue to resolve under `public/`.
 

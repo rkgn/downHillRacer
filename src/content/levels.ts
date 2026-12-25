@@ -9,8 +9,8 @@ export type CourseDefinition = Readonly<{
   bends: readonly [readonly [frequency: number, amplitude: number], readonly [frequency: number, amplitude: number]];
   sampleStep: number;
   finishInset: number;
-  ramp: Readonly<{ fraction: number; length: number; height: number; halfWidth: number; flatHalfWidth: number; edgeWidth: number; aiHalfWidth: number }>;
-  obstacles: readonly (readonly [kind: ObstacleKind, fraction: number, lateral: number, radius: number, height: number])[];
+  ramp: Readonly<{ fraction: number; length: number; height: number; halfWidth: number; flatHalfWidth: number; edgeWidth: number }>;
+  obstacles: readonly (readonly [kind: ObstacleKind, fraction: number, lateral: number])[];
   boosts: readonly (readonly [fraction: number, lateral: number])[];
   boostHalfWidth: number;
   boostHalfLength: number;
@@ -24,26 +24,26 @@ const ALPINE_COURSE: CourseDefinition = {
   bends: [[0.62, 26], [1.35, 11]],
   sampleStep: 2,
   finishInset: 8,
-  ramp: { fraction: 0.40, length: 11, height: 1.85, halfWidth: 2.7, flatHalfWidth: 2.15, edgeWidth: 0.55, aiHalfWidth: 2.55 },
+  ramp: { fraction: 0.40, length: 11, height: 1.85, halfWidth: 2.7, flatHalfWidth: 2.15, edgeWidth: 0.55 },
   obstacles: [
-    ["cone", 0.10, -2.15, 0.42, 0.7],
-    ["cone", 0.108, -1.15, 0.42, 0.7],
-    ["hay", 0.145, 0.05, 0.82, 0.9],
-    ["hay", 0.17, 2.05, 0.8, 0.9],
-    ["barrier", 0.24, -1.85, 1.05, 1.05],
-    ["log", 0.31, 1.9, 0.95, 0.55],
-    ["rock", 0.35, -2.45, 0.65, 0.8],
-    ["hay", 0.50, -2.05, 0.8, 0.9],
-    ["cone", 0.56, 1.9, 0.42, 0.7],
-    ["cone", 0.568, 2.55, 0.42, 0.7],
-    ["barrier", 0.60, 0.0, 1.05, 1.05],
-    ["barrier", 0.63, 1.85, 1.05, 1.05],
-    ["log", 0.70, -1.9, 0.95, 0.55],
-    ["hay", 0.735, 0.1, 0.82, 0.9],
-    ["hay", 0.76, 2.05, 0.8, 0.9],
-    ["barrier", 0.83, -1.7, 1.05, 1.05],
-    ["cone", 0.88, 2.15, 0.42, 0.7],
-    ["rock", 0.91, -2.4, 0.65, 0.8],
+    ["cone", 0.10, -2.15],
+    ["cone", 0.108, -1.15],
+    ["hay", 0.145, 0.05],
+    ["hay", 0.17, 2.05],
+    ["barrier", 0.24, -1.85],
+    ["log", 0.31, 1.9],
+    ["rock", 0.35, -2.45],
+    ["hay", 0.50, -2.05],
+    ["cone", 0.56, 1.9],
+    ["cone", 0.568, 2.55],
+    ["barrier", 0.60, 0.0],
+    ["barrier", 0.63, 1.85],
+    ["log", 0.70, -1.9],
+    ["hay", 0.735, 0.1],
+    ["hay", 0.76, 2.05],
+    ["barrier", 0.83, -1.7],
+    ["cone", 0.88, 2.15],
+    ["rock", 0.91, -2.4],
   ],
   boosts: [
     [0.14, 1.6],

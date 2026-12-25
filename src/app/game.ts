@@ -15,17 +15,18 @@ import { loadSave, writeSave, type SaveData } from "../persistence/save";
 import { RaceWorld } from "../rendering/world";
 
 import { RaceCamera } from "../rendering/camera";
-import { FrameDiagnostics, installDebug, type DebugShot } from "./debug";
+import { debugPlayerBoard, FrameDiagnostics, installDebug, type DebugShot } from "./debug";
 import { PLAYABLE_LEVEL } from "../content/levels";
 import { CHARACTERS, SKATEBOARDS } from "../content/equipment";
 import { RACE_ROSTER } from "../content/roster";
 
 export class Game {
-  private readonly debug = new URLSearchParams(location.search).has("debug");
+  private readonly params = new URLSearchParams(location.search);
+  private readonly debug = this.params.has("debug");
   private save: SaveData = loadSave();
   private readonly audio = new GameAudio();
   private readonly course = new RaceCourse(PLAYABLE_LEVEL.course);
-  private readonly sim = new RaceSim(this.course);
+  private readonly sim = new RaceSim(this.course, debugPlayerBoard(this.params));
   private renderer: THREE.WebGLRenderer | null = null;
   private scene = new THREE.Scene();
   private readonly raceCamera = new RaceCamera();
@@ -93,10 +94,10 @@ export class Game {
   }
 
   private async loadRiders(): Promise<void> {
-    await Promise.all(RACE_ROSTER.map(async ({ id, character, board }) => {
+    await Promise.all(RACE_ROSTER.map(async ({ id, character, isPlayer, board }) => {
       const { model, boardTint } = CHARACTERS[character];
       const rider = new RiderView(id, boardTint);
-      await rider.load(model, SKATEBOARDS[board].model);
+      await rider.load(model, SKATEBOARDS[isPlayer ? this.sim.player.board : board].model);
       this.riders.set(id, rider);
       this.scene.add(rider.root);
     }));
@@ -144,7 +145,6 @@ export class Game {
       onResume: () => this.resume(),
       onQuality: () => this.toggleQuality(),
     }, this.sim.racers.length);
-    this.input.bindBrake(this.hud.brakeButton);
 
     const resize = () => this.resize();
     window.addEventListener("resize", resize);
@@ -262,7 +262,7 @@ export class Game {
         this.countdown -= dt;
         if (this.countdown <= RACE_RULES.countdown.end) this.hud?.showCountdown(null);
       }
-      const input = this.input?.consume() ?? { steer: 0, jump: false, tuck: false, brake: false };
+      const input = this.input?.consume() ?? { steer: 0 };
       this.sim.update(dt, input, this.autopilot);
       this.handleEvents();
       this.syncViews(dt);
@@ -355,7 +355,7 @@ export class Game {
           this.course.groundHeight(Math.max(0, racer.s - 0.37), racer.lat)
             - this.course.groundHeight(Math.min(this.course.length, racer.s + 0.37), racer.lat), 0.74,
         );
-      const steer = racer.crashed ? 0 : racer.steer - racer.latVel * racer.contactCooldown * 0.08;
+      const steer = racer.crashed ? 0 : racer.steer + racer.impactLean * racer.contactCooldown / PHYSICS.collision.cooldown;
       view.setSteerVisual(steer, racer.braking === "slide", pitch, racer.rampAir, dt);
       if (this.debugShot.clip) {
         view.play(this.debugShot.clip as RiderClip, 0);
@@ -403,7 +403,7 @@ export class Game {
     if (this.mode === "countdown") {
       view.play(this.countdown < 1.1 ? "Tuck" : "Idle", 0.22);
     } else if (racer.air) {
-      view.play(racer.jumpTimer > PHYSICS.jump.cooldown - 0.16 ? "Jump" : "Air", 0.12);
+      view.play(racer.jumpTimer > 0 ? "Jump" : "Air", 0.12);
     } else if (racer.landTimer > 0.05) {
       view.play("Land", 0.08);
     } else if (phase >= 0) {

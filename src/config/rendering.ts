@@ -54,3 +54,13 @@ const alpine: EnvironmentSettings = {
 
 export const ENVIRONMENTS = { alpine } as const;
 export type { EnvironmentSettings };
+
+export const OBSTACLE_GEOMETRY = {
+  cone: { radius: 0.28, height: 0.7, base: [0.46, 0.06, 0.46] },
+  hay: { radius: 0.55, length: 1.15, centerY: 0.55 },
+  log: { topRadius: 0.28, bottomRadius: 0.32, length: 2.1, centerY: 0.3 },
+  rock: { radius: 0.62, centerY: 0.4 },
+  barrier: { body: [2.1, 0.85, 0.38], bodyY: 0.48, stripe: [2.12, 0.18, 0.4], stripeY: 0.62 },
+} as const;
+
+export const FENCE_POST_WIDTH = 0.16;
