@@ -5,7 +5,7 @@
 - The countdown releases the grid on GO. The player and Zip take three kick-pushes. Mia and Frost take two at different cadences. Each stroke applies forward force during the same phase that places the pushing foot on the road.
 - Use Left/Right or A/D on keyboard, or drag horizontally on the race view. A longer drag applies stronger steering. Releasing input holds the rider's world heading. Steer through bends and countersteer to straighten out. The chase camera follows the rider's heading.
 - The 120 Hz simulation manages acceleration, kick-pushes, tuck, braking, ramp takeoff and recovery. Speed loss rises with the rider's turn rate and speed. Better handling reduces that loss. Normal drive returns on straight travel. Grade, rolling resistance and aerodynamic drag also affect speed. Pads, drafting and near misses can raise speed within the global 30 m/s (108 km/h) cap.
-- Starter loses 5–15% of speed from light obstacle contact, 18–32% from barrier or fence scrapes, and 30–60% from direct hits that do not already cause a crash. Solid obstacles also remove inward motion, and rider contact adds lateral instability. After the initial hit, sustained barrier contact gradually brings the speed ceiling down to 74% of the board's normal top speed. Starter crash recovery takes 1.55 seconds for severe impacts or 2.25 seconds off-road when a clear remount is available. The race clock keeps running.
+- Each obstacle or fence encounter cuts current speed by 50% and moves the rider smoothly toward clear space. Normal acceleration and riding animations continue through the deflection. Speed loss and deflection are configurable in [gameplay.ts](../src/config/gameplay.ts). Off-road falls still use the existing remount sequence.
 - Rival personalities vary their obstacle margins, lookahead, launch timing and decision-error rates. Each rival uses the same board physics as the player. Positions come from simulation progress and actual finish crossings.
 - Crossing the line locks place and interpolated crossing time. Riders coast during a 2.35-second presentation. First place gets the full celebration and confetti. Second gets a shorter celebration, third a nod, and fourth a slumped posture and disappointed expression. Only first place qualifies, with the existing star thresholds, rewards and save format.
 
@@ -25,7 +25,7 @@ There are no dedicated foot-brake, powerslide, get-up, remount, grab or place-sp
 | Speed (`speed`) | 29.5 | 1.35 | 0.90 | 0.90 | 0.95 | 0.90 |
 | Handling (`handling`) | 26.9 | 1.00 | 1.35 | 1.20 | 1.20 | 1.25 |
 
-Normal speed is bounded to 18–30 m/s. The other attributes are multipliers bounded to 0.75–1.50. Acceleration scales forward drive and kick force. Handling scales steering authority, response and corner grip. Stability reduces light, scrape and rider-contact losses. Recovery shortens the wait before remount and improves post-contact drive. Landing control reduces the speed loss scaled by downward impact speed.
+Normal speed is bounded to 18–30 m/s. The other attributes are multipliers bounded to 0.75–1.50. Acceleration scales forward drive and kick force. Handling scales steering authority, response and corner grip. Stability reduces rider-contact losses. Recovery shortens the wait before remount and improves drive after rider contact. Landing control reduces the speed loss scaled by downward impact speed.
 
 Run `npm run dev`, then open the local URL with `?debug&board=starter`, `?debug&board=speed` or `?debug&board=handling` and press PLAY. Retry keeps the selection. `window.__DL.state()` reports each racer's board and speed in m/s. Compare the launch and a clear section for Speed, a bend for Handling, and the barrier and ramp for contact and landing behavior.
 
@@ -45,7 +45,7 @@ Starter is the player default. Mia uses Starter, Frost uses Handling, and Zip us
 | Repeat magnet collection | Refresh the timer. Config also supports extending it or ignoring the new effect. |
 | Alpine magnets | Centerline at 7.5%, 43.5% and 79.5% of course length |
 
-Speed boosters can be activated at any speed below the board maximum during a race, including immediately after GO. Activation spends one unit. Assist pauses in the air, during barrier contact and briefly after impacts or landings. Crashes cancel the speed booster. Road pads and near misses retain their thrust and speed rules while the consumable timer continues.
+Speed boosters can be activated at any speed below the board maximum during a race, including immediately after GO. Activation spends one unit. Assist pauses in the air and briefly after rider contact or landings. Crashes cancel the speed booster. Road pads and near misses retain their thrust and speed rules while the consumable timer continues.
 
 Magnets activate on contact. Coins already moving toward the rider continue after the magnet timer expires. During crash recovery, attracted coins wait and the magnet timer continues. Both effects can run together. Pausing freezes their timers. Race completion and retry clear active effects, and retry resets course pickups.
 
@@ -57,5 +57,5 @@ Input and tuning are in [gameplay.ts](../src/config/gameplay.ts). Magnet locatio
 
 ## Verification
 
-- Simulation checks cover heading retention through bends, turn-related speed loss, sustained barrier contact and speed recovery after separation, along with profile and race behavior. [race.test.mjs](../tests/race.test.mjs)
+- Simulation checks cover heading retention through bends, turn-related speed loss, obstacle and fence deflection, and a single speed penalty per encounter, along with profile and race behavior. [race.test.mjs](../tests/race.test.mjs)
 - Phase 2 keyboard and physical touch feel, animation transitions, and a full hands-on race remain to be verified.

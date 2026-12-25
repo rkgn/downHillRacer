@@ -329,7 +329,7 @@ export class Game {
       } else if (event.type === "land") {
         this.effects?.land(pose.position);
       } else if (event.type === "bump") {
-        this.raceCamera.setShake(event.impact === "direct" ? CAMERA.shake.crash : CAMERA.shake.bump);
+        this.raceCamera.setShake(CAMERA.shake.bump);
         this.effects?.land(pose.position);
         this.audio.carve(1);
       } else if (event.type === "nearMiss") {

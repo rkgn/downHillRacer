@@ -63,14 +63,14 @@ export function withinObstacle(obstacle: Obstacle, point: THREE.Vector3, margin:
   return obstacle.planes.every(({ normal, limit }) => offset.dot(normal) <= limit + margin);
 }
 
-export function sweepObstacle(obstacle: Obstacle, from: THREE.Vector3, to: THREE.Vector3): ObstacleHit | null {
+export function sweepObstacle(obstacle: Obstacle, from: THREE.Vector3, to: THREE.Vector3, clearance = 0): ObstacleHit | null {
   const start = from.clone().sub(obstacle.position);
   const delta = to.clone().sub(from);
   let enter = 0;
   let exit = 1;
   let enteringPlane: Plane | undefined;
   for (const plane of obstacle.planes) {
-    const distance = start.dot(plane.normal) - plane.limit;
+    const distance = start.dot(plane.normal) - plane.limit - (plane.normal.y === 0 ? clearance : 0);
     const velocity = delta.dot(plane.normal);
     if (Math.abs(velocity) < 1e-9) {
       if (distance > 0) return null;
@@ -90,7 +90,7 @@ export function sweepObstacle(obstacle: Obstacle, from: THREE.Vector3, to: THREE
   let depth = Infinity;
   for (const plane of obstacle.planes) {
     if (plane.normal.y !== 0) continue;
-    const distance = plane.limit - point.dot(plane.normal);
+    const distance = plane.limit + clearance - point.dot(plane.normal);
     if (distance >= depth) continue;
     depth = distance;
     nearestSide = plane;
@@ -100,6 +100,6 @@ export function sweepObstacle(obstacle: Obstacle, from: THREE.Vector3, to: THREE
   return {
     fraction: enter,
     normal: enteringPlane?.normal ?? side.normal,
-    separation: side.normal.clone().multiplyScalar(Math.max(0, side.limit - point.dot(side.normal)) + skin),
+    separation: side.normal.clone().multiplyScalar(Math.max(0, side.limit + clearance - point.dot(side.normal)) + skin),
   };
 }

@@ -273,25 +273,13 @@ test("turn intensity and handling determine sustained speed loss, with no road p
   assert.ok(sharp.player.speed > turningSpeed + 1.5);
 });
 
-test("stability moderates scrapes, direct fence hits cost more, and recovery restores momentum", () => {
-  const scrape = (board, speed, latVel) => {
-    const sim = start(cleanCourse(), true, board);
-    placeRider(sim, 60, sim.course.fenceLimit - 0.01, speed);
-    sim.player.drift.x = latVel;
-    sim.update(PHYSICS.step, { steer: -1 }, false);
-    return sim;
-  };
-  const starter = scrape("longboard", 25, 6);
-  const handling = scrape("handling", 25, 6);
-  const direct = scrape("handling", 3, 6);
-  assert.equal(starter.events[0]?.impact, "scrape");
-  assert.equal(direct.events[0]?.impact, "direct");
-  assert.ok(starter.player.speed < handling.player.speed && handling.player.speed < 22);
-  assert.ok(direct.player.speed / 3 < handling.player.speed / 25);
-  for (const sim of [starter, handling]) sim.recover(sim.player);
+test("board recovery restores momentum after an off-road fall", () => {
+  const starter = start(cleanCourse(), true, "longboard");
+  const handling = start(cleanCourse(), true, "handling");
+  for (const sim of [starter, handling]) sim.recover(sim.player, true);
   assert.ok(handling.player.recovery < starter.player.recovery);
-  advance(starter, PHYSICS.collision.recoverySeconds, neutral, 120);
-  advance(handling, PHYSICS.collision.recoverySeconds, neutral, 120);
+  advance(starter, PHYSICS.collision.offRoadSeconds, neutral, 120);
+  advance(handling, PHYSICS.collision.offRoadSeconds, neutral, 120);
   assert.ok(handling.player.speed > starter.player.speed);
 });
 
@@ -356,86 +344,99 @@ test("solid obstacle sweeps catch crossings between samples and allow air cleara
   assert.equal(sweepObstacle(barrier, from, to).normal.y, 1);
 });
 
-test("solid obstacle contact separates riders and penalizes sustained contact once", () => {
-  const course = cleanCourse();
-  const barrier = addObstacle(course, "barrier", 110, 0);
-  const sim = start(course);
-  placeRider(sim, 109.22, 0, 17);
-  const events = advance(sim, 0.2);
-  assert.equal(events.filter((e) => e.impact === "direct").length, 1);
-  assert.ok(sim.player.speed < 13);
-  assert.ok(sim.player.s < barrier.s - barrier.halfLength);
-  assert.equal(withinObstacle(barrier, sim.worldOf(sim.player).position, 0), false);
-  assert.equal(advance(sim, 0.5).filter((e) => e.type === "bump").length, 0);
-
-  let passed = false;
-  for (let i = 0; i < 840; i++) {
-    const steer = i < 225 ? -1 : steerToward(sim, 2.8, 4);
-    sim.update(PHYSICS.step, { steer }, false);
-    assert.equal(withinObstacle(barrier, sim.worldOf(sim.player).position, 0), false);
-    passed ||= sim.player.s > barrier.s + barrier.halfLength;
+test("direct, edge and roadside impacts halve speed once and clear smoothly", () => {
+  for (const [kind, offset, speed] of [
+    ["cone", 0, 2], ["cone", 0.45, 2], ["hay", 0, 25], ["hay", 0.77, 25], ["fence", 0, 18],
+  ]) {
+    const course = cleanCourse();
+    const reference = start(cleanCourse({ fenceOffset: 20 }));
+    const sim = start(course);
+    const obstacle = kind === "fence" ? undefined : addObstacle(course, kind, 110, 0);
+    for (const run of [reference, sim]) {
+      const lat = obstacle ? offset : course.fenceLimit - 0.01;
+      placeRider(run, 108.8, lat, speed);
+      if (!obstacle) run.player.heading = Math.PI / 2;
+    }
+    let bumps = 0;
+    let impactSpeed;
+    let lateralTravel = 0;
+    const initialLat = sim.player.lat;
+    for (let i = 0; i < 5 / PHYSICS.step; i++) {
+      const before = sim.player.s;
+      const beforeLat = sim.player.lat;
+      reference.update(PHYSICS.step, neutral, false);
+      sim.update(PHYSICS.step, neutral, false);
+      if (sim.events.some((event) => event.type === "bump")) {
+        bumps++;
+        impactSpeed = sim.player.speed;
+        assert.equal(impactSpeed, reference.player.speed * 0.5);
+      }
+      assert.equal(sim.player.crashed, false);
+      assert.equal(sim.player.remounting, false);
+      assert.ok(Math.abs(sim.player.lat) <= course.fenceLimit);
+      lateralTravel = Math.max(lateralTravel, Math.abs(sim.player.lat - initialLat));
+      assert.ok(Math.abs(sim.player.lat - beforeLat) <= PHYSICS.collision.deflectionSpeed * PHYSICS.step + 0.015);
+      assert.ok(sim.player.s <= before + (PHYSICS.speed.maximum + 0.1) * PHYSICS.step);
+      if (obstacle) assert.equal(withinObstacle(obstacle, sim.worldOf(sim.player).position, 0), false);
+    }
+    assert.equal(bumps, 1, `${kind} at ${speed} m/s, offset ${offset}`);
+    assert.ok(lateralTravel > 0.1, kind);
+    assert.ok(sim.player.s > 112 && sim.player.speed > impactSpeed, kind);
   }
-  assert.ok(passed);
 });
 
-test("solid obstacle contact penalizes low-speed cone impacts and fast barrier grazes", () => {
+test("deflection chooses the open side between a roadside obstacle and a fence", () => {
+  const course = cleanCourse();
+  const obstacle = addObstacle(course, "hay", 110, course.fenceLimit - 0.45);
+  const sim = start(course);
+  placeRider(sim, 108.8, course.fenceLimit - 0.25, 15);
+  const events = advance(sim, 3);
+  assert.equal(events.filter((event) => event.type === "bump").length, 1);
+  assert.equal(events.some((event) => event.type === "crash"), false);
+  assert.ok(sim.player.s > obstacle.s + 2 && sim.player.lat < obstacle.lat);
+});
+
+test("deflection clears a narrow pocket between an obstacle and the fence", () => {
+  const course = cleanCourse();
+  const obstacle = addObstacle(course, "hay", 110, course.fenceLimit - 0.88);
+  const sim = start(course);
+  placeRider(sim, obstacle.s, course.fenceLimit - 0.01, 7);
+  sim.player.heading = -Math.PI / 2;
+
+  let bumps = 0;
+  for (let i = 0; i < 3 / PHYSICS.step; i++) {
+    sim.update(PHYSICS.step, neutral, false);
+    bumps += sim.events.filter((event) => event.type === "bump").length;
+    assert.equal(withinObstacle(obstacle, sim.worldOf(sim.player).position, 0), false);
+    assert.ok(Math.abs(sim.player.lat) <= course.fenceLimit);
+  }
+  assert.equal(bumps, 1);
+  assert.ok(sim.player.s > obstacle.s + 2 && sim.player.lat < obstacle.lat);
+});
+
+test("separate encounters each charge a single speed penalty", () => {
+  const course = cleanCourse();
+  const first = addObstacle(course, "cone", 100, 0);
+  const second = addObstacle(course, "cone", 104, -0.84);
+  const sim = start(course);
+  placeRider(sim, 98.8, 0, 12);
+  const events = advance(sim, 3);
+  assert.equal(events.filter((event) => event.type === "bump").length, 2);
+  assert.ok(sim.player.nearMisses.has(first) && sim.player.nearMisses.has(second));
+  assert.ok(sim.player.s > second.s + 2);
+});
+
+test("a rider starting inside a cone is separated on the next physics step", () => {
   const course = cleanCourse();
   const cone = addObstacle(course, "cone", 100, 0);
-  const barrier = addObstacle(course, "barrier", 110, 0);
   const sim = start(course);
-  placeRider(sim, 99.2, 0, 9);
-  assert.equal(advance(sim, 0.1).filter((e) => e.impact === "light").length, 1);
+  placeRider(sim, cone.s - 0.1, cone.lat, 0);
+  assert.equal(withinObstacle(cone, sim.worldOf(sim.player).position, 0), true);
+  sim.update(PHYSICS.step, neutral, false);
   assert.equal(withinObstacle(cone, sim.worldOf(sim.player).position, 0), false);
-  assert.ok(sim.player.speed < 9);
-
-  placeRider(sim, 109.2, 1.25, 28);
-  sim.player.drift.set(0, 0, 0);
-  const events = advance(sim, 0.1);
-  assert.equal(events.filter((e) => e.impact === "scrape").length, 1);
   assert.equal(sim.player.crashed, false);
-  assert.ok(sim.player.speed < 28 && sim.player.drift.x > 0);
-  assert.equal(withinObstacle(barrier, sim.worldOf(sim.player).position, 0), false);
 });
 
-test("solid obstacle crashes and safe remounts follow the same rules for player and rivals", () => {
-  const course = cleanCourse();
-  const barrier = addObstacle(course, "barrier", 110, 0);
-  const sim = start(course, false);
-  placeRider(sim, 109.2, 0, 25);
-  const rival = sim.racers[1];
-  Object.assign(rival, { s: 109.2, lat: 0, speed: 25, push: 0, y: course.groundHeight(109.2, 0) });
-  sim.coins = 3;
-  const events = advance(sim, 0.1);
-  assert.deepEqual(events.filter((e) => e.type === "crash").map((e) => e.id), [sim.player.id, rival.id]);
-  const progress = sim.player.s;
-  const crashTime = sim.time;
-  advance(sim, 1.3);
-  assert.ok([sim.player, rival].every((rider) => rider.remounting));
-  assert.equal(sim.player.s, progress);
-  assert.ok(Math.abs(sim.player.lat - rival.lat) >= PHYSICS.collision.riderRadius * 2);
-  assert.ok([sim.player, rival].every((rider) => !withinObstacle(barrier, sim.worldOf(rider).position, 0)));
-  advance(sim, 0.5);
-  assert.ok([sim.player, rival].every((rider) => !rider.crashed && sim.pushPhase(rider) >= 0));
-  assert.equal(sim.coins, 3);
-  assert.ok(sim.time > crashTime && sim.player.s > progress && sim.running);
-});
-
-test("continuous fence contact restricts speed until the rider steers away", () => {
-  const sim = start();
-  placeRider(sim, 280, sim.course.fenceLimit - 0.01, 28);
-  sim.player.heading = 0.16;
-  const first = advance(sim, 1 / 120, neutral, 120);
-  assert.equal(first.filter((e) => e.impact === "scrape").length, 1);
-  assert.ok(sim.player.drift.x < 0 && sim.player.speed < 28);
-  const held = advance(sim, 4);
-  assert.equal(held.filter((e) => e.type === "bump" || e.type === "crash").length, 0);
-  assert.equal(sim.player.lat, sim.course.fenceLimit);
-  const scrapeSpeed = sim.player.speed;
-  assert.ok(scrapeSpeed < sim.player.performance.maxNormalSpeed * PHYSICS.collision.barrierSpeedFraction);
-  advance(sim, 0.27, { steer: 1 });
-  advance(sim, 1.5);
-  assert.ok(!sim.player.scraping && sim.player.speed > scrapeSpeed + 3);
-});
 
 test("pad, near miss, and slipstream benefits use the same physical speed cap", () => {
   const course = cleanCourse();
