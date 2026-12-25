@@ -18,6 +18,7 @@ export const RENDERING = {
   speedLines: { start: 0.7, opacity: 0.22 },
   rider: {
     roll: 0.22, slideYaw: 0.37, airPitch: 0.16, aerialTweak: 0.24, poseResponse: 11,
+    carveEnter: 0.28, carveExit: 0.18, carveMinSpeed: 3, steerLean: 0.16, deflectionLean: 0.35,
     footSide: -0.26, pushStride: 0.34, footLift: 0.12, brakeReach: -0.21,
     contactLower: 0.155, contactLean: 0.045, celebrateLower: 0.11,
   },

@@ -67,6 +67,12 @@ export function debugPlayerBoard(params: URLSearchParams): SkateboardId | undefi
   if (board !== null && Object.hasOwn(SKATEBOARDS, board)) return board as SkateboardId;
 }
 
+export function debugRaceSpeedLimit(params: URLSearchParams): number | undefined {
+  if (!params.has("debug")) return;
+  const speed = Number(params.get("maxSpeed")) / 3.6;
+  if (speed > 0 && speed <= PHYSICS.speed.maximum) return speed;
+}
+
 function createDebugApi(context: DebugContext) {
   return {
     fps: () => context.fps(),
@@ -135,7 +141,7 @@ function createDebugApi(context: DebugContext) {
       context.sim.player.s = s;
       context.sim.player.y = context.course.groundHeight(s, lat);
       if (speed !== undefined) {
-        context.sim.player.speed = speed;
+        context.sim.player.speed = Math.min(speed, context.sim.maxRaceSpeed ?? Infinity);
         context.sim.player.push = context.sim.player.landTimer = 0;
         context.sim.player.air = context.sim.player.rampAir = false;
         context.sim.player.deflection = undefined;

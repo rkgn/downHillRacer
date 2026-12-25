@@ -1,28 +1,17 @@
 import * as THREE from "three";
 import { PHYSICS } from "../config/gameplay";
 import { RENDERING } from "../config/rendering";
-import { damp } from "../shared/math";
+import { clamp, damp, lerp } from "../shared/math";
 import { cloneScene, enableShadows, findMesh, loadGltf } from "./assets";
+import { RIDER_CLIPS, selectRiderClip, type FaceName, type RiderClip, type RideState } from "./riderAnimation";
 
-export type RiderClip =
-  | "Idle"
-  | "Push"
-  | "Cruise"
-  | "CarveLeft"
-  | "CarveRight"
-  | "Tuck"
-  | "Jump"
-  | "Air"
-  | "Land"
-  | "Crash"
-  | "Celebrate";
-
-export type FaceName = "Determined" | "Surprised" | "Excited" | "Worried" | "Disappointed" | "Neutral";
+export type { RiderClip } from "./riderAnimation";
 
 const WHEEL_NAMES = ["Wheel_FL", "Wheel_FR", "Wheel_BL", "Wheel_BR"] as const;
 const FOOT_BONES = ["FootL", "FootR", "ToeL", "ToeR"] as const;
+const AIR_POSES = ["Jump", "Air", "Land"] as const;
 
-type GroundFoot = { blend: number; stride: number; lift: number; heightAt: (forward: number, lateral: number) => number };
+type GroundFoot = { blend: number; stride: number; lift: number };
 
 type BoardRig = {
   root: THREE.Group;
@@ -35,8 +24,11 @@ export class RiderView {
   readonly boardRoot = new THREE.Group();
   private mixer: THREE.AnimationMixer | null = null;
   private actions = new Map<string, THREE.AnimationAction>();
+  private readonly fadeFrom = new Map<THREE.AnimationAction, number>();
+  private fadeDuration = 0;
+  private fadeElapsed = 0;
   private current: THREE.AnimationAction | null = null;
-  private currentName = "";
+  private currentName: RiderClip | "" = "";
   private head: THREE.Mesh | null = null;
   private wheels: THREE.Object3D[] = [];
   private rider: THREE.Object3D | null = null;
@@ -49,7 +41,10 @@ export class RiderView {
   private readonly ankle = new THREE.Vector3();
   private readonly footTarget = new THREE.Vector3();
   private readonly contactVertex = new THREE.Vector3();
+  private readonly soles = { L: new THREE.Vector3(), R: new THREE.Vector3() };
+  private readonly wheelContact = new THREE.Vector3();
   private readonly toBoard = new THREE.Matrix4();
+  private readonly shoeToBoard = new THREE.Matrix4();
   private readonly footRotation = new THREE.Quaternion();
   private readonly parentRotation = new THREE.Quaternion();
   private readonly hipPosition = new THREE.Vector3();
@@ -66,10 +61,12 @@ export class RiderView {
   private readonly boneParentRotation = new THREE.Quaternion();
   private gesturingBone: THREE.Object3D | undefined;
   private readonly gestureBase = new THREE.Quaternion();
+  private readonly gestureAxis = new THREE.Vector3();
   private neck: THREE.Object3D | undefined;
   private chest: THREE.Object3D | undefined;
   private blinkRemaining = 0;
-  private brakeBlend = 0;
+  private groundFoot: GroundFoot = { blend: 0, stride: 0, lift: 0 };
+  private bodyLean = 0;
   private celebrationBlend = 0;
   private readonly mountOffset = new THREE.Vector3();
   private deckTopLocal = 0.157;
@@ -118,27 +115,26 @@ export class RiderView {
     this.collectShoeVerts();
     this.plantOnDeck();
     this.play("Idle", 0);
-    this.setFace("Determined");
+    this.applyFace();
   }
 
-  update(dt: number, speed: number, contact?: GroundFoot, finish?: { place: number; elapsed: number }): void {
+  update(dt: number, speed: number, heightAt?: (x: number, z: number) => number, finish?: { place: number; elapsed: number }): void {
     const { contactLower, contactLean, celebrateLower, poseResponse } = RENDERING.rider;
+    const contact = heightAt ? this.groundFoot.blend : 0;
     this.celebrationBlend = damp(this.celebrationBlend, this.currentName === "Celebrate" ? 1 : 0, poseResponse, dt);
     if (this.rider) {
       this.rider.position.copy(this.mountOffset);
-      if (contact) {
-        this.rider.position.y -= contactLower * contact.blend;
-        this.rider.position.x -= contactLean * contact.blend;
-      }
+      this.rider.position.y -= contactLower * contact;
+      this.rider.position.x -= contactLean * contact;
       this.rider.position.y -= celebrateLower * this.celebrationBlend;
     }
-    if (!contact) this.brakeBlend = 0;
     this.clearGesture();
+    this.advanceFade(dt);
     this.mixer?.update(dt);
     if (finish) this.finishGesture(finish.place, finish.elapsed);
-    this.keepFeetOnDeck(contact);
-    const spin = (speed / 0.045) * dt;
-    for (const wheel of this.wheels) wheel.rotation.x += spin;
+    else this.steerGesture();
+    this.keepFeetOnDeck(heightAt);
+    for (const wheel of this.wheels) wheel.rotation.x += speed * dt / wheel.scale.y;
     this.blinkTimer -= dt;
     if (this.blinkTimer <= 0) {
       this.blinkTimer = 2.2 + Math.random() * 2.4;
@@ -149,14 +145,29 @@ export class RiderView {
     this.setBlink(this.blinkRemaining > 0 ? 1 : 0);
   }
 
-  setSteerVisual(steer: number, slide: boolean, pitch: number, rampAir: boolean, dt: number, bank = 0): void {
-    const { roll, slideYaw, aerialTweak, poseResponse } = RENDERING.rider;
+  setSteerVisual(steer: number, slide: boolean, airPitch: number | null, rampAir: boolean, dt: number,
+    surface: { forward: number; side: number }, speed: number): void {
+    const { roll, slideYaw, aerialTweak, poseResponse, steerLean } = RENDERING.rider;
+    const pitch = airPitch ?? -Math.atan(surface.forward);
+    const bank = airPitch === null ? Math.atan(surface.side * Math.cos(pitch)) : 0;
     const rotation = this.boardRoot.rotation;
-    rotation.z = damp(rotation.z, bank - steer * roll, poseResponse, dt);
-    rotation.y = damp(rotation.y, steer * (slide ? slideYaw : rampAir ? aerialTweak : 0), poseResponse, dt);
-    rotation.x = damp(rotation.x, pitch, poseResponse, dt);
-    // Lift the downhill wheels back to the contact plane as the board rolls.
-    this.boardRoot.position.y = Math.abs(Math.sin(rotation.z - bank)) * 0.12;
+    const response = dt > 0 ? 1 - Math.exp(-poseResponse * dt) : 1;
+    rotation.set(
+      lerp(rotation.x, pitch, response), lerp(rotation.y, steer * (slide ? slideYaw : rampAir ? aerialTweak : 0), response),
+      lerp(rotation.z, bank - steer * roll, response), "YXZ",
+    );
+    this.bodyLean = lerp(this.bodyLean, -steer * steerLean * clamp(speed / PHYSICS.riding.tuckMinSpeed, 0, 1), response);
+
+    // Support the board on the lowest wheel relative to the road plane in rider coordinates.
+    let lift = 0;
+    if (airPitch === null) {
+      for (const wheel of this.wheels) {
+        const p = this.wheelContact.set(wheel.position.x, wheel.position.y - wheel.scale.y, wheel.position.z)
+          .applyQuaternion(this.boardRoot.quaternion);
+        lift = Math.max(lift, surface.forward * p.z + surface.side * p.x - p.y);
+      }
+    }
+    this.boardRoot.position.y = airPitch === null ? lift : lerp(this.boardRoot.position.y, 0, response);
   }
 
   private finishGesture(place: number, elapsed: number): void {
@@ -175,25 +186,53 @@ export class RiderView {
     this.gesturingBone = undefined;
   }
 
-  samplePush(phase: number): void {
-    this.play("Push", 0.09);
-    if (!this.current || this.currentName !== "Push") return;
-    this.current.paused = true;
-    this.current.time = phase * this.current.getClip().duration;
+  private steerGesture(): void {
+    if (!this.chest?.parent || this.currentName === "Crash" || Math.abs(this.bodyLean) < 0.001) return;
+    this.gesturingBone = this.chest;
+    this.gestureBase.copy(this.chest.quaternion);
+    this.boardRoot.getWorldQuaternion(this.footRotation);
+    this.chest.parent.getWorldQuaternion(this.parentRotation).invert();
+    this.gestureAxis.set(0, 0, 1).applyQuaternion(this.footRotation).applyQuaternion(this.parentRotation);
+    this.chest.quaternion.premultiply(this.swing.setFromAxisAngle(this.gestureAxis, this.bodyLean));
   }
 
-  pushFoot(phase: number, heightAt: GroundFoot["heightAt"]): GroundFoot {
+  driveRace(racer: RideState, phase: number, countdown: number | null, dt: number): boolean {
+    const clip = selectRiderClip(racer, phase, countdown, this.currentName);
+    const settings = RIDER_CLIPS[clip];
+    this.play(clip, settings.fade, "seconds" in settings ? settings.seconds : undefined);
+    const finish = racer.finished && !racer.air && racer.landTimer <= 0;
+    this.setFace(clip === "Crash" ? "Surprised" : racer.remounting ? "Worried"
+      : finish ? racer.place === 1 ? "Excited" : racer.place === 4 ? "Disappointed" : "Neutral"
+      : "Determined");
+
+    if (clip === "Push" && this.current) {
+      const pushPhase = phase >= 0 ? phase : PHYSICS.launch.contactStart;
+      this.current.paused = true;
+      this.current.time = pushPhase * this.current.getClip().duration;
+    }
+    if (clip === "Push" && phase >= 0) {
+      this.pushFoot(phase);
+    } else {
+      const braking = clip === "Push";
+      this.groundFoot.blend = damp(this.groundFoot.blend, braking ? 1 : 0, RENDERING.rider.poseResponse, dt);
+      if (braking) {
+        this.groundFoot.stride = RENDERING.rider.brakeReach;
+        this.groundFoot.lift = 0;
+      }
+    }
+    if (racer.air || clip === "Land" || racer.crashed || countdown !== null || finish) this.groundFoot.blend = 0;
+    return this.groundFoot.blend > 0.001;
+  }
+
+  private pushFoot(phase: number): void {
     const { contactStart, contactEnd } = PHYSICS.launch;
     const { pushStride, footLift } = RENDERING.rider;
     const blend = THREE.MathUtils.smoothstep(phase, 0, contactStart)
       * (1 - THREE.MathUtils.smoothstep(phase, contactEnd, 1));
     const stroke = THREE.MathUtils.clamp((phase - contactStart) / (contactEnd - contactStart), 0, 1);
-    return { blend, stride: pushStride * (0.27 - stroke), lift: footLift * (1 - blend), heightAt };
-  }
-
-  brakeFoot(dt: number, heightAt: GroundFoot["heightAt"]): GroundFoot {
-    this.brakeBlend = damp(this.brakeBlend, 1, RENDERING.rider.poseResponse, dt);
-    return { blend: this.brakeBlend, stride: RENDERING.rider.brakeReach, lift: 0, heightAt };
+    this.groundFoot.blend = blend;
+    this.groundFoot.stride = pushStride * (0.27 - stroke);
+    this.groundFoot.lift = footLift * (1 - blend);
   }
 
   resetPose(): void {
@@ -203,7 +242,10 @@ export class RiderView {
     this.mixer?.stopAllAction();
     this.current = null;
     this.currentName = "";
-    this.brakeBlend = this.celebrationBlend = 0;
+    this.fadeFrom.clear();
+    this.fadeDuration = this.fadeElapsed = 0;
+    this.groundFoot.blend = this.bodyLean = this.celebrationBlend = 0;
+    this.rider?.position.copy(this.mountOffset);
     this.play("Idle", 0);
     this.mixer?.update(0);
     this.keepFeetOnDeck();
@@ -422,28 +464,61 @@ export class RiderView {
     return { soleY: sole.y, deckY: deckBox.max.y, riderMinY, gap: sole.y - deckBox.max.y };
   }
 
-  play(name: RiderClip, fade = 0.18): void {
+  play(name: RiderClip, fade = 0.18, seconds?: number): void {
     if (!this.mixer) return;
-    if (this.currentName === name) return;
     const next = this.actions.get(name);
     if (!next) return;
-    next.reset();
-    next.setEffectiveTimeScale(1);
-    next.setEffectiveWeight(1);
-    next.play();
-    if (name === "Jump" || name === "Land" || name === "Crash" || name === "Celebrate" || name === "Push") {
-      next.setLoop(THREE.LoopOnce, 1);
-      next.clampWhenFinished = true;
-    } else {
-      next.setLoop(THREE.LoopRepeat, Infinity);
+    if (this.currentName === name) {
+      if (fade === 0) {
+        next.paused = false;
+        next.setEffectiveTimeScale(1);
+        if (this.fadeDuration > 0) this.finishFade();
+      }
+      return;
     }
-    if (this.current && fade > 0) this.current.crossFadeTo(next, fade, false);
-    else if (this.current) this.current.stop();
+    if (!this.fadeFrom.has(next)) {
+      const settings = RIDER_CLIPS[name];
+      const once = "once" in settings;
+      next.reset().setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
+      next.clampWhenFinished = once;
+      next.setEffectiveTimeScale(seconds ? next.getClip().duration / seconds : 1);
+      next.setEffectiveWeight(0).play();
+    }
+    this.fadeFrom.set(next, next.getEffectiveWeight());
+    for (const action of this.fadeFrom.keys()) this.fadeFrom.set(action, action.getEffectiveWeight());
+    this.fadeDuration = this.current ? fade : 0;
+    this.fadeElapsed = 0;
     this.current = next;
     this.currentName = name;
+    if (this.fadeDuration === 0) this.finishFade();
+  }
+
+  private advanceFade(dt: number): void {
+    if (this.fadeDuration === 0) return;
+    this.fadeElapsed += dt;
+    if (this.fadeElapsed >= this.fadeDuration) {
+      this.finishFade();
+      return;
+    }
+    const blend = THREE.MathUtils.smoothstep(this.fadeElapsed, 0, this.fadeDuration);
+    for (const [action, from] of this.fadeFrom) {
+      action.setEffectiveWeight(THREE.MathUtils.lerp(from, action === this.current ? 1 : 0, blend));
+    }
+  }
+
+  private finishFade(): void {
+    if (!this.current) return;
+    for (const action of this.fadeFrom.keys()) {
+      if (action !== this.current) action.stop();
+    }
+    this.fadeFrom.clear();
+    this.current.setEffectiveWeight(1);
+    this.fadeFrom.set(this.current, 1);
+    this.fadeDuration = 0;
   }
 
   setFace(face: FaceName): void {
+    if (this.face === face) return;
     this.face = face;
     this.applyFace();
   }
@@ -550,24 +625,38 @@ export class RiderView {
     return Number.isFinite(top) ? top : this.deckTopLocal;
   }
 
-  private keepFeetOnDeck(contact?: GroundFoot): void {
-    const board = this.rider?.parent;
-    if (!this.planted || !board || this.currentName === "Crash") return;
+  private keepFeetOnDeck(heightAt?: (x: number, z: number) => number): void {
+    const rider = this.rider;
+    const board = rider?.parent;
+    if (!this.planted || !rider || !board || this.currentName === "Crash") return;
     this.root.updateMatrixWorld(true);
+    this.toBoard.copy(board.matrixWorld).invert();
+    this.readSoles();
+    // Jump, Air and Land were authored with a free jump arc. The simulated board
+    // already travels vertically, so remove the shared lift before pinning each shoe.
+    const lift = this.airPoseActive()
+      ? Math.max(0, Math.min(this.soles.L.y, this.soles.R.y) - this.deckTopLocal) : 0;
+    if (lift > 0 && Number.isFinite(lift)) {
+      rider.position.y -= lift;
+      rider.updateMatrixWorld(true);
+      this.soles.L.y -= lift;
+      this.soles.R.y -= lift;
+    }
     for (const [side, leg] of this.legs) {
-      const sole = this.soleHeight(side);
-      if (sole === null) continue;
+      const sole = this.soles[side];
+      if (!Number.isFinite(sole.y)) continue;
       const anchor = this.anchors[side];
-      board.worldToLocal(leg.foot.getWorldPosition(this.ankle));
-      this.footTarget.set(anchor.x, this.deckTopLocal + this.ankle.y - sole, anchor.z);
+      leg.foot.getWorldPosition(this.ankle).applyMatrix4(this.toBoard);
+      this.footTarget.set(anchor.x, this.deckTopLocal + this.ankle.y - sole.y, anchor.z);
       board.localToWorld(this.footTarget);
 
-      if (contact && side === "R") {
-        const lateral = RENDERING.rider.footSide;
-        const stride = contact.stride;
-        this.contactVertex.set(lateral, 0, stride);
+      if (heightAt && side === "R") {
+        const contact = this.groundFoot;
+        this.contactVertex.set(RENDERING.rider.footSide, 0, contact.stride);
         this.root.localToWorld(this.contactVertex);
-        this.contactVertex.y = contact.heightAt(stride, lateral) + this.ankle.y - sole + contact.lift;
+        this.contactVertex.y = heightAt(this.contactVertex.x, this.contactVertex.z) + contact.lift;
+        // The target is the sole's road contact point. The IK solver works at the ankle.
+        this.contactVertex.add(this.ankle.sub(sole).applyQuaternion(board.getWorldQuaternion(this.parentRotation)));
         this.footTarget.lerp(this.contactVertex, contact.blend);
       }
       leg.foot.getWorldQuaternion(this.footRotation);
@@ -580,20 +669,28 @@ export class RiderView {
     }
   }
 
-  private soleHeight(side: "L" | "R"): number | null {
-    const board = this.rider?.parent ?? this.boardRoot;
-    this.toBoard.copy(board.matrixWorld).invert();
-    let lowest = Infinity;
+  private airPoseActive(): boolean {
+    return AIR_POSES.some((name) => {
+      const action = this.actions.get(name);
+      return action !== undefined && this.fadeFrom.has(action);
+    });
+  }
+
+  private readSoles(): void {
+    this.soles.L.y = this.soles.R.y = Infinity;
     for (const item of this.shoeMeshes) {
-      const indices = side === "L" ? item.left : item.right;
-      item.mesh.skeleton.update();
-      for (const index of indices) {
-        item.mesh.getVertexPosition(index, this.contactVertex);
-        this.contactVertex.applyMatrix4(item.mesh.matrixWorld).applyMatrix4(this.toBoard);
-        lowest = Math.min(lowest, this.contactVertex.y);
-      }
+      this.shoeToBoard.multiplyMatrices(this.toBoard, item.mesh.matrixWorld);
+      this.readSole(item.mesh, item.left, this.soles.L);
+      this.readSole(item.mesh, item.right, this.soles.R);
     }
-    return Number.isFinite(lowest) ? lowest : null;
+  }
+
+  private readSole(mesh: THREE.SkinnedMesh, indices: number[], sole: THREE.Vector3): void {
+    for (const index of indices) {
+      mesh.getVertexPosition(index, this.contactVertex);
+      this.contactVertex.applyMatrix4(this.shoeToBoard);
+      if (this.contactVertex.y < sole.y) sole.copy(this.contactVertex);
+    }
   }
 
   private solveLeg(thigh: THREE.Object3D, shin: THREE.Object3D, foot: THREE.Object3D, target: THREE.Vector3): void {

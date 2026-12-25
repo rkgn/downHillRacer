@@ -35,3 +35,26 @@ Measure speed at the collision event, not several frames afterward during normal
 
 ## Visual polish
 Rider and board synchronized during launch, cruise, tuck, steering, flight, landing and finish; rear foot touches road during push, front stays on deck. No animation loops while physically blocked. Smooth camera, natural riding stance and leaning; keep assets and debug controls. Any new kick animation must be verified against actual character rig and clip set first.
+
+### Rider animation pass
+
+The old selector chose Tuck before checking steering. A deterministic Alpine replay spent about 45–49 seconds per rider in Tuck, including about 11–13 seconds per rider above the old carve threshold. Frost and Zip have particularly subtle motion in that clip. All four native clip sets bound and advanced when sampled on their own rigs.
+
+Hero, Mia, Frost and Zip share the same presentation rules. Idle and the countdown crouch lead into the timed push. Foot braking uses the contact pose from Push. Sustained steering selects a directional carve before high-speed tuck, with a lower exit threshold to avoid switching on small steering corrections. Jump, Air and Land follow simulation phase, including a crossing in midair. First place celebrates, second place briefly celebrates, and the other finishers coast into Idle. Existing facial expressions remain in use.
+
+| Asset | Native clips | Tracks per clip | Rig notes |
+| --- | ---: | ---: | --- |
+| Hero | 11 | 53 | 51 bones and 21 facial morphs |
+| Mia | 11 | 55 | 51 bones and 21 facial morphs. Push includes additional thigh translation tracks. |
+| Frost | 11 | 53 | 51 bones and 21 facial morphs. Tuck is especially subtle. |
+| Zip | 11 | 154 | 51 bones and 21 facial morphs. Shorter leg proportions and baked translation, rotation and scale tracks. |
+
+Each rider uses its own clip set and calibrated deck anchors. The existing Jump, Air and Land clips contain vertical travel for a free jump. Presentation removes the shared shoe lift before solving deck contact because the simulation already moves the board through flight. The Alpine ramp keeps its wood and supports and now follows the shared tapered ramp curve. Sole contact is solved frame by frame. Push-foot sliding, pose quality and mobile frame timing still need manual review.
+
+### Manual rider acceptance
+
+1. Start Vite with `npm.cmd run dev` and select PLAY on `/?debug=1`. Watch the grid, all three rivals' launches, and the first stretch at speed. Check the left foot stays forward and on the deck while the right foot contacts the road and returns. Use `window.__DL.stance()` to inspect the current clip for each rider.
+2. On Alpine, use both steering directions at speed and then release. Check sustained carves, return to tuck or cruise, and Frost and Zip's body motion. On a second run, `window.__DL.autopilot(true)` can keep the debug player with the field while comparing rivals.
+3. Approach the Alpine ramp normally or use `window.__DL.skipTo(window.__DL.state().rampStart - 6, 20)`. Check board and shoe contact on the approach, the takeoff-to-flight blend, landing compression, and the finish coast or celebration.
+4. Start `/?debug=1&course=road`. Check the narrow graded approach, both banks, the widening seam, and the flat bridge. Use `window.__DL.skipTo(195.3, 15)`, then repeat at `296.8`, `430` and `510`. For a controlled rail encounter use `window.__DL.skipTo(505, 25, 6.4)` and steer toward the rail. Look for one speed penalty, smooth clearance and immediate continuation in a riding pose.
+5. Repeat on a representative physical phone at the low preset and record frame timing and animation quality.

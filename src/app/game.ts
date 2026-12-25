@@ -9,14 +9,14 @@ import { RaceHud } from "../race/hud";
 import { starsForTime } from "../race/scoring";
 import { RaceInput } from "../race/input";
 import { clamp } from "../shared/math";
-import { RaceSim, type Racer } from "../race/race";
+import { RaceSim } from "../race/race";
 import { RiderView, type RiderClip } from "../rendering/rider";
 import { changeSpeedBoosterQuantity, loadSave, writeSave, type SaveData } from "../persistence/save";
 import { RaceWorld } from "../rendering/world";
 import { loadAlpineAssets } from "../rendering/alpineAssets";
 
 import { RaceCamera } from "../rendering/camera";
-import { debugPlayerBoard, FrameDiagnostics, installDebug, type DebugShot } from "./debug";
+import { debugPlayerBoard, debugRaceSpeedLimit, FrameDiagnostics, installDebug, type DebugShot } from "./debug";
 import { PLAYABLE_LEVEL } from "../content/levels";
 import { ROAD_DEBUG_COURSE } from "../content/roadDebug";
 import { POWER_UP_TEST_COURSE, POWER_UP_TEST_SPEED_BOOSTERS } from "../content/powerUpTest";
@@ -32,7 +32,7 @@ export class Game {
   private readonly audio = new GameAudio();
   private readonly course = new RaceCourse(this.roadTest ? ROAD_DEBUG_COURSE
     : this.powerUpTest ? POWER_UP_TEST_COURSE : PLAYABLE_LEVEL.course);
-  private readonly sim = new RaceSim(this.course, debugPlayerBoard(this.params));
+  private readonly sim = new RaceSim(this.course, debugPlayerBoard(this.params), debugRaceSpeedLimit(this.params));
   private renderer: THREE.WebGLRenderer | null = null;
   private scene = new THREE.Scene();
   private readonly raceCamera = new RaceCamera();
@@ -50,6 +50,7 @@ export class Game {
   private testSpeedBoosters = 0;
   private readonly coinViews: { mesh: THREE.Object3D; origin: THREE.Vector3; index: number }[] = [];
   private readonly previousCoinPosition = new THREE.Vector3();
+  private readonly footContact = new THREE.Vector3();
   private speedLines: HTMLCanvasElement | null = null;
   private ended = false;
   private readonly debugShot: DebugShot = { locked: false, clip: null };
@@ -216,10 +217,6 @@ export class Game {
     this.hud?.setHudVisible(true);
     this.hud?.showCountdown("3");
     this.updatePowerUpHud();
-    for (const rider of this.riders.values()) {
-      rider.play("Idle", 0);
-      rider.setFace("Determined");
-    }
     this.effects?.clear();
     this.raceCamera.setShake(0);
     for (const rider of this.riders.values()) rider.resetPose();
@@ -404,38 +401,28 @@ export class Game {
       view.root.position.copy(pose.position);
       view.root.rotation.y = pose.yaw;
       const phase = this.sim.pushPhase(racer);
-      const braking = racer.braking === "foot";
-      const sectioned = this.course.sections.length > 0;
-      const pitch = racer.air
+      const airPitch = racer.air
         ? -clamp(racer.vy / Math.max(racer.speed, 5), -RENDERING.rider.airPitch, RENDERING.rider.airPitch)
-        : sectioned ? -Math.asin(pose.tangent.y) : Math.atan2(
-          this.course.groundHeight(Math.max(0, racer.s - 0.37), racer.lat)
-            - this.course.groundHeight(Math.min(this.course.length, racer.s + 0.37), racer.lat), 0.74,
-        );
-      const steer = racer.crashed ? 0 : racer.steer + racer.impactLean * racer.contactCooldown / PHYSICS.collision.cooldown;
-      view.setSteerVisual(steer, racer.braking === "slide", pitch, racer.rampAir, dt, racer.air ? 0 : pose.bank);
+        : null;
+      const surface = pose.surface ?? this.course.surfaceSlopes(racer.s, racer.lat, pose.yaw);
+      const deflection = (racer.deflection?.lateralSpeed ?? 0) / PHYSICS.collision.deflectionSpeed;
+      const impact = racer.impactLean * racer.contactCooldown / PHYSICS.collision.cooldown;
+      const steer = racer.crashed ? 0 : clamp(racer.steer + impact + deflection * RENDERING.rider.deflectionLean, -1, 1);
+      view.setSteerVisual(steer, racer.braking === "slide", airPitch, racer.rampAir, dt, surface, racer.speed);
       if (this.debugShot.clip) {
         view.play(this.debugShot.clip as RiderClip, 0);
         view.update(dt, racer.speed);
         continue;
       }
-      this.driveClip(view, racer, phase);
-      if (braking || (phase >= 0 && this.mode !== "countdown" && !racer.crashed)) {
-        // Simulation board height sits 1 cm above the rendered road surface.
-        const heightAt = (forward: number, lateral: number) => {
-          if (!sectioned) return this.course.groundHeight(racer.s + forward, racer.lat + lateral) - 0.01;
-          const foot = pose.position.clone().addScaledVector(pose.normal, lateral);
-          foot.x += Math.sin(pose.yaw) * forward;
-          foot.z += Math.cos(pose.yaw) * forward;
-          const { s, lat } = this.course.projectPosition(racer.s, foot);
-          return this.course.groundHeight(s, lat) - 0.01;
-        };
-        const foot = braking ? view.brakeFoot(dt, heightAt) : view.pushFoot(phase, heightAt);
-        view.update(dt, racer.speed, foot);
-      } else {
-        const finish = racer.finished && !racer.air ? { place: racer.place, elapsed: racer.finishElapsed } : undefined;
-        view.update(dt, racer.speed, undefined, finish);
-      }
+      const contact = view.driveRace(racer, phase, this.mode === "countdown" ? this.countdown : null, dt);
+      const heightAt = contact ? (x: number, z: number) => {
+        const { s, lat } = this.course.projectPosition(racer.s, this.footContact.set(x, pose.position.y, z));
+        // Simulation board height sits 1 cm above the road.
+        return this.course.groundHeight(s, lat) - 0.01;
+      } : undefined;
+      const finish = racer.finished && !racer.air && racer.landTimer <= 0
+        ? { place: racer.place, elapsed: racer.finishElapsed } : undefined;
+      view.update(dt, racer.speed, heightAt, finish);
     }
     for (const { mesh, origin, index } of this.coinViews) {
       const coin = this.course.coins[index];
@@ -450,49 +437,6 @@ export class Game {
       }
     }
     this.effects?.commitCoinTrails();
-  }
-
-  private driveClip(view: RiderView, racer: Racer, phase: number): void {
-    if (racer.crashed && !racer.remounting) {
-      view.play("Crash", 0.08);
-      view.setFace("Surprised");
-      return;
-    }
-    if (racer.remounting) {
-      view.play("Idle", 0.25);
-      view.setFace("Worried");
-      return;
-    }
-    if (racer.finished && !racer.air) {
-      if (racer.place === 1 || (racer.place === 2 && racer.finishElapsed < 1.15)) {
-        view.play("Celebrate", 0.12);
-        view.setFace(racer.place === 1 ? "Excited" : "Neutral");
-      } else {
-        view.play("Cruise", 0.3);
-        view.setFace(racer.place === 4 ? "Disappointed" : "Neutral");
-      }
-      return;
-    }
-    view.setFace("Determined");
-    if (this.mode === "countdown") {
-      view.play(this.countdown < 1.1 ? "Tuck" : "Idle", 0.22);
-    } else if (racer.air) {
-      view.play(racer.jumpTimer > 0 ? "Jump" : "Air", 0.12);
-    } else if (racer.landTimer > 0.05) {
-      view.play("Land", 0.08);
-    } else if (phase >= 0) {
-      view.samplePush(phase);
-    } else if (racer.braking === "foot") {
-      view.samplePush(PHYSICS.launch.contactStart);
-    } else if (racer.tuck) {
-      view.play("Tuck", 0.18);
-    } else if (racer.steer > 0.28) {
-      view.play("CarveLeft", 0.14);
-    } else if (racer.steer < -0.28) {
-      view.play("CarveRight", 0.14);
-    } else {
-      view.play("Cruise", 0.18);
-    }
   }
 
   private snapCamera(): void {

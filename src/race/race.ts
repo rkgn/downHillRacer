@@ -24,7 +24,11 @@ export class RaceSim {
   events: RaceEvent[] = [];
   private accumulated = 0;
 
-  constructor(readonly course: RaceCourse, private readonly playerBoard?: SkateboardId) {
+  constructor(
+    readonly course: RaceCourse,
+    private readonly playerBoard?: SkateboardId,
+    readonly maxRaceSpeed?: number,
+  ) {
     this.reset();
   }
 
@@ -56,7 +60,7 @@ export class RaceSim {
   canActivateSpeedBooster(quantity: number): boolean {
     const player = this.player;
     return this.running && quantity > 0 && !player.finished && !player.crashed
-      && player.speedBooster === 0 && player.speed < player.performance.maxNormalSpeed;
+      && player.speedBooster === 0 && player.speed < Math.min(player.performance.maxNormalSpeed, this.maxRaceSpeed ?? Infinity);
   }
 
   activateSpeedBooster(quantity: number, consume: () => boolean): boolean {
@@ -101,7 +105,7 @@ export class RaceSim {
     }
   }
 
-  worldOf(racer: Racer): { position: THREE.Vector3; tangent: THREE.Vector3; normal: THREE.Vector3; bank: number; yaw: number } {
+  worldOf(racer: Racer) {
     const sample = this.course.sample(racer.s);
     const position = this.course.offsetPosition(sample, racer.lat);
     position.y = racer.y;
@@ -109,14 +113,10 @@ export class RaceSim {
     const normal = new THREE.Vector3(tangent.z, 0, -tangent.x);
     // Pitch the camera with the grade along the rider's direction of travel.
     tangent.y = sample.tangent.y * tangent.dot(sample.tangent) / (1 - sample.tangent.y ** 2);
-    let bank = 0;
-    if (this.course.sections.length) {
-      const slopes = this.course.surfaceSlopes(racer.s, racer.lat, racer.heading, sample);
-      tangent.y = slopes.forward;
-      bank = Math.atan(slopes.side);
-    }
+    const surface = this.course.sections.length ? this.course.surfaceSlopes(racer.s, racer.lat, racer.heading, sample) : undefined;
+    if (surface) tangent.y = surface.forward;
     tangent.normalize();
-    return { position, tangent, normal, bank, yaw: racer.heading };
+    return { position, tangent, normal, bank: Math.atan(surface?.side ?? 0), yaw: racer.heading, surface };
   }
 
   alignForStart(racer: Racer): void {
@@ -296,7 +296,7 @@ export class RaceSim {
     const boosterDriving = racer.speedBooster > 0 && racer.boost === 0 && racer.speed <= boardMax;
     if (boosterDriving && grounded && racer.contactCooldown === 0 && racer.landTimer === 0
       && racer.speed < turnLimit) {
-      const boostedTarget = Math.min(boardMax, turnLimit);
+      const boostedTarget = Math.min(boardMax, turnLimit, this.maxRaceSpeed ?? Infinity);
       const assist = Math.min(POWER_UPS.speedBooster.acceleration, (boostedTarget - racer.speed) / dt);
       acceleration = Math.max(acceleration, assist - turningDrag);
     }
@@ -308,7 +308,7 @@ export class RaceSim {
     // Let temporary excess speed bleed off through the governor and drag when a bonus ends.
     const speedLimit = boosterDriving ? boardMax
       : racer.boost > 0 ? p.speed.maximum : Math.min(p.speed.maximum, Math.max(normalLimit, racer.speed));
-    racer.speed = clamp(racer.speed + acceleration * dt, 0, speedLimit);
+    racer.speed = clamp(racer.speed + acceleration * dt, 0, Math.min(speedLimit, this.maxRaceSpeed ?? Infinity));
   }
 
   private travelVelocity(racer: Racer): THREE.Vector3 {
@@ -647,6 +647,8 @@ export class RaceSim {
 
   private coast(racer: Racer, dt: number): void {
     racer.finishElapsed += dt;
+    racer.jumpTimer = Math.max(0, racer.jumpTimer - dt);
+    racer.landTimer = Math.max(0, racer.landTimer - dt);
     racer.steer = damp(racer.steer, 0, PHYSICS.steeringResponse, dt);
     racer.tuckAmount = damp(racer.tuckAmount, 0, PHYSICS.tuckResponse, dt);
     racer.boost = Math.max(0, racer.boost - dt);

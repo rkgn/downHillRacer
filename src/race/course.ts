@@ -193,11 +193,13 @@ export class RaceCourse {
   surfaceSlopes(s: number, lat: number, heading: number, sample = this.sample(s)) {
     const before = this.worldPosition(s - 0.37, lat);
     const after = this.worldPosition(s + 0.37, lat);
-    const along = (after.y - before.y) / Math.hypot(after.x - before.x, after.z - before.z);
+    const along = (after.y - before.y) / Math.hypot(after.x - before.x, after.z - before.z) + this.rampGrade(s, lat);
+    const rampSide = this.rampLift(s, lat) > 0 ? (this.rampLift(s, lat + 0.01) - this.rampLift(s, lat - 0.01)) / 0.02 : 0;
+    const crossfall = sample.crossfall + rampSide;
     const yaw = heading - Math.atan2(-sample.normal.z, sample.normal.x);
     return {
-      forward: along * Math.cos(yaw) + sample.crossfall * Math.sin(yaw),
-      side: sample.crossfall * Math.cos(yaw) - along * Math.sin(yaw),
+      forward: along * Math.cos(yaw) + crossfall * Math.sin(yaw),
+      side: crossfall * Math.cos(yaw) - along * Math.sin(yaw),
     };
   }
 

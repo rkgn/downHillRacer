@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, test } from "node:test";
 import { createServer } from "vite";
-import { Group, Mesh, MeshStandardMaterial, Object3D, PlaneGeometry, Raycaster, Vector3 } from "three";
+import { AnimationMixer, Group, Mesh, MeshStandardMaterial, Object3D, PlaneGeometry, PropertyBinding, Raycaster, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const vite = await createServer({
@@ -17,10 +17,17 @@ const { RaceCourse } = await vite.ssrLoadModule("/src/race/course.ts");
 const { RaceSim } = await vite.ssrLoadModule("/src/race/race.ts");
 const { RaceHud } = await vite.ssrLoadModule("/src/race/hud.ts");
 const { makeObstacle, sweepObstacle, withinObstacle } = await vite.ssrLoadModule("/src/race/obstacles.ts");
-const { debugPlayerBoard } = await vite.ssrLoadModule("/src/app/debug.ts");
+const { debugPlayerBoard, debugRaceSpeedLimit } = await vite.ssrLoadModule("/src/app/debug.ts");
+const { Game } = await vite.ssrLoadModule("/src/app/game.ts");
 const { changeSpeedBoosterQuantity, loadSave } = await vite.ssrLoadModule("/src/persistence/save.ts");
 const { poseAttractedCoin } = await vite.ssrLoadModule("/src/rendering/effects.ts");
 const { makeAlpineRoad } = await vite.ssrLoadModule("/src/rendering/alpineRoad.ts");
+const { RiderView } = await vite.ssrLoadModule("/src/rendering/rider.ts");
+const { RIDER_CLIPS, selectRiderClip } = await vite.ssrLoadModule("/src/rendering/riderAnimation.ts");
+const { loadGltf, cloneScene } = await vite.ssrLoadModule("/src/rendering/assets.ts");
+const { RaceWorld } = await vite.ssrLoadModule("/src/rendering/world.ts");
+const { RACE_ROSTER } = await vite.ssrLoadModule("/src/content/roster.ts");
+const { CHARACTERS, SKATEBOARDS } = await vite.ssrLoadModule("/src/content/equipment.ts");
 
 const neutral = { steer: 0 };
 const alpine = PLAYABLE_LEVEL.course;
@@ -67,6 +74,283 @@ function steerToward(sim, lateral, look, gain = 8) {
   const error = Math.atan2(target.x - from.x, target.z - from.z) - player.heading;
   return Math.max(-1, Math.min(1, -Math.atan2(Math.sin(error), Math.cos(error)) * gain));
 }
+
+test("the debug 40 km/h URL runs the complete Alpine race with a cap for all four riders", t => {
+  const location = { search: "?debug=1&maxSpeed=40" };
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "location");
+  Object.defineProperty(globalThis, "location", { configurable: true, value: location });
+  t.after(() => previous ? Object.defineProperty(globalThis, "location", previous) : delete globalThis.location);
+  const { sim, course } = new Game({});
+  const limit = 40 / 3.6;
+  assert.equal(course.definition, PLAYABLE_LEVEL.course);
+  assert.equal(sim.maxRaceSpeed, limit);
+  assert.equal(sim.racers.length, 4);
+  assert.ok(course.obstacles.length && course.boosts.length && course.coins.length && course.magnets.length);
+  assert.ok(course.rampEnd > course.rampStart);
+  const reachedCap = new Set();
+  let rampLaunch = false;
+  sim.start();
+  for (let i = 0; i < 180 * 60 && sim.racers.some(racer => !racer.finished); i++) {
+    sim.update(1 / 60, neutral, true);
+    for (const racer of sim.racers) {
+      assert.ok(racer.speed <= limit, racer.id);
+      if (racer.speed === limit) reachedCap.add(racer.id);
+      rampLaunch ||= racer.rampAir;
+    }
+  }
+  assert.ok(sim.racers.every(racer => racer.finished));
+  assert.equal(reachedCap.size, 4);
+  assert.ok(rampLaunch);
+
+  location.search = "?maxSpeed=40";
+  const normal = new Game({}).sim;
+  assert.equal(normal.maxRaceSpeed, undefined);
+  normal.start();
+  advance(normal, 5, neutral, 60, true);
+  assert.ok(normal.racers.every(racer => racer.speed > limit));
+  for (const invalid of ["", "-1", "NaN", "Infinity", "109"]) {
+    assert.equal(debugRaceSpeedLimit(new URLSearchParams("debug=1&maxSpeed=" + invalid)), undefined);
+  }
+
+  location.search = "?debug=1&course=road&maxSpeed=32";
+  const road = new Game({}).sim;
+  assert.equal(road.course.definition, ROAD_DEBUG_COURSE);
+  assert.equal(road.maxRaceSpeed, 32 / 3.6);
+});
+
+test("Alpine pads and purchased boosters remain usable under the debug ceiling", () => {
+  const course = new RaceCourse(alpine);
+  const limit = 40 / 3.6;
+  const sim = new RaceSim(course, undefined, limit);
+  sim.racers.splice(1);
+  sim.start();
+  const [pad] = course.boosts;
+  placeRider(sim, pad.s, pad.lat, limit);
+  const padEvents = advance(sim, 0.25);
+  assert.ok(padEvents.some(event => event.type === "boost"));
+  assert.equal(sim.player.speed, limit);
+
+  sim.reset();
+  sim.start();
+  placeRider(sim, 30, 0, limit - 1);
+  let spent = 0;
+  const consume = () => { spent++; return true; };
+  assert.ok(sim.activateSpeedBooster(1, consume));
+  advance(sim, 0.25);
+  assert.equal(sim.player.speed, limit);
+  assert.equal(spent, 1);
+  sim.player.speedBooster = 0;
+  assert.equal(sim.activateSpeedBooster(1, consume), false);
+  assert.equal(spent, 1);
+});
+
+test("rider clip priority handles launch, tuck, carve hysteresis, contact and the finish", () => {
+  const { player } = new RaceSim(cleanCourse());
+  const clip = (phase = -1, countdown = null, previous = "") => selectRiderClip(player, phase, countdown, previous);
+  assert.equal(clip(0, 2), "Idle");
+  assert.equal(clip(0, 0.9), "Tuck");
+  assert.equal(clip(0.5), "Push");
+  assert.equal(clip(), "Cruise");
+  Object.assign(player, { speed: 20, tuck: true });
+  assert.equal(clip(), "Tuck");
+  player.steer = 0.4;
+  assert.equal(clip(), "CarveLeft");
+  player.steer = 0.22;
+  assert.equal(clip(-1, null, "CarveLeft"), "CarveLeft");
+  assert.equal(clip(), "Tuck");
+  player.steer = -0.4;
+  assert.equal(clip(-1, null, "CarveLeft"), "CarveRight");
+  player.braking = "foot";
+  assert.equal(clip(), "Push");
+  Object.assign(player, { speed: 8, steer: 0, braking: "none", deflection: { lat: 1 } });
+  assert.equal(clip(), "Cruise");
+  Object.assign(player, { air: true, jumpTimer: 0.1, finished: true, place: 1 });
+  assert.equal(clip(0.5), "Jump");
+  player.jumpTimer = 0;
+  assert.equal(clip(0.5), "Air");
+  Object.assign(player, { air: false, landTimer: 0.25 });
+  assert.equal(clip(0.5), "Land");
+  player.landTimer = 0;
+  assert.equal(clip(0.5), "Celebrate");
+  Object.assign(player, { place: 2, finishElapsed: 1.2 });
+  assert.equal(clip(), "Cruise");
+  player.speed = 0;
+  assert.equal(clip(), "Idle");
+});
+
+test("a full Alpine replay gives every rider both carves and the ramp animation sequence", () => {
+  const sim = start(new RaceCourse(alpine), false);
+  const histories = new Map(sim.racers.map(racer => [racer.id, []]));
+  for (let frame = 0; frame < 60 * 90 && sim.racers.some(racer => !racer.finished); frame++) {
+    sim.update(1 / 60, neutral, true);
+    for (const racer of sim.racers) {
+      const history = histories.get(racer.id);
+      const previous = history.at(-1) ?? "";
+      const clip = selectRiderClip(racer, sim.pushPhase(racer), null, previous);
+      if (clip !== previous) history.push(clip);
+    }
+  }
+  for (const racer of sim.racers) {
+    const history = histories.get(racer.id);
+    assert.ok(racer.finished, racer.id);
+    assert.equal(history[0], "Push", racer.id);
+    for (const clip of ["Cruise", "Tuck", "CarveLeft", "CarveRight"]) assert.ok(history.includes(clip), racer.id + " " + clip);
+    const jump = history.indexOf("Jump");
+    assert.ok(jump > 0, racer.id);
+    assert.deepEqual(history.slice(jump, jump + 3), ["Jump", "Air", "Land"], racer.id);
+  }
+});
+
+test("a finish during flight preserves the takeoff and landing timers while coasting", () => {
+  const sim = start();
+  const { player } = sim;
+  Object.assign(player, { finished: true, air: true, jumpTimer: 0.02, y: player.y + 2, vy: 0 });
+  advance(sim, 0.1);
+  assert.equal(selectRiderClip(player, -1, null, "Jump"), "Air");
+  advance(sim, 0.5);
+  assert.equal(selectRiderClip(player, -1, null, "Air"), "Land");
+  advance(sim, 0.4);
+  assert.equal(selectRiderClip(player, -1, null, "Land"), "Celebrate");
+});
+
+test("the Alpine ramp mesh follows the shared surface through the approach and lip", () => {
+  const course = new RaceCourse(alpine);
+  const ramp = RaceWorld.prototype.makeRamp.call({ course, quality: { low: true } });
+  ramp.updateMatrixWorld(true);
+  for (const fraction of [0.03, 0.35, 0.5, 0.87, 0.995]) {
+    const s = course.rampStart + fraction * (course.rampEnd - course.rampStart);
+    for (const lat of [-2.4, 0, 2.4]) {
+      const point = course.worldPosition(s, lat, 5);
+      const hit = new Raycaster(point, new Vector3(0, -1, 0)).intersectObject(ramp.children[0])[0];
+      const gap = hit?.point.y - (course.groundHeight(s, lat) - 0.01);
+      assert.ok(Math.abs(gap) < 0.005, s + ", " + lat + ", gap " + gap);
+    }
+  }
+});
+
+test("all four production rider GLBs bind, animate and maintain deck and road contact", async t => {
+  // Texture pixels are irrelevant here. The production loader still decodes the mesh and animation data.
+  function mockGlobal(name, value) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+    t.after(() => descriptor ? Object.defineProperty(globalThis, name, descriptor) : delete globalThis[name]);
+  }
+  mockGlobal("self", globalThis);
+  mockGlobal("createImageBitmap", async () => ({ width: 1, height: 1, close() {} }));
+  if (!globalThis.ProgressEvent) mockGlobal("ProgressEvent", Event);
+  const modelUrl = async path => "data:model/gltf-binary;base64," + (await readFile(new URL("../public/" + path, import.meta.url))).toString("base64");
+  const boardUrl = await modelUrl(SKATEBOARDS.longboard.model);
+  const debugRoad = new RaceCourse(ROAD_DEBUG_COURSE);
+
+  for (const { id, character } of RACE_ROSTER) {
+    const { model, boardTint } = CHARACTERS[character];
+    const url = await modelUrl(model);
+    const gltf = await loadGltf(url);
+    const root = cloneScene(gltf.scene);
+    const skinned = root.getObjectsByProperty("isSkinnedMesh", true);
+    assert.ok(skinned.length > 0 && skinned.every(mesh => mesh.skeleton.bones.length === 51), id);
+    assert.equal(Object.keys(skinned.find(mesh => mesh.morphTargetDictionary).morphTargetDictionary).length, 21, id);
+    const bones = new Set(skinned.flatMap(mesh => mesh.skeleton.bones));
+    assert.deepEqual(gltf.animations.map(clip => clip.name).sort(), Object.keys(RIDER_CLIPS).sort(), id);
+    const mixer = new AnimationMixer(root);
+    for (const clip of gltf.animations) {
+      assert.ok(clip.validate() && clip.duration > 0, id + " " + clip.name);
+      for (const track of clip.tracks) {
+        const { nodeName, propertyName } = PropertyBinding.parseTrackName(track.name);
+        const target = PropertyBinding.findNode(root, nodeName);
+        assert.ok(target?.[propertyName] && track.values.every(Number.isFinite), id + " " + clip.name + " " + track.name);
+        if (propertyName === "morphTargetInfluences") {
+          assert.equal(track.getValueSize(), target.morphTargetInfluences.length);
+        } else {
+          assert.ok(bones.has(target), id + " " + clip.name + " " + track.name);
+        }
+      }
+      const action = mixer.clipAction(clip).play();
+      const chest = root.getObjectByName("Chest");
+      mixer.update(0);
+      const first = chest.quaternion.clone();
+      let angle = 0;
+      for (let i = 0; i < 8; i++) {
+        mixer.update(clip.duration / 8);
+        angle = Math.max(angle, first.angleTo(chest.quaternion));
+      }
+      assert.ok(angle > 0.005, id + " " + clip.name + " advances the chest");
+      action.stop();
+    }
+
+    const view = new RiderView(id, boardTint);
+    await view.load(url, boardUrl);
+    const { player } = new RaceSim(debugRoad);
+    const frame = (phase = -1, heightAt = () => 0) => {
+      const contact = view.driveRace(player, phase, null, 1 / 60);
+      view.update(1 / 60, player.speed, contact ? heightAt : undefined);
+    };
+    view.root.position.y = 0.01;
+    for (let i = 0; i < 12; i++) frame(i / 24);
+    const push = view.footGaps();
+    assert.ok(Math.abs(push.leftGap) < 0.003, id);
+    assert.ok(Math.abs(push.right + 0.01) < 0.004, id);
+    const { feet } = view.stance();
+    assert.ok(feet.FootL[2] > feet.FootR[2] && feet.ToeL[0] < feet.FootL[0], id);
+
+    Object.assign(player, { speed: 20, tuck: true, steer: 0.45 });
+    frame();
+    assert.equal(view.stance().local.clip, "CarveLeft");
+    player.steer = -0.45;
+    frame();
+    const activeActions = [...view.actions.values()].filter(action => action.isScheduled());
+    const positiveWeights = activeActions.map(action => action.getEffectiveWeight()).filter(weight => weight > 0);
+    assert.ok(positiveWeights.length > 1 && Math.abs(positiveWeights.reduce((a, b) => a + b) - 1) < 1e-6, id);
+    for (let i = 0; i < 30; i++) frame();
+    assert.equal(view.stance().local.clip, "CarveRight");
+    assert.equal(view.mixer.stats.actions.inUse, 1, id);
+    assert.ok(view.actions.get("CarveRight").time > 0, id);
+    assert.ok(Math.abs(view.footGaps().rightGap) < 0.004, id);
+
+    for (const [clip, state, frames] of [
+      ["Jump", { air: true, jumpTimer: 0.16 }, 9],
+      ["Air", { jumpTimer: 0 }, 24],
+      ["Land", { air: false, landTimer: 0.38 }, 22],
+    ]) {
+      Object.assign(player, state);
+      for (let i = 0; i < frames; i++) {
+        frame();
+        const gaps = view.footGaps();
+        assert.ok(Math.max(Math.abs(gaps.leftGap), Math.abs(gaps.rightGap)) < 0.018, id + " " + clip);
+      }
+      assert.equal(view.stance().local.clip, clip);
+    }
+
+    for (const s of [110, 195.3, 296.8, 320, 430, 510, 598]) {
+      const { tangent } = debugRoad.sample(s);
+      const yaw = Math.atan2(tangent.x, tangent.z) + 0.3;
+      const slope = debugRoad.surfaceSlopes(s, 0.5, yaw);
+      view.setSteerVisual(0, false, null, false, 0, slope, 18);
+      const boardNormal = new Vector3(0, 1, 0).applyQuaternion(view.boardRoot.quaternion);
+      const roadNormal = new Vector3(-slope.side, 1, -slope.forward).normalize();
+      assert.ok(boardNormal.distanceTo(roadNormal) < 1e-6 && Math.abs(view.boardRoot.position.y) < 1e-6, id + " " + s);
+    }
+    for (const s of [195.3, 296.8]) {
+      const { tangent } = debugRoad.sample(s);
+      const yaw = Math.atan2(tangent.x, tangent.z) + 0.2;
+      const lat = 0.5;
+      view.resetPose();
+      view.root.position.copy(debugRoad.worldPosition(s, lat));
+      view.root.position.y = debugRoad.groundHeight(s, lat);
+      view.root.rotation.y = yaw;
+      view.setSteerVisual(0, false, null, false, 0, debugRoad.surfaceSlopes(s, lat, yaw), 3);
+      Object.assign(player, { landTimer: 0, speed: 3 });
+      const roadAt = (x, z) => {
+        const location = debugRoad.projectPosition(s, new Vector3(x, view.root.position.y, z));
+        return debugRoad.groundHeight(location.s, location.lat) - 0.01;
+      };
+      for (let i = 0; i < 12; i++) frame(i / 24, roadAt);
+      const sole = view.lowestShoeWorld();
+      assert.ok(Math.abs(sole.y - roadAt(sole.x, sole.z)) < 0.018, id + " banked push at " + s);
+      assert.ok(Math.abs(view.footGaps().leftGap) < 0.004, id);
+    }
+  }
+});
 
 test("section stations, plan frames, and road edges connect across width, grade, and banking changes", () => {
   const course = new RaceCourse(ROAD_DEBUG_COURSE);

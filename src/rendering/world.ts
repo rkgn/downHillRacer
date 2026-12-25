@@ -1,5 +1,5 @@
 import type { EnvironmentSettings } from "../config/rendering";
-import { OBSTACLE_GEOMETRY } from "../config/rendering";
+import { ALPINE_ART, OBSTACLE_GEOMETRY } from "../config/rendering";
 import * as THREE from "three";
 import { mulberry32 } from "../shared/math";
 import { COIN_HEIGHT, type RaceCourse } from "../race/course";
@@ -163,18 +163,28 @@ export class RaceWorld {
 
   private makeRamp(): THREE.Group {
     const group = new THREE.Group();
+    const ramp = this.course.definition.ramp;
+    if (!ramp) return group;
     const wood = new THREE.MeshStandardMaterial({ color: 0xc4894a, roughness: 0.72 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x8d5a2b, roughness: 0.8 });
-    const start = this.course.sample(this.course.rampStart);
     const end = this.course.sample(this.course.rampEnd);
     const length = this.course.rampEnd - this.course.rampStart;
-    const midS = (this.course.rampStart + this.course.rampEnd) / 2;
-    const mid = this.course.sample(midS);
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(5.1, 0.16, length), wood);
-    deck.position.copy(mid.position);
-    deck.position.y += this.course.rampHeight * 0.48;
-    deck.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), mid.tangent);
-    deck.rotateX(-Math.atan2(this.course.rampHeight, length));
+    const thickness = 0.16;
+    const edgeMiddle = (ramp.flatHalfWidth + ramp.halfWidth) / 2;
+    const offsets = [-ramp.halfWidth, -edgeMiddle, -ramp.flatHalfWidth, 0, ramp.flatHalfWidth, edgeMiddle, ramp.halfWidth];
+    const columns = offsets.length - 1;
+    const geometry = new THREE.BoxGeometry(2, thickness, length, columns, 1, Math.ceil(length / 0.12));
+    const vertices = geometry.attributes.position;
+    for (let i = 0; i < vertices.count; i++) {
+      const lat = offsets[Math.round((vertices.getX(i) + 1) * columns / 2)];
+      const s = THREE.MathUtils.clamp(this.course.rampStart + length / 2 + vertices.getZ(i),
+        this.course.rampStart, this.course.rampEnd);
+      const point = this.course.worldPosition(s, lat);
+      const height = ALPINE_ART.road.height + this.course.rampLift(s, lat) + 0.002;
+      vertices.setXYZ(i, point.x, point.y + height + vertices.getY(i) - thickness / 2, point.z);
+    }
+    geometry.computeVertexNormals();
+    const deck = new THREE.Mesh(geometry, wood);
     deck.castShadow = !this.quality.low;
     deck.receiveShadow = true;
     group.add(deck);
@@ -184,7 +194,6 @@ export class RaceWorld {
       support.position.y += this.course.rampHeight * 0.5;
       group.add(support);
     }
-    void start;
     return group;
   }
 
