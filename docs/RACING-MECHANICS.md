@@ -13,7 +13,7 @@ Automatic launch/push, gravity-influenced acceleration and tuck; manual directio
 6. No obstacle-related falling, stumbling, remounting, restart, forward teleport or pass-through. Preserve all race state.
 7. Prevent a persistent encounter from becoming a zero-speed deadlock. Keep parameters in existing configuration, not scattered constants.
 
-This supersedes past threshold-based falls, 90% forward-motion-loss trigger and sustained barrier cap. Stability must not change the initial half-speed loss. Recovery attribute may affect ordinary acceleration after contact.
+This supersedes past threshold-based falls, the 90% forward-motion-loss trigger and the sustained barrier cap. The initial half-speed loss is independent of stability. Recovery may affect ordinary acceleration after contact without a waiting period. Off-course hazards and outcomes for future missed gap jumps require separate rules.
 
 ### Rider contact
 
@@ -55,10 +55,21 @@ Hero, Mia, Frost and Zip share the same presentation rules. Idle and the countdo
 
 Each rider uses its own clip set and calibrated deck anchors. The existing Jump, Air and Land clips contain vertical travel for a free jump. Presentation removes the shared shoe lift before solving deck contact because the simulation already moves the board through flight. The Alpine ramp keeps its wood and supports and now follows the shared tapered ramp curve. Sole contact is solved frame by frame. Push-foot sliding, pose quality and mobile frame timing still need manual review.
 
+Phase 4E preserves takeoff when contact moves a rider over the ramp lip. Jump and Land one-shots sample the simulation timers, including frames that span multiple physics steps.
+
 ### Manual rider acceptance
 
-1. Start Vite with `npm.cmd run dev` and select PLAY on `/?debug=1`. Watch the grid, all three rivals' launches, and the first stretch at speed. Check the left foot stays forward and on the deck while the right foot contacts the road and returns. Use `window.__DL.stance()` to inspect the current clip for each rider.
-2. On Alpine, use both steering directions at speed and then release. Check sustained carves, return to tuck or cruise, and Frost and Zip's body motion. On a second run, `window.__DL.autopilot(true)` can keep the debug player with the field while comparing rivals.
-3. Approach the Alpine ramp normally or use `window.__DL.skipTo(window.__DL.state().rampStart - 6, 20)`. Check board and shoe contact on the approach, the takeoff-to-flight blend, landing compression, and the finish coast or celebration.
-4. Start `/?debug=1&course=road`. Check the narrow graded approach, both banks, the widening seam, and the flat bridge. Use `window.__DL.skipTo(195.3, 15)`, then repeat at `296.8`, `430` and `510`. For a controlled rail encounter use `window.__DL.skipTo(505, 25, 6.4)` and steer toward the rail. Look for one speed penalty, smooth clearance and immediate continuation in a riding pose.
-5. Repeat on a representative physical phone at the low preset and record frame timing and animation quality.
+1. Start Vite with `npm.cmd run dev` and select PLAY on `/?debug=1&course=zones`. Watch the grid, all three rivals' launches and the first stretch at speed. Check the left foot stays forward on the deck while the right foot contacts the road and returns. Use `window.__DL.stance()` to inspect each rider's clip. Add `&maxSpeed=40` for a separate pose review.
+2. Steer both ways at speed and release. Check sustained carves, return to tuck or cruise, and Frost and Zip's body motion. The Alpine reference at `/?debug=1` also supports the diagnostic helper `window.__DL.autopilot(true)` to keep the debug player with the field for comparisons.
+3. Approach the ramp normally or use `window.__DL.skipTo(window.__DL.state().rampStart - 6, 18)` in the zones race. Check board and shoe contact, takeoff, flight, landing compression and the finish pose. Watch a passing attempt and side-by-side steering for player–AI and AI–AI clearance, natural lean and continued movement. Compare contact near both rails and at the banked obstacle. [Controlled regression steps](CONFIGURABLE_ROAD.md#manual-acceptance)
+4. Check both banks, the widening seam and the flat bridge. For focused narrow-width and HUD checks use `/?debug=1&course=road` and `window.__DL.skipTo(195.3, 15)`, then repeat at `296.8`, `430` and `510`. For a controlled rail encounter there, use `window.__DL.skipTo(505, 25, 6.4)` and steer toward the rail. Look for one speed penalty, smooth clearance and immediate continuation in a riding pose.
+5. Complete the unified race, including terrain and lighting transitions, boosters, magnets, coins, finish and retry. Compare zone transitions at both graphics presets. Repeat at the low preset on a representative physical phone and record frame timing and animation quality.
+
+The user performs rendered checks manually. Follow [AGENTS.md](../AGENTS.md) for automated implementation checks and browser authorization.
+
+## Planned jump, trick and collectible acceptance
+
+- Validate a cinematic gap jump once missed-jump outcomes, air steering and safe trajectory rules are approved. Check crouch, takeoff, board alignment in flight, touchdown and knee compression using all four riders.
+- For longer-flight grabs, check hand-to-board contact. For any approved flips, check independent board rotation, believable foot release and replant, and recovery of the riding stance. Trigger, selection and rewards remain pending. Rival kicking remains deferred.
+- Confirm denser ground trails and three airborne coin trails on major jumps. At least one trail should be reachable after a proper approach using free steering. Check airborne magnet pickup and attraction, exactly-once rewards, existing boost behavior and debug save isolation.
+- Check rapid width transitions for continuous geometry, board and rail clearance, responsive steering, camera framing and AI traversal. Exact production dimensions remain tuning decisions.

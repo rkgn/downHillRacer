@@ -1,9 +1,9 @@
 # Downhill Racer — Master Requirements
 **Snapshot:** 25 December 2026 | **Product:** Downhill Legends
 
-This is a consolidated handover from the development conversations, not a fresh code audit. Explicitly approved requirements below supersede older conflicting proposals. The repository remains the implementation source of truth; reconcile existing documents rather than blindly replacing them.
+Explicitly approved requirements supersede older conflicting proposals. See the [project handover](PROJECT_HANDOVER.md) for implementation and verification status.
 
-Status vocabulary: **Approved** = product decision; **Reported implemented** = Codex/user report, not independent source inspection; **Proposed** = requires approval; **Deferred** = outside current scope.
+**Approved** records a product decision. **Implemented** records work present in the repository. **Reported implemented** attributes implementation to a prior report. **User-tested** records a manual outcome. **Proposed** requires approval. **Deferred** is outside current scope.
 
 ## 1. Product vision (approved)
 - Original, premium-feeling, accessible arcade downhill skateboard racing game; Three.js + TypeScript + Vite. Do not restart or switch engines.
@@ -65,14 +65,14 @@ Existing track-integrated boost pads activate when ridden over. Keep behavior, p
 - The user tested and approved the Alpine hybrid approach. The road deck, markings, shoulders and terrain are generated from the course path and use CC0 asphalt textures and selected CC0 scenery and roadside assets. Preserve the approved Alpine visuals and the existing course and collision geometry as the baseline for Phase 4D. [Asset credits](../CREDITS.md)
 - Preserve existing rig/model interoperability. For new compatible rider assets use actual hero rig contract; historical brief calls for exact 51-bone rig, same hierarchy/names, 21 facial shapes, in-place 30 fps clips and sideways skate stance. Verify against actual GLBs before editing or ordering assets.
 
-## 7. Future approved direction, not implemented requirements
-- Phase 3B rival interaction and kicking mechanics are deferred. Trigger, direction, eligibility, AI attacks, reaction, speed penalty, cooldown and animation implementation still require explicit approval.
-- Phase 4D introduced typed road configuration. Phase 4E adds an isolated full-race debug route with Alpine, desert, green countryside and snow. Environment zones can be reordered independently of road sections. The approved Alpine course remains the production baseline. Phase 4E awaits manual acceptance.
+## 7. Current Phase 4 baseline and deferred work
+- Phase 3B rival kicking is deferred. The feasibility assessment is complete and contextual kicks were discussed. Trigger, direction, eligibility, AI attacks, reaction, speed penalty, cooldown and animation approach still require explicit approval.
+- Phase 4D introduced typed road configuration. Phase 4E completed implementation of an isolated full-race debug route with Alpine, desert, green countryside and snow. Environment zones can be reordered independently of road sections. The approved Alpine course remains the production baseline. See the [handover](PROJECT_HANDOVER.md#phase-4e-implementation-and-verification) for regression and manual testing status.
 - Phase 4E rider contact applies to player–AI and AI–AI pairs, including side contact while steering and overtaking. Riders physically separate, use the existing contact lean and continue racing with the existing stability-scaled speed loss once per encounter. Kicking, combat and rider-contact falls remain deferred.
-- Future route features include ramps, scenic terrain, traffic (cars/trucks), alternate routes, shortcuts and cinematic jumps. Plan and test before finalizing level design.
+- Future route features include scenic terrain, traffic (cars/trucks), alternate routes and shortcuts. Plan and test before finalizing level design.
 - Equipment inventory, board upgrades, cosmetics (shirts, helmets, outfits, riders), shop and economy using coins; exact costs/stats undecided.
 - Versioned levels, placement, difficulty, unlock rules, rewards and eventual visual editor. Ten polished levels first.
-- Immersive wheels/wind/landing/impact audio, voice reactions, celebrations and particle effects. Audio asset implementation deferred previously; re-confirm before starting. CC0 or appropriately licensed assets preferred.
+- Immersive wheels/wind/landing/impact audio, voice reactions, celebrations and particle effects. Confirm audio asset scope before implementation. New external assets must be free CC0. Original audio may be authored with approval.
 - Optional rewarded-ad 2×/4× rewards, shields/additional boosters, and separate escape/chase/police mode are proposals; do not implement without approval. Monetization should not force ads to progress.
 
 ## 8. Nonfunctional and acceptance requirements
@@ -81,3 +81,22 @@ Existing track-integrated boost pads activate when ridden over. Keep behavior, p
 - Target responsive controls, frame-rate independent simulation and smooth visual feedback. Aim for 60 FPS where feasible; verify rather than guarantee.
 - For collision verification: controlled direct and edge impacts at low, medium and high speeds, plus roadside contact. Check exact one-time half-speed loss, smooth deflection, no blockage and normal continuation. Do not rely on keyboard-only reproduction or automated tests alone.
 - Focused visual verification for any 3D mechanics/animation changes; automated checks complement it. Report any unavailable/unverified checks honestly.
+- Use the [unified full-race debug route](CONFIGURABLE_ROAD.md#phase-4e-environment-zones) for routine manual checks of rivals, obstacles, ramps, road pads, test booster stock, coins, magnets, start and finish. It runs at normal speed by default and supports a 40 km/h review cap. Keep debug rewards out of production saves and keep the HUD focused. The user performs visual checks. Follow [AGENTS.md](../AGENTS.md) for automated checks and browser restrictions.
+
+## 9. Planned Phase 4F–4I
+
+### Road and environment direction
+
+Continue the approved hybrid of procedural Three.js roads and free CC0 road and environment assets. Keep sections and environment zones independently configurable, reorderable and reusable by the future editor. Use rapid wide-to-narrow transitions while maintaining continuous geometry at connected seams. Exact widths, gradients and curvature remain level-design tuning.
+
+### Cinematic jumps and skateboard tricks
+
+Plan cinematic jumps across gaps between distinct road sections and environments. Takeoff, flight and landing should reflect real skateboarding. Longer jumps may feature hand-to-board grabs, with simpler motion on short jumps. Board flips need independent board motion, credible foot release and replant, and a return to riding stance. Preserve the existing characters and evaluate authored clips, clip reuse or retargeting, and selective contact IK against the actual rigs.
+
+**Pending decisions** include missed-jump and off-road outcomes for the new route, air-steering authority, safe trajectories and landing margins, trick triggers and selection, rewards, and additional animation or audio assets. Automatic contextual tricks remain proposed. Changes to current controls, physics, failure rules or rewards require approval. The obstacle collision contract continues to apply.
+
+### Collectibles and feedback
+
+The approved direction is denser ground coins and three parallel airborne coin trails on major jumps, with at least one reachable on a properly approached jump. Preserve free steering and the existing coin asset. Make density, placement, patterns and attraction configurable. Extend magnets to airborne pickups while retaining exactly-once collection. Proposed starting values for a 60–90-second race are 300–500 placed coins, 100–200 typically collected and 10–20 per major airborne trail. Tune these through play.
+
+Plan original voice reactions, pop, wind and landing sounds, coin and magnet feedback, and original roadside posters, signs and billboards. Confirm asset scope before authoring or generation.

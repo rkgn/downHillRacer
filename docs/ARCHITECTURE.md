@@ -1,5 +1,5 @@
 # Downhill Racer — Architecture Handover
-Snapshot: 25 December 2026. Existing organization reported by Codex; not a new source audit. Verify exact current filenames/interfaces before edits. Reconcile with actual repository ARCHITECTURE.md rather than blindly replacing it.
+Snapshot: 25 December 2026. Verify current interfaces before changing their callers.
 
 ## Reported module structure
 - `src/main.ts`: application entry.
@@ -10,7 +10,7 @@ Snapshot: 25 December 2026. Existing organization reported by Codex; not a new s
 - `src/audio/`: existing audio implementation, future event-linked asset integration.
 - `src/persistence/`: version-compatible local save logic and inventory.
 - `src/shared/`: common calculations/types.
-- `src/config/` or existing typed configuration modules: timing, speed, physics, collisions, input, camera, rendering, scoring and tuning. Verify actual paths.
+- `src/config/`: typed physics, collision and power-up tuning in `gameplay.ts`, and camera/rendering presets in `rendering.ts`.
 - `src/content/`: course/level metadata, roster, characters, skateboards, environment and test content.
 - Existing CSS tokens; actual stylesheet paths have changed over time. Respect working CSS cascade.
 - `public/`: existing model (GLB), home artwork/fonts and HUD assets. Preserve exact paths unless changes approved.
@@ -36,8 +36,21 @@ Snapshot: 25 December 2026. Existing organization reported by Codex; not a new s
 - Original asset downloads are kept in Git-ignored `asset-source/`. Runtime derivatives and their provenance are tracked. [Asset credits](../CREDITS.md)
 - Phase 4D defines the sectioned road. Phase 4E compiles an independent environment-zone timeline in `RaceCourse`. The same blend query drives road and terrain material attributes, instanced scenery placement and player-position lighting. The production Alpine path retains its existing single environment. [Configurable Road System](CONFIGURABLE_ROAD.md)
 
+## Phase 4E simulation and debug
+
+- `src/race/race.ts` resolves swept rider contact inside the fixed step. Position correction respects fences and obstacles. Ramp and finish processing uses the corrected movement. Obstacle clearance and the stability-scaled rider penalty each track their own encounters.
+- `src/rendering/rider.ts` samples Jump and Land one-shots from simulation timers. The ramp surface uses the shared course height and the rider view solves deck contact.
+- `src/app/game.ts` selects the full-race zones fixture from `src/content/roadDebug.ts`. `src/app/debug.ts` parses the optional speed cap and exposes diagnostics. The normal race and HUD handle all four riders and test booster stock. Debug rewards and inventory spending are isolated from production saves.
+
+## Planned Phase 4 extensions
+
+- Keep typed road sections and environment zones independently reorderable and reusable by the future editor. Continue to share geometry queries across rendering, contact, AI, terrain placement, barriers and camera. Preserve the approved Alpine baseline.
+- Represent disconnected takeoff and landing geometry explicitly. Simulation owns flight, progress and race state. Missed-jump outcomes, air steering and safe trajectory rules require approval before implementation.
+- Evaluate separate board and rider animation layers for tricks, with selective hand and foot contact. Validate all four native rigs. Zip has different rest transforms and may require retargeting. Check actual clip capabilities before choosing authoring or reuse.
+- Extend collectible data to configurable ground and 3D airborne trails. Reuse pickup queries, magnet state and the exactly-once claim path. Drive visual feedback from simulation events and use batching or pooling where appropriate.
+
 ## Known historical debt (verify current status before tackling)
 - Home map initially routed all PLAY actions to level 9; scalable level routing/progression deferred.
 - Save validation, asset cache lifecycle, listener/renderer teardown were reported open in the architecture pass.
 - Vite public font stylesheet runtime warning and JS chunk >500 kB were reported; not immediate blockers.
-- Exact source-level status of latest collision implementation and future clip availability not independently verified. No new audit claimed.
+- Verify clip availability and feasibility for planned grabs and flips against the current GLBs.
