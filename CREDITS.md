@@ -9,6 +9,7 @@ Rider models, the longboard, and the home-screen artwork were supplied for Downh
 | `hero.glb`, `rival_girl.glb`, `rival_frost.glb`, `rival_zip.glb` | Provided with the project | Project asset, used as supplied | Player and the three race rivals |
 | `board.glb` | Provided with the project | Project asset, used as supplied | Longboard for every rider |
 | Home screen (`index.html`, `styles.css`, `app.js`, map art, fonts) | Provided with the project | Project asset, used as supplied | Level map and home screen |
+| `speed-booster.webp` | User-supplied lightning artwork | Used as supplied for this project | Race HUD speed booster |
 
 `rival_brick_raw.glb` was supplied as an extra rival and is not included in the game bundle.
 

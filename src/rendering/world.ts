@@ -2,7 +2,7 @@ import type { EnvironmentSettings } from "../config/rendering";
 import { FENCE_POST_WIDTH, OBSTACLE_GEOMETRY } from "../config/rendering";
 import * as THREE from "three";
 import { mulberry32 } from "../shared/math";
-import type { RaceCourse } from "../race/course";
+import { COIN_HEIGHT, type RaceCourse } from "../race/course";
 import type { ObstacleKind } from "../content/levels";
 
 export type Quality = { low: boolean };
@@ -14,6 +14,7 @@ export class RaceWorld {
   private readonly clouds: THREE.Group;
   private readonly mountains: THREE.Group;
   private readonly boostMeshes: THREE.Mesh[] = [];
+  private readonly magnetViews: THREE.Group[] = [];
 
   constructor(
     private readonly course: RaceCourse,
@@ -55,6 +56,7 @@ export class RaceWorld {
     this.group.add(this.makeObstacles());
     this.group.add(this.makeBoosts());
     this.group.add(this.makeCoins());
+    this.makeMagnets();
   }
 
   private get detail() {
@@ -81,6 +83,15 @@ export class RaceWorld {
       const mat = mesh.material as THREE.MeshStandardMaterial;
       mat.emissiveIntensity = 0.7 + Math.sin(time * 6) * 0.25;
     }
+  }
+
+  animateMagnets(time: number): void {
+    this.magnetViews.forEach((view, i) => {
+      const pickup = this.course.magnets[i];
+      view.visible = !pickup.taken;
+      view.rotation.y = time * 2 + i;
+      view.position.y = this.course.groundHeight(pickup.s, pickup.lat) + 0.95 + Math.sin(time * 4 + i) * 0.13;
+    });
   }
 
   private makeSky(): THREE.Mesh {
@@ -470,11 +481,32 @@ export class RaceWorld {
     this.course.coins.forEach((coin, index) => {
       const mesh = new THREE.Mesh(geo, mat);
       mesh.rotation.z = Math.PI / 2;
-      mesh.position.copy(this.course.worldPosition(coin.s, coin.lat, 0.7));
+      mesh.position.copy(this.course.worldPosition(coin.s, coin.lat, COIN_HEIGHT));
       mesh.name = `coin-${index}`;
       group.add(mesh);
     });
     return group;
+  }
+
+  private makeMagnets(): void {
+    const bend = new THREE.TorusGeometry(0.31, 0.105, 8, 20, Math.PI);
+    const pole = new THREE.BoxGeometry(0.21, 0.29, 0.21);
+    const red = new THREE.MeshStandardMaterial({ color: 0xf32b51, emissive: 0x661124, roughness: 0.32 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0xe5f5ff, emissive: 0x38495b, roughness: 0.28 });
+    for (const pickup of this.course.magnets) {
+      const view = new THREE.Group();
+      const body = new THREE.Mesh(bend, red);
+      body.rotation.z = Math.PI;
+      view.add(body);
+      for (const side of [-1, 1]) {
+        const tip = new THREE.Mesh(pole, steel);
+        tip.position.set(side * 0.31, 0.12, 0);
+        view.add(tip);
+      }
+      view.position.copy(this.course.worldPosition(pickup.s, pickup.lat));
+      this.group.add(view);
+      this.magnetViews.push(view);
+    }
   }
 }
 

@@ -12,7 +12,7 @@ export class RaceInput {
   private startX = 0;
   private dragDistance = 1;
 
-  constructor(private readonly target: HTMLElement) {
+  constructor(private readonly target: HTMLElement, private readonly onSpeedBooster: () => void) {
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
     window.addEventListener("blur", this.onBlur);
@@ -54,6 +54,9 @@ export class RaceInput {
 
   private onKeyDown = (event: KeyboardEvent): void => {
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    if (key === INPUT.speedBooster && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      this.onSpeedBooster();
+    }
     if (![...INPUT.left, ...INPUT.right].some((steeringKey) => steeringKey === key)) return;
     this.keys.add(key);
     if (key === "ArrowLeft" || key === "ArrowRight") event.preventDefault();

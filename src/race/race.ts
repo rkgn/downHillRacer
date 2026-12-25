@@ -1,18 +1,19 @@
 import * as THREE from "three";
 import { clamp, damp, lerp, mulberry32 } from "../shared/math";
-import type { RaceCourse } from "./course";
+import { COIN_HEIGHT, type RaceCourse } from "./course";
 import { sweepObstacle, withinObstacle, type Obstacle, type ObstacleHit } from "./obstacles";
 import type { InputState } from "./input";
 import { RACE_ROSTER, type RacerId } from "../content/roster";
 import { SKATEBOARDS, type SkateboardId } from "../content/equipment";
-import { PHYSICS, RIVAL_PROFILES } from "../config/gameplay";
+import { PHYSICS, POWER_UPS, RIVAL_PROFILES } from "../config/gameplay";
 
 export type Racer = ReturnType<typeof makeRacer>;
 type Braking = "none" | "foot" | "slide";
 type Impact = "light" | "scrape" | "rider" | "direct";
 
 export type RaceEvent =
-  | { type: "boost" | "land" | "coin" | "crash" | "finish" | "nearMiss"; id: RacerId }
+  | { type: "boost" | "magnet" | "land" | "crash" | "finish" | "nearMiss"; id: RacerId }
+  | { type: "coin"; id: RacerId; position: THREE.Vector3; attracted: boolean }
   | { type: "bump"; id: RacerId; impact: Impact };
 
 export class RaceSim {
@@ -31,7 +32,11 @@ export class RaceSim {
     this.time = this.accumulated = this.coins = 0;
     this.running = false;
     this.events.length = 0;
-    for (const coin of this.course.coins) coin.taken = false;
+    for (const coin of this.course.coins) {
+      coin.taken = false;
+      coin.attraction = undefined;
+    }
+    for (const magnet of this.course.magnets) magnet.taken = false;
     this.racers.forEach((racer, i) => {
       Object.assign(racer, makeRacer(RACE_ROSTER[i], i, racer.isPlayer ? this.playerBoard : undefined));
       racer.y = this.course.groundHeight(racer.s, racer.lat);
@@ -46,6 +51,18 @@ export class RaceSim {
 
   get player(): Racer {
     return this.racers[0];
+  }
+
+  canActivateSpeedBooster(quantity: number): boolean {
+    const player = this.player;
+    return this.running && quantity > 0 && !player.finished && !player.crashed
+      && player.speedBooster === 0 && player.speed < player.performance.maxNormalSpeed;
+  }
+
+  activateSpeedBooster(quantity: number, consume: () => boolean): boolean {
+    if (!this.canActivateSpeedBooster(quantity) || !consume()) return false;
+    this.player.speedBooster = POWER_UPS.speedBooster.duration;
+    return true;
   }
 
   placeOf(id: RacerId): number {
@@ -77,6 +94,9 @@ export class RaceSim {
       this.time += step;
       for (const racer of this.racers) this.advance(racer, step, input, autopilot);
       this.resolveRiderCollisions();
+      const player = this.player;
+      player.speedBooster = player.speedBooster > step + 1e-9 ? player.speedBooster - step : 0;
+      player.magnet = player.magnet > step + 1e-9 ? player.magnet - step : 0;
       this.updatePlaces();
     }
   }
@@ -107,6 +127,7 @@ export class RaceSim {
     const duration = offRoad ? c.offRoadSeconds : c.recoverySeconds;
     racer.recovery = c.remountSeconds + (duration - c.remountSeconds) / racer.performance.recovery;
     racer.speed = racer.vy = racer.boost = 0;
+    racer.speedBooster = 0;
     racer.drift.set(0, 0, 0);
     racer.push = racer.pushCooldown = racer.tuckAmount = 0;
     racer.air = racer.rampAir = racer.tuck = racer.drafting = false;
@@ -151,10 +172,11 @@ export class RaceSim {
       return;
     }
     this.updateElevation(racer, previous, lateral, dt, !racer.air);
-    this.checkPickups(racer);
+    this.checkPickups(racer, dt);
     if (racer.s >= this.course.finishS && previous < this.course.finishS) {
       const fraction = (this.course.finishS - previous) / (racer.s - previous);
       racer.finished = true;
+      racer.speedBooster = racer.magnet = 0;
       racer.finishTime = this.time - dt * (1 - fraction);
       racer.coastRate = racer.speed / ((this.course.length - this.course.finishS) * PHYSICS.finish.coastFraction);
       racer.finishElapsed = dt * (1 - fraction);
@@ -250,6 +272,7 @@ export class RaceSim {
     const target = Math.min(turnLimit, normalLimit, barrierLimit);
     const aero = THREE.MathUtils.lerp(p.drag.upright, p.drag.tucked, racer.tuckAmount)
       * (racer.drafting ? p.draft.dragFactor : 1);
+    const turningDrag = p.turning.drag * racer.speed * lateralLoad;
     const governor = clamp((target - racer.speed) * p.acceleration.governor, -p.acceleration.drive, p.acceleration.drive);
     const kicking = phase >= p.launch.contactStart && phase <= p.launch.contactEnd;
     let drive = grounded ? governor : 0;
@@ -259,15 +282,25 @@ export class RaceSim {
       drive *= performance.acceleration * recovery;
     }
     let acceleration = drive + (grounded ? grade * p.acceleration.gravityAlongRoad - p.drag.rolling : 0)
-      - aero * racer.speed ** 2 - p.turning.drag * racer.speed * lateralLoad
+      - aero * racer.speed ** 2 - turningDrag
       + (racer.boost > 0 ? p.acceleration.boost : 0);
+    const boardMax = performance.maxNormalSpeed;
+    // Existing pad and near-miss thrust keep their own speed rules.
+    const boosterDriving = racer.speedBooster > 0 && racer.boost === 0 && racer.speed <= boardMax;
+    if (boosterDriving && grounded && !barrierContact && racer.contactCooldown === 0 && racer.landTimer === 0
+      && racer.speed < turnLimit) {
+      const boostedTarget = Math.min(boardMax, turnLimit);
+      const assist = Math.min(POWER_UPS.speedBooster.acceleration, (boostedTarget - racer.speed) / dt);
+      acceleration = Math.max(acceleration, assist - turningDrag);
+    }
     if (braking) {
       const maxBrake = racer.braking === "slide" ? p.brake.slide : p.brake.foot;
       const deceleration = Math.min(maxBrake, turnError * p.turning.brakeResponse);
       acceleration = Math.min(acceleration, -deceleration);
     }
     // Let temporary excess speed bleed off through the governor and drag when a bonus ends.
-    const speedLimit = racer.boost > 0 ? p.speed.maximum : Math.min(p.speed.maximum, Math.max(normalLimit, racer.speed));
+    const speedLimit = boosterDriving ? boardMax
+      : racer.boost > 0 ? p.speed.maximum : Math.min(p.speed.maximum, Math.max(normalLimit, racer.speed));
     const contactCeiling = Math.max(barrierLimit, racer.speed - p.collision.barrierDeceleration * dt);
     racer.speed = clamp(racer.speed + acceleration * dt, 0, Math.min(speedLimit, contactCeiling));
   }
@@ -515,7 +548,7 @@ export class RaceSim {
     racer.contactCooldown = 0;
   }
 
-  private checkPickups(racer: Racer): void {
+  private checkPickups(racer: Racer, dt: number): void {
     for (const pad of this.course.boosts) {
       if (Math.abs(racer.s - pad.s) >= pad.halfLength || Math.abs(racer.lat - pad.lat) >= pad.halfWidth) continue;
       if (racer.pad !== pad) {
@@ -526,11 +559,48 @@ export class RaceSim {
       break;
     }
     if (!racer.isPlayer) return;
+    const magnetSettings = POWER_UPS.magnet;
+    for (const pickup of this.course.magnets) {
+      if (pickup.taken || racer.air
+        || Math.hypot(racer.s - pickup.s, racer.lat - pickup.lat) >= magnetSettings.pickupRadius) continue;
+      pickup.taken = true;
+      if (racer.magnet > 0 && magnetSettings.repeat === "ignore") continue;
+      racer.magnet = magnetSettings.duration + (magnetSettings.repeat === "extend" ? racer.magnet : 0);
+      this.events.push({ type: "magnet", id: racer.id });
+    }
+    const target = racer.magnet > 0 || this.course.coins.some((coin) => coin.attraction && !coin.taken)
+      ? this.course.worldPosition(racer.s, racer.lat) : undefined;
+    if (target) target.y = racer.y + COIN_HEIGHT;
     for (const coin of this.course.coins) {
-      if (coin.taken || Math.hypot(racer.s - coin.s, racer.lat - coin.lat) >= PHYSICS.pickups.coinRadius) continue;
+      if (coin.taken) continue;
+      if (target && racer.magnet > 0 && !coin.attraction
+        && Math.hypot(racer.s - coin.s, racer.lat - coin.lat) < magnetSettings.attractionRadius) {
+        const position = this.course.worldPosition(coin.s, coin.lat, COIN_HEIGHT);
+        const distance = position.distanceTo(target);
+        if (distance < magnetSettings.attractionRadius) {
+          coin.attraction = {
+            origin: position.clone(), position, initialDistance: distance,
+            progress: 0, side: coin.lat < racer.lat ? -1 : 1,
+          };
+        }
+      }
+      const flight = coin.attraction;
+      if (flight && target) {
+        const distance = flight.position.distanceTo(target);
+        const travel = magnetSettings.attractionSpeed * dt;
+        if (distance > travel) {
+          flight.position.lerp(target, travel / distance);
+          flight.progress = Math.max(flight.progress, 1 - (distance - travel) / flight.initialDistance);
+          continue;
+        }
+      } else if (Math.hypot(racer.s - coin.s, racer.lat - coin.lat) >= PHYSICS.pickups.coinRadius) continue;
       coin.taken = true;
+      coin.attraction = undefined;
       this.coins++;
-      this.events.push({ type: "coin", id: racer.id });
+      this.events.push({
+        type: "coin", id: racer.id, attracted: !!flight,
+        position: flight && target ? target : this.course.worldPosition(coin.s, coin.lat, COIN_HEIGHT),
+      });
     }
   }
 
@@ -583,7 +653,7 @@ function makeRacer(entry: (typeof RACE_ROSTER)[number], grid: number, board = en
     crashed: false, scraping: false, riderContacts: new Set<RacerId>(), recovery: 0, remounting: false, recoveryOffRoad: false,
     contactCooldown: 0, impactLean: 0,
     finished: false, finishLocked: false, finishTime: 0, finishElapsed: 0, coastRate: 0, place: grid + 1,
-    boost: 0, nearMiss: 0, drafting: false, pad: null as RaceCourse["boosts"][number] | null,
+    boost: 0, speedBooster: 0, magnet: 0, nearMiss: 0, drafting: false, pad: null as RaceCourse["boosts"][number] | null,
     push: kicks * pushPeriod, kicks, pushPeriod, pushCooldown: kicks * pushPeriod + PHYSICS.riding.pushCooldown,
     landTimer: 0, jumpTimer: 0,
     lineBias: entry.lineBias, profile, random: mulberry32(811 + grid), nextDecision: 0, mistakeUntil: 0,

@@ -10,6 +10,7 @@ Each status applies to the scope described in its section. An approved expansion
 
 - Portrait browser play with continuous manual heading control on keyboard and touch. The rider holds their heading when input is released. The simulation manages acceleration, kick-pushes, tucking, speed loss during actual turns, ramp jumps and crash recovery.
 - One playable Alpine race at level 9, with three AI rivals, live ranking and simulated overtakes, drafting, near misses, a ramp, coin pickups and speed boost pads.
+- Phase 3A adds a manually activated speed booster with persistent inventory, and course magnets that pull coins toward the rider. A debug allocation supplies test inventory before the shop is delivered.
 - Solid obstacle, fence, off-road and rider contact handling, with distinct scrapes and direct impacts, speed restriction during sustained barrier contact, and safe remounts.
 - Countdown, finish presentation, placement reactions, first-place qualification, time-based stars, coin rewards, saved progress and the home-map return flow.
 - Three configurable board performance profiles with six simulation attributes and independent rider assignments. All profiles share the shipped longboard model. The course and home map are authored, and browser audio supplies wind and race cues.

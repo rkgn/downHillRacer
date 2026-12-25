@@ -55,8 +55,20 @@ export const RIVAL_PROFILES = {
 export const INPUT = {
   left: ["ArrowLeft", "a"],
   right: ["ArrowRight", "d"],
+  speedBooster: "b",
   dragFraction: 0.18,
   dragDeadzone: 0.05,
+} as const;
+
+export const POWER_UPS = {
+  speedBooster: { duration: 4, acceleration: 36 },
+  magnet: {
+    duration: 6,
+    pickupRadius: 1.2,
+    attractionRadius: 12,
+    attractionSpeed: 44,
+    repeat: "refresh" as "refresh" | "extend" | "ignore",
+  },
 } as const;
 
 export const RACE_RULES = {

@@ -1,31 +1,33 @@
-import { CAMERA, ENVIRONMENTS, RENDERING } from "../config/rendering";
+import { CAMERA, COIN_EFFECTS, ENVIRONMENTS, RENDERING } from "../config/rendering";
 import * as THREE from "three";
 import { PHYSICS, RACE_RULES } from "../config/gameplay";
 import { homeStateFromSave, type HomeScreen } from "../home/home";
 import { GameAudio } from "../audio/audio";
 import { RaceCourse } from "../race/course";
-import { drawSpeedLines, Effects } from "../rendering/effects";
+import { drawSpeedLines, Effects, poseAttractedCoin } from "../rendering/effects";
 import { RaceHud } from "../race/hud";
 import { starsForTime } from "../race/scoring";
 import { RaceInput } from "../race/input";
 import { clamp } from "../shared/math";
 import { RaceSim, type Racer } from "../race/race";
 import { RiderView, type RiderClip } from "../rendering/rider";
-import { loadSave, writeSave, type SaveData } from "../persistence/save";
+import { changeSpeedBoosterQuantity, loadSave, writeSave, type SaveData } from "../persistence/save";
 import { RaceWorld } from "../rendering/world";
 
 import { RaceCamera } from "../rendering/camera";
 import { debugPlayerBoard, FrameDiagnostics, installDebug, type DebugShot } from "./debug";
 import { PLAYABLE_LEVEL } from "../content/levels";
+import { POWER_UP_TEST_COURSE, POWER_UP_TEST_SPEED_BOOSTERS } from "../content/powerUpTest";
 import { CHARACTERS, SKATEBOARDS } from "../content/equipment";
 import { RACE_ROSTER } from "../content/roster";
 
 export class Game {
   private readonly params = new URLSearchParams(location.search);
   private readonly debug = this.params.has("debug");
+  private readonly powerUpTest = this.debug && this.params.has("boosters");
   private save: SaveData = loadSave();
   private readonly audio = new GameAudio();
-  private readonly course = new RaceCourse(PLAYABLE_LEVEL.course);
+  private readonly course = new RaceCourse(this.powerUpTest ? POWER_UP_TEST_COURSE : PLAYABLE_LEVEL.course);
   private readonly sim = new RaceSim(this.course, debugPlayerBoard(this.params));
   private renderer: THREE.WebGLRenderer | null = null;
   private scene = new THREE.Scene();
@@ -41,7 +43,9 @@ export class Game {
   private readonly diagnostics = new FrameDiagnostics();
   private autopilot = false;
   private runCoins = 0;
-  private readonly coinViews: (THREE.Object3D | undefined)[] = [];
+  private testSpeedBoosters = 0;
+  private readonly coinViews: { mesh: THREE.Object3D; origin: THREE.Vector3; index: number }[] = [];
+  private readonly previousCoinPosition = new THREE.Vector3();
   private speedLines: HTMLCanvasElement | null = null;
   private ended = false;
   private readonly debugShot: DebugShot = { locked: false, clip: null };
@@ -129,12 +133,15 @@ export class Game {
     this.scene.fog = new THREE.Fog(color, near, low ? lowFar : highFar);
     this.world = new RaceWorld(this.course, { low }, environment);
     this.scene.add(this.world.group);
-    this.course.coins.forEach((_, i) => this.coinViews.push(this.world?.group.getObjectByName("coin-" + i)));
+    this.course.coins.forEach((_, index) => {
+      const mesh = this.world?.group.getObjectByName("coin-" + index);
+      if (mesh) this.coinViews.push({ mesh, origin: mesh.position.clone(), index });
+    });
     this.speedLines = document.querySelector<HTMLCanvasElement>("#speedlines");
     this.effects = new Effects(low);
     this.scene.add(this.effects.group);
 
-    this.input = new RaceInput(stage);
+    this.input = new RaceInput(stage, this.activateSpeedBooster);
     this.hud = new RaceHud(ui, {
       onRetry: () => void this.beginRace(),
       onNext: () => {
@@ -144,6 +151,7 @@ export class Game {
       onPause: () => this.pause(),
       onResume: () => this.resume(),
       onQuality: () => this.toggleQuality(),
+      onSpeedBooster: this.activateSpeedBooster,
     }, this.sim.racers.length);
 
     const resize = () => this.resize();
@@ -184,6 +192,7 @@ export class Game {
 
   private async beginRace(): Promise<void> {
     this.sim.reset();
+    if (this.powerUpTest) this.testSpeedBoosters = POWER_UP_TEST_SPEED_BOOSTERS;
     this.runCoins = this.save.coins;
     this.ended = false;
     this.autopilot = false;
@@ -201,6 +210,7 @@ export class Game {
     this.hud?.hideOverlay();
     this.hud?.setHudVisible(true);
     this.hud?.showCountdown("3");
+    this.updatePowerUpHud();
     for (const rider of this.riders.values()) {
       rider.play("Idle", 0);
       rider.setFace("Determined");
@@ -216,6 +226,7 @@ export class Game {
     if (this.mode !== "race") return;
     this.mode = "pause";
     this.input?.reset();
+    this.updatePowerUpHud();
     this.audio.setSpeed(0, RENDERING.maxVisualSpeed);
     this.hud?.showPause(this.save.lowQuality);
   }
@@ -224,6 +235,30 @@ export class Game {
     if (this.mode !== "pause") return;
     this.mode = "race";
     this.hud?.hideOverlay();
+    this.updatePowerUpHud();
+  }
+
+  private activateSpeedBooster = (): void => {
+    if (this.mode !== "race" || this.debugShot.locked) return;
+    if (!this.sim.activateSpeedBooster(this.speedBoosterQuantity, this.spendSpeedBooster)) return;
+    const { position, tangent } = this.sim.worldOf(this.sim.player);
+    this.effects?.speedBooster(position, tangent);
+    this.updatePowerUpHud();
+  };
+
+  private get speedBoosterQuantity(): number {
+    return this.powerUpTest ? this.testSpeedBoosters : this.save.inventory.speedBoosters;
+  }
+
+  private spendSpeedBooster = (): boolean => {
+    if (!this.powerUpTest) return changeSpeedBoosterQuantity(this.save, -1);
+    this.testSpeedBoosters--;
+    return true;
+  };
+
+  private updatePowerUpHud(): void {
+    const quantity = this.speedBoosterQuantity;
+    this.hud?.updatePowerUps(this.sim.player, quantity, this.mode === "race" && this.sim.canActivateSpeedBooster(quantity));
   }
 
   private toggleQuality(): void {
@@ -268,6 +303,7 @@ export class Game {
       this.syncViews(dt);
       const player = this.sim.player;
       this.hud?.update(player.finished ? player.finishTime : this.sim.time, player.place, this.runCoins + this.sim.coins, player);
+      this.updatePowerUpHud();
       this.audio.setSpeed(this.sim.player.speed, RENDERING.maxVisualSpeed);
       this.checkEnd();
       this.render(dt);
@@ -282,11 +318,14 @@ export class Game {
   private handleEvents(): void {
     const player = this.sim.player;
     const pose = this.sim.worldOf(player);
+    let collectedCoin = false;
     for (const event of this.sim.events) {
       if (event.id !== "hero") continue;
       if (event.type === "boost") {
         this.audio.boost();
         this.effects?.boost(pose.position);
+      } else if (event.type === "magnet") {
+        this.effects?.magnet(pose.position);
       } else if (event.type === "land") {
         this.effects?.land(pose.position);
       } else if (event.type === "bump") {
@@ -298,13 +337,18 @@ export class Game {
       } else if (event.type === "finish" && player.place === 1) {
         this.effects?.confetti(pose.position.clone().addScaledVector(pose.tangent, 0.9));
       } else if (event.type === "coin") {
-        this.audio.ui();
-        this.effects?.coin(pose.position);
+        collectedCoin = true;
+        const momentum = pose.tangent.clone().multiplyScalar(event.attracted ? player.speed * COIN_EFFECTS.collection.riderCarry : 0);
+        this.effects?.coin(event.position, momentum);
       } else if (event.type === "crash" && event.id === "hero") {
         this.audio.crash();
         this.raceCamera.setShake(CAMERA.shake.crash);
         this.effects?.wipeout(pose.position);
       }
+    }
+    if (collectedCoin) {
+      this.audio.ui();
+      this.hud?.flashCoinReward();
     }
     if (player.speed > 10 && !player.air && !player.crashed) this.effects?.dust(pose.position, player.speed);
   }
@@ -322,13 +366,15 @@ export class Game {
       const prev = this.save.levels[String(PLAYABLE_LEVEL.id)];
       const best = prev.bestTime === null || player.finishTime < prev.bestTime;
       const gained = RACE_RULES.reward.finish + stars * RACE_RULES.reward.perStar + this.sim.coins * RACE_RULES.reward.perPickup;
-      this.save.coins += gained;
-      this.save.levels[String(PLAYABLE_LEVEL.id)] = {
-        stars: Math.max(prev.stars, stars),
-        bestTime: best ? player.finishTime : prev.bestTime,
-        status: "completed",
-      };
-      writeSave(this.save);
+      if (!this.powerUpTest) {
+        this.save.coins += gained;
+        this.save.levels[String(PLAYABLE_LEVEL.id)] = {
+          stars: Math.max(prev.stars, stars),
+          bestTime: best ? player.finishTime : prev.bestTime,
+          status: "completed",
+        };
+        writeSave(this.save);
+      }
       this.audio.star(stars);
       this.hud?.setHudVisible(false);
       this.hud?.showWin(PLAYABLE_LEVEL.id, player.finishTime, stars, gained, best);
@@ -373,9 +419,19 @@ export class Game {
         view.update(dt, racer.speed, undefined, finish);
       }
     }
-    this.coinViews.forEach((mesh, i) => {
-      if (mesh) mesh.visible = !this.course.coins[i].taken;
-    });
+    for (const { mesh, origin, index } of this.coinViews) {
+      const coin = this.course.coins[index];
+      mesh.visible = !coin.taken;
+      if (coin.attraction) {
+        this.previousCoinPosition.copy(mesh.position);
+        poseAttractedCoin(mesh, coin.attraction);
+        this.effects?.addCoinTrail(mesh.position, this.previousCoinPosition);
+      } else {
+        mesh.position.copy(origin);
+        mesh.rotation.y = 0;
+      }
+    }
+    this.effects?.commitCoinTrails();
   }
 
   private driveClip(view: RiderView, racer: Racer, phase: number): void {
@@ -432,8 +488,10 @@ export class Game {
     this.raceCamera.track(pose, pose.normal, player, dt);
     this.world.follow(this.raceCamera.camera, pose.position);
     this.world.pulseBoosts(performance.now() / 1000);
+    this.world.animateMagnets(this.sim.time + Math.max(0, RACE_RULES.countdown.start - this.countdown));
+    this.effects?.showMagnetField(pose.position, player.magnet > 0 && !player.crashed, this.sim.time);
     this.effects?.update(dt);
     this.renderer.render(this.scene, this.raceCamera.camera);
-    if (this.speedLines) drawSpeedLines(this.speedLines, player.speed, RENDERING.maxVisualSpeed);
+    if (this.speedLines) drawSpeedLines(this.speedLines, player.speed, RENDERING.maxVisualSpeed, player.speedBooster > 0);
   }
 }

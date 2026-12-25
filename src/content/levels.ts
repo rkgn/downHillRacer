@@ -14,6 +14,13 @@ export type CourseDefinition = Readonly<{
   boosts: readonly (readonly [fraction: number, lateral: number])[];
   boostHalfWidth: number;
   boostHalfLength: number;
+  magnets?: readonly (readonly [fraction: number, lateral: number])[];
+  magnetCoinTrail?: Readonly<{
+    firstMetres: number;
+    spacingMetres: number;
+    lengthMetres: number;
+    lateralOffsets: readonly number[];
+  }>;
   coins: Readonly<{ seed: number; count: number; first: number; spacing: number; spread: number }>;
 }>;
 
@@ -55,6 +62,7 @@ const ALPINE_COURSE: CourseDefinition = {
   ],
   boostHalfWidth: 1.15,
   boostHalfLength: 2.4,
+  magnets: [[0.075, 0], [0.435, 0], [0.795, 0]],
   coins: { seed: 19, count: 14, first: 0.08, spacing: 0.06, spread: 3.2 },
 };
 

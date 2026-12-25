@@ -31,6 +31,30 @@ Run `npm run dev`, then open the local URL with `?debug&board=starter`, `?debug&
 
 Starter is the player default. Mia uses Starter, Frost uses Handling, and Zip uses Speed. The debug override applies to the player for the current page session. Edit the `board` assignment in the roster to change a rider's configured default. Board values and simulation limits live in equipment content and gameplay configuration. [roster.ts](../src/content/roster.ts), [equipment.ts](../src/content/equipment.ts), [gameplay.ts](../src/config/gameplay.ts)
 
+## Phase 3A power-ups
+
+| Setting | Default |
+| --- | --- |
+| Speed booster input | HUD Boost button or B |
+| Speed booster duration | 4 seconds of race time |
+| Speed booster assistance | Up to 36 m/s² toward the equipped board's maximum |
+| Test allocation | 5 temporary boosters at the start of every test race and retry |
+| Magnet duration | 6 seconds of race time |
+| Magnet pickup radius | 1.2 m, while grounded |
+| Coin attraction | 12 m radius at 44 m/s |
+| Repeat magnet collection | Refresh the timer. Config also supports extending it or ignoring the new effect. |
+| Alpine magnets | Centerline at 7.5%, 43.5% and 79.5% of course length |
+
+Speed boosters can be activated at any speed below the board maximum during a race, including immediately after GO. Activation spends one unit. Assist pauses in the air, during barrier contact and briefly after impacts or landings. Crashes cancel the speed booster. Road pads and near misses retain their thrust and speed rules while the consumable timer continues.
+
+Magnets activate on contact. Coins already moving toward the rider continue after the magnet timer expires. During crash recovery, attracted coins wait and the magnet timer continues. Both effects can run together. Pausing freezes their timers. Race completion and retry clear active effects, and retry resets course pickups.
+
+Run `npm run dev` (`npm.cmd run dev` in PowerShell) and open `http://127.0.0.1:4173/?debug&boosters`. Press PLAY. The lightning button on the right shows a **5** badge during the countdown. After GO, press B or tap the button below the board maximum. The ring drains while the booster runs and remains visible during the last charge even with a **0** badge. Retry to restore **5**. Leave off `&boosters` and reload to return to the standard course and saved inventory. Test races use temporary boosters and award no saved race rewards or progress.
+
+The test course has 11 magnets and 80 seeded background coins. A coin trail starts 2 m after each magnet, alternates 2.1 m to either side of the magnet's lateral position, and adds a coin every 6 m. Trails cover up to 180 m at the default magnet duration and global speed cap, ending at the finish when necessary. The allocation, magnet positions, background density and trail settings live in [powerUpTest.ts](../src/content/powerUpTest.ts). Ordinary saves start with zero boosters. The shop is scheduled for a later phase.
+
+Input and tuning are in [gameplay.ts](../src/config/gameplay.ts). Magnet locations are in [levels.ts](../src/content/levels.ts). The app persists inventory changes through `changeSpeedBoosterQuantity` in [save.ts](../src/persistence/save.ts). The simulation checks activation eligibility before calling the inventory spend function.
+
 ## Verification
 
 - Simulation checks cover heading retention through bends, turn-related speed loss, sustained barrier contact and speed recovery after separation, along with profile and race behavior. [race.test.mjs](../tests/race.test.mjs)

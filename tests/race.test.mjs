@@ -1,18 +1,21 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createServer } from "vite";
+import { Object3D, Vector3 } from "three";
 
 const vite = await createServer({
   server: { middlewareMode: true, ws: false, watch: null },
   optimizeDeps: { noDiscovery: true },
 });
 after(() => vite.close());
-const { PHYSICS, RACE_RULES } = await vite.ssrLoadModule("/src/config/gameplay.ts");
+const { PHYSICS, POWER_UPS, RACE_RULES } = await vite.ssrLoadModule("/src/config/gameplay.ts");
 const { PLAYABLE_LEVEL } = await vite.ssrLoadModule("/src/content/levels.ts");
 const { RaceCourse } = await vite.ssrLoadModule("/src/race/course.ts");
 const { RaceSim } = await vite.ssrLoadModule("/src/race/race.ts");
 const { makeObstacle, sweepObstacle, withinObstacle } = await vite.ssrLoadModule("/src/race/obstacles.ts");
 const { debugPlayerBoard } = await vite.ssrLoadModule("/src/app/debug.ts");
+const { changeSpeedBoosterQuantity, loadSave } = await vite.ssrLoadModule("/src/persistence/save.ts");
+const { poseAttractedCoin } = await vite.ssrLoadModule("/src/rendering/effects.ts");
 
 const neutral = { steer: 0 };
 const alpine = PLAYABLE_LEVEL.course;
@@ -59,6 +62,121 @@ function steerToward(sim, lateral, look, gain = 8) {
   const error = Math.atan2(target.x - from.x, target.z - from.z) - player.heading;
   return Math.max(-1, Math.min(1, -Math.atan2(Math.sin(error), Math.cos(error)) * gain));
 }
+
+test("purchased booster reaches board speed, expires, and only spends on valid activation", () => {
+  const sim = start();
+  const max = sim.player.performance.maxNormalSpeed;
+  let quantity = 2;
+  const activate = () => sim.activateSpeedBooster(quantity, () => {
+    quantity--;
+    return true;
+  });
+  assert.equal(activate(), true);
+  assert.equal(activate(), false);
+  for (let frame = 0; frame < 60; frame++) {
+    sim.update(1 / 60, neutral, false);
+    assert.ok(sim.player.speed <= max);
+  }
+  assert.equal(sim.player.speed, max);
+  advance(sim, POWER_UPS.speedBooster.duration - 1 - 1 / 60);
+  assert.ok(sim.player.speedBooster > 0);
+  advance(sim, 1 / 60);
+  assert.equal(sim.player.speedBooster, 0);
+  assert.equal(activate(), false);
+  sim.player.speed = max + 0.1;
+  assert.equal(activate(), false);
+  advance(sim, 0.2);
+  assert.ok(sim.player.speed < max);
+  sim.player.crashed = true;
+  assert.equal(activate(), false);
+  sim.player.crashed = false;
+  sim.player.finished = true;
+  assert.equal(activate(), false);
+  sim.reset();
+  assert.equal(activate(), false);
+  assert.equal(quantity, 1);
+  sim.start();
+  sim.player.speed = max - 0.01;
+  assert.equal(activate(), true);
+  assert.equal(quantity, 0);
+});
+
+test("legacy progress and unused boosters survive save reloads", (context) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  let stored = JSON.stringify({ coins: 4321, levels: { 9: { stars: 3, bestTime: 44, status: "completed" } } });
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { getItem: () => stored, setItem: (_key, value) => { stored = value; } },
+  });
+  context.after(() => {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  });
+  const save = loadSave();
+  assert.equal(save.inventory.speedBoosters, 0);
+  assert.equal(changeSpeedBoosterQuantity(save, -1), false);
+  assert.equal(changeSpeedBoosterQuantity(save, 3), true);
+  assert.equal(changeSpeedBoosterQuantity(loadSave(), -1), true);
+  const reloaded = loadSave();
+  assert.equal(reloaded.inventory.speedBoosters, 2);
+  assert.equal(reloaded.coins, 4321);
+  assert.equal(reloaded.levels[9].bestTime, 44);
+});
+
+test("magnet moves coins during a speed boost and stops acquiring targets on expiry", () => {
+  const course = cleanCourse({ magnets: [[0.05, 0]] });
+  const sim = start(course);
+  const s = course.magnets[0].s;
+  const coin = { s: s + 8, lat: 2, taken: false };
+  const secondCoin = { s: s + 9, lat: -2, taken: false };
+  course.coins.push(coin, secondCoin);
+  placeRider(sim, s, 0, 20);
+  assert.equal(sim.activateSpeedBooster(1, () => true), true);
+  sim.update(PHYSICS.step, neutral, false);
+  assert.ok(sim.player.magnet > 0 && sim.player.speedBooster > 0);
+  assert.ok(coin.attraction && !coin.taken);
+  assert.ok(secondCoin.attraction && !secondCoin.taken);
+  const position = coin.attraction.position.clone();
+  sim.update(PHYSICS.step, neutral, false);
+  assert.ok(coin.attraction.position.distanceTo(position) > 0);
+
+  sim.player.magnet = PHYSICS.step;
+  sim.update(PHYSICS.step, neutral, false);
+  assert.equal(sim.player.magnet, 0);
+  const laterCoin = { s: sim.player.s + 6, lat: 2, taken: false };
+  course.coins.push(laterCoin);
+  const events = advance(sim, 1);
+  assert.equal(laterCoin.attraction, undefined);
+  assert.equal(coin.taken, true);
+  assert.equal(secondCoin.taken, true);
+  assert.equal(sim.coins, 2);
+  const rewards = events.filter((event) => event.type === "coin");
+  assert.equal(rewards.length, 2);
+  assert.ok(rewards.every((event) => event.attracted && Math.abs(event.position.x) < 0.001));
+  sim.reset();
+  assert.equal(coin.taken, false);
+  assert.equal(course.magnets[0].taken, false);
+});
+
+test("coin flight eases into a curve and meets the target at collection", () => {
+  const mesh = new Object3D();
+  const flight = { origin: new Vector3(), position: new Vector3(), progress: 0, initialDistance: 8, side: 1 };
+  poseAttractedCoin(mesh, flight);
+  assert.equal(mesh.position.length(), 0);
+  flight.progress = 0.25;
+  flight.position.z = 2;
+  poseAttractedCoin(mesh, flight);
+  const firstLeg = mesh.position.z;
+  assert.ok(mesh.position.y > 0 && mesh.position.x > 0);
+  flight.progress = 0.5;
+  flight.position.z = 4;
+  poseAttractedCoin(mesh, flight);
+  assert.ok(mesh.position.z - firstLeg > firstLeg);
+  flight.progress = 1;
+  flight.position.set(0.5, 1, 8);
+  poseAttractedCoin(mesh, flight);
+  assert.ok(mesh.position.distanceTo(flight.position) < 1e-9);
+});
 
 test("all riders receive two or three timed push strokes and the launch accelerates progressively", () => {
   const sim = start(cleanCourse(), false);

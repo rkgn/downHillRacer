@@ -1,4 +1,5 @@
-import { RACE_RULES } from "../config/gameplay";
+import { INPUT, POWER_UPS, RACE_RULES } from "../config/gameplay";
+import { COIN_EFFECTS } from "../config/rendering";
 import type { Racer } from "./race";
 import { formatTime } from "../shared/math";
 
@@ -8,6 +9,7 @@ export type HudHandlers = {
   onPause: () => void;
   onResume: () => void;
   onQuality: () => void;
+  onSpeedBooster: () => void;
 };
 
 export class RaceHud {
@@ -17,8 +19,12 @@ export class RaceHud {
   private readonly timer: HTMLElement;
   private readonly place: HTMLElement;
   private readonly coins: HTMLElement;
+  private coinPulse?: Animation;
   private readonly countdown: HTMLElement;
   private readonly overlay: HTMLElement;
+  private readonly booster: HTMLButtonElement;
+  private readonly boosterQuantity: HTMLElement;
+  private readonly magnetTimer: HTMLElement;
 
   constructor(root: HTMLElement, private readonly handlers: HudHandlers, private readonly racerCount: number) {
     this.root = root;
@@ -36,6 +42,15 @@ export class RaceHud {
           <div><span id="race-speed">0</span> <span class="speed-unit">km/h</span></div>
           <span id="riding-status" class="riding-status"></span>
         </div>
+        <div class="power-ups">
+          <div class="power-up-time power-up-time--magnet" id="magnet-time" hidden></div>
+        </div>
+        <button type="button" class="booster-button" id="booster-button" hidden
+          aria-label="Speed booster" aria-keyshortcuts="${INPUT.speedBooster.toUpperCase()}"
+          title="Speed booster (${INPUT.speedBooster.toUpperCase()})">
+          <img class="booster-icon" src="${import.meta.env.BASE_URL}race/speed-booster.webp" alt="" draggable="false">
+          <span class="booster-quantity" id="booster-quantity" aria-hidden="true"></span>
+        </button>
       </div>
       <div class="countdown" id="countdown" hidden>3</div>
       <div class="race-overlay" id="race-overlay" hidden></div>
@@ -47,6 +62,11 @@ export class RaceHud {
     this.coins = root.querySelector("#race-coins")!;
     this.countdown = root.querySelector("#countdown")!;
     this.overlay = root.querySelector("#race-overlay")!;
+    this.booster = root.querySelector("#booster-button")!;
+    this.boosterQuantity = root.querySelector("#booster-quantity")!;
+    this.magnetTimer = root.querySelector("#magnet-time")!;
+    this.booster.addEventListener("click", handlers.onSpeedBooster);
+    this.booster.addEventListener("pointerdown", (event) => event.stopPropagation());
     this.bindTap(root.querySelector("#pause-btn")!, () => handlers.onPause());
   }
 
@@ -71,6 +91,39 @@ export class RaceHud {
 
   setHudVisible(visible: boolean): void {
     (this.root.querySelector("#race-hud") as HTMLElement).hidden = !visible;
+  }
+
+  flashCoinReward(): void {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const { peakScale, peakOffset, durationMs } = COIN_EFFECTS.counter;
+    this.coinPulse?.cancel();
+    this.coinPulse = this.coins.animate(
+      [{ scale: "1" }, { scale: String(peakScale), offset: peakOffset }, { scale: "1" }],
+      { duration: durationMs, easing: "ease-out" },
+    );
+  }
+
+  updatePowerUps(racer: Racer, quantity: number, canActivate: boolean): void {
+    const active = racer.speedBooster > 0;
+    this.booster.hidden = quantity === 0 && !active;
+    this.booster.disabled = !canActivate;
+    this.booster.classList.toggle("booster-button--active", active);
+    if (active) {
+      const remaining = racer.speedBooster / POWER_UPS.speedBooster.duration;
+      this.booster.style.setProperty("--booster-remaining", `${remaining * 100}%`);
+    }
+    const count = String(quantity);
+    if (this.boosterQuantity.textContent !== count) {
+      this.boosterQuantity.textContent = count;
+      this.booster.setAttribute("aria-label", `Speed booster, ${count} remaining`);
+    }
+    this.showPowerUpTime(this.magnetTimer, "Magnet", racer.magnet);
+  }
+
+  private showPowerUpTime(element: HTMLElement, name: string, remaining: number): void {
+    element.hidden = remaining <= 0;
+    const text = `${name} ${Math.ceil(remaining * 10) / 10}s`;
+    if (remaining > 0 && element.textContent !== text) element.textContent = text;
   }
 
   update(time: number, place: number, coins: number, racer: Racer): void {

@@ -6,7 +6,16 @@ import type { CourseDefinition } from "../content/levels";
 import { makeObstacle, type Obstacle } from "./obstacles";
 
 export type BoostPad = { s: number; lat: number; halfWidth: number; halfLength: number };
-export type CoinPickup = { s: number; lat: number; taken: boolean };
+type Pickup = { s: number; lat: number; taken: boolean };
+export type CoinAttraction = {
+  origin: THREE.Vector3;
+  position: THREE.Vector3;
+  initialDistance: number;
+  progress: number;
+  side: number;
+};
+export type CoinPickup = Pickup & { attraction?: CoinAttraction };
+export const COIN_HEIGHT = 0.7;
 
 export type TrackSample = {
   s: number;
@@ -22,6 +31,7 @@ export class RaceCourse {
   readonly obstacles: Obstacle[] = [];
   readonly boosts: BoostPad[] = [];
   readonly coins: CoinPickup[] = [];
+  readonly magnets: Pickup[];
   readonly rampStart: number;
   readonly rampEnd: number;
   readonly rampHeight: number;
@@ -41,6 +51,7 @@ export class RaceCourse {
     }
     this.curve = new THREE.CatmullRomCurve3(points, false, "catmullrom", spline.tension);
     this.length = this.curve.getLength();
+    this.magnets = (definition.magnets ?? []).map(([fraction, lat]) => ({ s: fraction * this.length, lat, taken: false }));
     this.finishS = this.length - finishInset;
     this.rampStart = this.length * ramp.fraction;
     this.rampEnd = this.rampStart + ramp.length;
@@ -127,6 +138,17 @@ export class RaceCourse {
     for (let i = 0; i < coins.count; i++) {
       const s = this.length * (coins.first + i * coins.spacing);
       this.coins.push({ s, lat: (rng() - 0.5) * coins.spread, taken: false });
+    }
+    const trail = this.definition.magnetCoinTrail;
+    if (!trail || trail.spacingMetres <= 0 || trail.lateralOffsets.length === 0) return;
+    for (const magnet of this.magnets) {
+      const end = Math.min(this.finishS, magnet.s + trail.lengthMetres);
+      const first = magnet.s + trail.firstMetres;
+      for (let i = 0; first + i * trail.spacingMetres < end; i++) {
+        const s = first + i * trail.spacingMetres;
+        const lat = magnet.lat + trail.lateralOffsets[i % trail.lateralOffsets.length];
+        this.coins.push({ s, lat, taken: false });
+      }
     }
   }
 }

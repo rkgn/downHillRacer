@@ -28,6 +28,13 @@ export const RENDERING = {
   particles: { low: 48, high: 90 },
 } as const;
 
+export const COIN_EFFECTS = {
+  flight: { initialFollow: 0.35, lift: 0.85, sweep: 0.5, fullArcDistance: 4, spinTurns: 1.25 },
+  trail: { low: 8, high: 20, length: 1.25, stretch: 2, opacity: 0.46, color: 0xffd66b },
+  collection: { low: 4, high: 7, life: 0.3, spread: 2.8, lift: 1.55, size: 0.85, color: 0xffedab, riderCarry: 0.6 },
+  counter: { durationMs: 210, peakScale: 1.18, peakOffset: 0.28 },
+} as const;
+
 type EnvironmentSettings = Readonly<{
   fog: Readonly<{ color: number; near: number; lowFar: number; highFar: number }>;
   sun: Readonly<{ color: number; intensity: number; initialPosition: readonly [number, number, number]; followOffset: readonly [number, number, number] }>;

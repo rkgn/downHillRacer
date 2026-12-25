@@ -289,3 +289,91 @@ body.racing .race-stage {
 }
 
 .riding-status { display: block; min-height: 1em; }
+
+.power-ups {
+  position: absolute;
+  right: var(--race-hud-inset);
+  bottom: calc(var(--race-hud-inset) + var(--safe-bottom));
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  color: var(--color-text-light);
+  font-variant-numeric: tabular-nums;
+}
+
+.booster-button {
+  --booster-trim: clamp(2px, 0.8cqw, 4px);
+  position: absolute;
+  top: 66%;
+  right: max(var(--race-hud-inset), env(safe-area-inset-right, 0px));
+  translate: 0 -50%;
+  width: clamp(52px, 18cqw, 90px);
+  aspect-ratio: 1;
+  padding: 0;
+  isolation: isolate;
+  border: var(--booster-trim) solid var(--color-text-light);
+  border-radius: var(--radius-circle);
+  background: radial-gradient(circle at 50% 40%, #167eab, #073e72 70%, #062744);
+  box-shadow: var(--shadow-race-hud), 0 0 16px #ffc84f9e;
+  color: var(--color-text-light);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.booster-button[hidden] { display: none; }
+.booster-button:focus-visible { outline: 2px solid var(--color-race-accent); outline-offset: 4px; }
+.booster-button:enabled:active { scale: 0.94; }
+.booster-button:disabled { cursor: default; }
+.booster-button:disabled:not(.booster-button--active) {
+  filter: saturate(0.45);
+  box-shadow: var(--shadow-race-hud);
+}
+
+.booster-icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.booster-quantity {
+  position: absolute;
+  top: -13%;
+  right: -8%;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  min-width: 1.55em;
+  min-height: 1.55em;
+  padding-inline: 0.18em;
+  border: 2px solid var(--color-text-light);
+  border-radius: var(--radius-pill);
+  background: var(--surface-race-hud);
+  box-shadow: var(--shadow-race-hud);
+  font: clamp(14px, 4.4cqw, 22px) / 1 var(--font-race-display);
+  font-variant-numeric: tabular-nums;
+  text-shadow: var(--shadow-race-hud-text);
+  pointer-events: none;
+}
+
+.booster-button--active::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--booster-trim));
+  border-radius: inherit;
+  background: conic-gradient(#ffe56b var(--booster-remaining, 100%), #286476 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - var(--booster-trim)), #000 0);
+  pointer-events: none;
+}
+
+.power-up-time {
+  padding: 4px 9px;
+  border-radius: var(--radius-race-timer);
+  background: var(--surface-race-hud);
+  border-left: 3px solid #82eafa;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.power-up-time--magnet { border-color: #ff7b96; }
