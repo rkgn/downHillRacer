@@ -27,7 +27,7 @@ As of 25 December 2026. Start here when opening a new chat.
 - Prototype verification recorded Chrome chase-camera checks at launch, through rail and ramp sections and at the finish, including a continuous run at 94 km/h on high. Production preview on low was inspected at 93 km/h through the second rail section. The road/terrain probe passed at 123 points on each preset. All 23 race tests, TypeScript and the production build passed. Hardware frame timing on a representative mobile device remains unrecorded.
 
 ## Immediate next step
-Phase 4D is next. Build a configurable road system from the approved Alpine baseline while preserving its visuals, course layout and gameplay. Phase 4D implementation is pending.
+Phase 4D is implemented on the feature branch and awaits user approval. The Alpine layout remains the production course. The isolated [road debug course](CONFIGURABLE_ROAD.md) exercises variable widths, grades, banking, material changes and an imported rail kit.
 
 ## Deferred Phase 3B
 Before implementing rival interaction or kicking, discuss and finalize:
@@ -42,7 +42,7 @@ The approved obstacle collision rule applies to obstacle/roadside encounters; do
 ## New chat starter
 Paste the following in a new conversation within the same DownHill Racer project and provide these handover files:
 
-> Continue Downhill Racer from the attached project handover, master requirements, racing mechanics, roadmap, architecture and development instructions. The latest requirements override older conflicting decisions. The Phase 4 Alpine visual prototype is tested and approved. Phase 4D configurable road system is next. Phase 3B kicking remains deferred. Provide self-contained Codex prompts with model and lowest suitable effort. Preserve the approved Alpine visuals and working mechanics. Do not generate images without consent.
+> Continue Downhill Racer from the attached project handover, master requirements, racing mechanics, roadmap, architecture and development instructions. The latest requirements override older conflicting decisions. The Phase 4 Alpine visual prototype is tested and approved. Phase 4D awaits approval. Phase 3B kicking remains deferred. Provide self-contained Codex prompts with model and lowest suitable effort. Preserve the approved Alpine visuals and working mechanics. Do not generate images without consent.
 
 ## Updating this handover
 After a meaningful milestone record date, actual branch/commit if known, implemented vs approved vs proposed, manual visual outcomes, unresolved defects, updated decisions and exactly one next action. Remove obsolete rules or annotate superseded decisions. Do not claim repository files updated unless actually edited.

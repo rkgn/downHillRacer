@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { after, test } from "node:test";
 import { createServer } from "vite";
-import { Object3D, Vector3 } from "three";
+import { Group, Mesh, MeshStandardMaterial, Object3D, PlaneGeometry, Raycaster, Vector3 } from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const vite = await createServer({
   server: { middlewareMode: true, ws: false, watch: null },
@@ -10,12 +12,15 @@ const vite = await createServer({
 after(() => vite.close());
 const { PHYSICS, POWER_UPS, RACE_RULES } = await vite.ssrLoadModule("/src/config/gameplay.ts");
 const { PLAYABLE_LEVEL } = await vite.ssrLoadModule("/src/content/levels.ts");
+const { ROAD_DEBUG_COURSE } = await vite.ssrLoadModule("/src/content/roadDebug.ts");
 const { RaceCourse } = await vite.ssrLoadModule("/src/race/course.ts");
 const { RaceSim } = await vite.ssrLoadModule("/src/race/race.ts");
+const { RaceHud } = await vite.ssrLoadModule("/src/race/hud.ts");
 const { makeObstacle, sweepObstacle, withinObstacle } = await vite.ssrLoadModule("/src/race/obstacles.ts");
 const { debugPlayerBoard } = await vite.ssrLoadModule("/src/app/debug.ts");
 const { changeSpeedBoosterQuantity, loadSave } = await vite.ssrLoadModule("/src/persistence/save.ts");
 const { poseAttractedCoin } = await vite.ssrLoadModule("/src/rendering/effects.ts");
+const { makeAlpineRoad } = await vite.ssrLoadModule("/src/rendering/alpineRoad.ts");
 
 const neutral = { steer: 0 };
 const alpine = PLAYABLE_LEVEL.course;
@@ -62,6 +67,229 @@ function steerToward(sim, lateral, look, gain = 8) {
   const error = Math.atan2(target.x - from.x, target.z - from.z) - player.heading;
   return Math.max(-1, Math.min(1, -Math.atan2(Math.sin(error), Math.cos(error)) * gain));
 }
+
+test("section stations, plan frames, and road edges connect across width, grade, and banking changes", () => {
+  const course = new RaceCourse(ROAD_DEBUG_COURSE);
+  assert.equal(course.length, 828);
+  assert.equal(course.sectionAt(175).id, "banked-switch");
+  assert.equal(course.sectionAt(470).asset.anchor, "fence");
+  for (const s of [0, 80, 175, 265, 320]) assert.equal(course.halfWidth(s) * 2, 5);
+  assert.equal(course.halfWidth(395), 4.15);
+  assert.equal(course.halfWidth(505), 7);
+  for (let i = 1; i < course.sections.length; i++) {
+    const previous = course.sections[i - 1];
+    const next = course.sections[i];
+    const before = previous.sampleAt(next.start);
+    const after = next.sampleAt(next.start);
+    assert.equal(previous.end, next.start);
+    assert.ok(before.position.distanceTo(after.position) < 1e-9);
+    assert.ok(before.tangent.distanceTo(after.tangent) < 1e-9);
+    assert.ok(Math.abs(before.halfWidth - after.halfWidth) < 1e-9);
+    assert.ok(Math.abs(before.crossfall - after.crossfall) < 1e-9);
+    for (const side of [-1, 1]) {
+      const edge = s => course.worldPosition(s, side * course.halfWidth(s));
+      assert.ok(edge(next.start - 0.001).distanceTo(edge(next.start + 0.001)) < 0.004);
+    }
+  }
+  const s = 195.3;
+  assert.ok(course.roadHeight(s, 2) < course.roadHeight(s, -2) - 0.65);
+  assert.ok(course.roadHeight(s + 1) - course.roadHeight(s) < -0.15);
+  assert.ok(Math.abs(course.roadHeight(510) - course.roadHeight(511)) < 1e-9);
+  assert.ok(Math.abs(course.fenceLimitAt(510) - course.fenceLimitAt(s) - 4.5) < 1e-9);
+  const projected = course.projectPosition(s - 0.3, course.worldPosition(s, -1.9));
+  assert.ok(Math.abs(projected.s - s) < 0.001);
+  assert.ok(Math.abs(projected.lat + 1.9) < 0.001);
+});
+
+test("the road-only HUD shows the live width, signed centreline grade and bank across sections", () => {
+  const controls = { addEventListener() {} };
+  const fields = new Map(["section", "width", "grade", "bank"].map(name => [`[data-road-${name}]`, { textContent: "" }]));
+  const readout = { querySelector: (selector) => fields.get(selector) };
+  const root = {
+    innerHTML: "",
+    querySelector(selector) {
+      if (selector === ".road-readout") return this.innerHTML.includes('class="road-readout"') ? readout : null;
+      return controls;
+    },
+  };
+  const handlers = { onPause() {}, onSpeedBooster() {} };
+  new RaceHud(root, handlers, 4);
+  assert.equal(root.querySelector(".road-readout"), null);
+
+  const hud = new RaceHud(root, handlers, 4, true);
+  const course = new RaceCourse(ROAD_DEBUG_COURSE);
+  for (const [s, section, width, grade, bank] of [
+    [0, "Mountain Approach", "5.0", "-3.5", "0.0"],
+    [195.3, "Banked Switch", "5.0", "-16.0", "-10.0"],
+    [296.8, "Banked Switch", "5.0", "-15.0", "+10.0"],
+    [360, "Standard Road", "8.3", "-3.5", "0.0"],
+    [450, "Highway Merge", "12.0", "-1.2", "0.0"],
+    [470, "Highway Bridge", "14.0", "0.0", "0.0"],
+    [724.5, "Mountain Return", "8.3", "-10.0", "-5.0"],
+  ]) {
+    hud.updateRoad(course.sectionAt(s).name, course.sample(s));
+    assert.deepEqual([...fields.values()].map(field => field.textContent),
+      [section, `Width ${width} m`, `Grade ${grade}%`, `Bank ${bank}°`], `station ${s}`);
+  }
+  const headingAt = (s) => {
+    const { tangent } = course.sample(s);
+    return Math.atan2(tangent.x, tangent.z);
+  };
+  const turnAt = (s) => headingAt(s + 3) - headingAt(s - 3);
+  assert.ok(turnAt(195.3) > 0.025 && turnAt(296.8) < -0.025);
+  assert.ok(Math.abs(turnAt(195.3)) > 2 * Math.abs(turnAt(35)));
+});
+
+test("manual heading stays independent of a banked turn and rivals complete the debug course", () => {
+  const manual = start(new RaceCourse(ROAD_DEBUG_COURSE));
+  placeRider(manual, 190, 0, 22);
+  const heading = manual.player.heading;
+  advance(manual, 0.25);
+  assert.equal(manual.player.heading, heading);
+  assert.equal(manual.player.air, false);
+  assert.equal(manual.player.y, manual.course.groundHeight(manual.player.s, manual.player.lat));
+  const sim = start(new RaceCourse(ROAD_DEBUG_COURSE), false);
+  for (let i = 0; i < 60 * 75 && !sim.racers.every(racer => racer.finished); i++) sim.update(1 / 60, neutral, true);
+  assert.ok(sim.racers.every(racer => racer.finished));
+});
+
+test("a narrowing boundary contacts once even when the rider holds a world-space heading", () => {
+  const course = new RaceCourse({
+    ...ROAD_DEBUG_COURSE, obstacles: [],
+    road: {
+      origin: [0, 30, 0], initial: { halfWidth: 7, grade: 0, bank: 0 },
+      sections: [{ id: "merge", length: 85, surface: "highway-asphalt",
+        profile: [{ at: 0.5, halfWidth: 3, grade: 0, bank: 0 }, { at: 1, halfWidth: 3, grade: 0, bank: 0 }] }],
+    },
+  });
+  const sim = start(course);
+  placeRider(sim, 14, 5.1, 20);
+  let impacts = 0;
+  for (let i = 0; i < 170; i++) {
+    sim.update(PHYSICS.step, neutral, false);
+    impacts += sim.events.filter(event => event.type === "bump").length;
+    assert.equal(sim.player.crashed, false);
+    assert.ok(Math.abs(sim.player.lat) <= course.fenceLimitAt(sim.player.s) + 1e-6);
+  }
+  assert.equal(impacts, 1);
+  assert.ok(sim.player.s > 35);
+});
+
+test("an imported deck tile replaces the procedural span and meets the shared banked surface", () => {
+  const profile = { halfWidth: 4, grade: -0.08, bank: 8 };
+  const asset = { url: "fixture", sourceLength: 8, sourceHalfWidth: 4, tileLength: 8, anchor: "deck", replacesDeck: true };
+  const course = new RaceCourse({
+    ...ROAD_DEBUG_COURSE, obstacles: [],
+    road: { origin: [0, 20, 0], initial: profile, sections: [
+      { id: "procedural", length: 12, surface: "alpine-asphalt", profile: [{ ...profile, at: 1 }] },
+      { id: "imported", length: 24, surface: "highway-asphalt", asset, profile: [{ ...profile, at: 1 }] },
+    ] },
+  });
+  const source = new Group();
+  const geometry = new PlaneGeometry(8, 8).rotateX(-Math.PI / 2).translate(0, 0, 4);
+  source.add(new Mesh(geometry, new MeshStandardMaterial()));
+  const assets = { colorMap: null, roughnessMap: null, roadModels: new Map([[asset.url, source]]) };
+  const view = makeAlpineRoad(course, assets, false, () => 0).getObjectByName("road");
+  view.updateMatrixWorld(true);
+  for (const s of [11.99, 12.01, 19.99, 20.01, 35.99]) {
+    for (const lat of [-3.9, 0, 3.9]) {
+      const position = course.worldPosition(s, lat, 2);
+      const hits = new Raycaster(position, new Vector3(0, -1, 0)).intersectObject(view, true);
+      assert.ok(hits.length > 0);
+      if (s > 12) assert.equal(hits[0].object.parent.name, "imported");
+      assert.ok(Math.abs(hits[0].point.y - (course.groundHeight(s, lat) - 0.01)) < 0.00001);
+    }
+  }
+});
+
+function roadsideCourse(halfWidth, bank, asset, fenceClearance = 0.4) {
+  const profile = { halfWidth, grade: bank ? -0.13 : 0, bank };
+  return new RaceCourse({
+    ...ROAD_DEBUG_COURSE, fenceClearance, obstacles: [],
+    road: { origin: [0, 20, 0], initial: profile, sections: [{
+      id: "roadside", length: 120, surface: "alpine-asphalt", asset,
+      controls: bank ? [31, [14, 80], [22, 113]] : undefined,
+      profile: [{ ...profile, at: 1 }],
+    }] },
+  });
+}
+
+test("angled roadside contacts clear the board and halve speed once across road widths and banks", () => {
+  for (const [halfWidth, bank, side, speed] of [[2.8, -12, 1, 8], [4.15, 0, -1, 16], [7, 12, -1, 25], [7, 0, 1, 25]]) {
+    const course = roadsideCourse(halfWidth, bank);
+    const sim = start(course);
+    const reference = start(roadsideCourse(halfWidth, bank, undefined, 5));
+    const s = 34;
+    for (const run of [sim, reference]) {
+      placeRider(run, s, side * (course.fenceInnerEdge(s) - 0.71), speed);
+      run.player.heading += side * Math.PI / 3;
+    }
+    const label = `${halfWidth * 2} m, ${bank}° bank, side ${side}`;
+    let impacts = 0;
+    let impactSpeed = 0;
+    let impactS = 0;
+    let cleared = false;
+    for (let i = 0; i < 180; i++) {
+      const { s: previous, lat, speed: before } = sim.player;
+      if (impacts === 0) reference.update(PHYSICS.step, neutral, false);
+      sim.update(PHYSICS.step, neutral, false);
+      if (sim.events.some(event => event.type === "bump")) {
+        impacts++;
+        assert.equal(sim.player.speed, reference.player.speed * 0.5, label);
+        impactSpeed = sim.player.speed;
+        impactS = sim.player.s;
+        // At first contact the board's corner is already at the fence. Its centre
+        // must still be farther inboard than the straight-ahead collision limit.
+        assert.ok(Math.abs(sim.player.lat) < course.fenceLimitAt(impactS) - 0.12, label);
+        assert.ok(sim.player.deflection, label);
+      }
+      assert.equal(sim.player.crashed, false, label);
+      assert.ok(sim.player.speed > 0 && sim.player.s >= previous - 1e-6, label);
+      assert.ok(Math.abs(sim.player.lat) <= course.fenceLimitAt(sim.player.s, sim.player.heading, side) + 1e-6, label);
+      assert.ok(Math.abs(sim.player.lat - lat) < Math.max(before, PHYSICS.collision.deflectionSpeed) * PHYSICS.step + 0.015, label);
+      const { position, yaw } = sim.worldOf(sim.player);
+      const forward = new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+      const right = new Vector3(forward.z, 0, -forward.x);
+      for (const end of [-1, 1]) {
+        for (const edge of [-1, 1]) {
+          const corner = position.clone().addScaledVector(forward, end * PHYSICS.collision.riderHalfLength)
+            .addScaledVector(right, edge * PHYSICS.collision.riderHalfWidth);
+          const projected = course.projectPosition(sim.player.s, corner);
+          assert.ok(Math.abs(projected.lat) <= course.fenceInnerEdge(projected.s) + 0.008, label);
+        }
+      }
+      if (impacts && !sim.player.deflection && sim.player.s > impactS + 5) {
+        assert.ok(sim.player.speed > impactSpeed, label);
+        assert.ok(Math.abs(sim.player.lat) <= course.halfWidth(sim.player.s) - PHYSICS.collision.riderHalfWidth, label);
+        cleared = true;
+        break;
+      }
+    }
+    assert.equal(impacts, 1, label);
+    assert.ok(cleared, label);
+  }
+});
+
+test("the imported bridge rail face shares the collider edge on both sides at every tested width", async () => {
+  const file = await readFile(new URL("../src/assets/alpine/bridge-rail.glb", import.meta.url));
+  const { scene } = await new GLTFLoader().parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), "");
+  const asset = ROAD_DEBUG_COURSE.road.sections.find(section => section.id === "highway-bridge").asset;
+  const assets = { colorMap: null, roughnessMap: null, roadModels: new Map([[asset.url, scene]]) };
+  for (const [halfWidth, bank] of [[2.8, -12], [4.15, 0], [7, 12]]) {
+    const course = roadsideCourse(halfWidth, bank, asset);
+    const rail = makeAlpineRoad(course, assets, false, () => 0).getObjectByName("roadside");
+    rail.updateWorldMatrix(true, true);
+    for (const s of [15.23, 48.31, 81.56]) {
+      for (const side of [-1, 1]) {
+        const edge = course.fenceInnerEdge(s);
+        const origin = course.worldPosition(s, side * (edge - 0.25), 0.68);
+        const ray = new Raycaster(origin, course.sample(s).normal.multiplyScalar(side));
+        const hit = ray.intersectObject(rail, true)[0];
+        assert.ok(hit && Math.abs(hit.distance - 0.25) < 0.004, `${halfWidth} m, station ${s}, side ${side}`);
+      }
+    }
+  }
+});
 
 test("purchased booster reaches board speed, expires, and only spends on valid activation", () => {
   const sim = start();

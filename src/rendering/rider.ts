@@ -149,14 +149,14 @@ export class RiderView {
     this.setBlink(this.blinkRemaining > 0 ? 1 : 0);
   }
 
-  setSteerVisual(steer: number, slide: boolean, pitch: number, rampAir: boolean, dt: number): void {
+  setSteerVisual(steer: number, slide: boolean, pitch: number, rampAir: boolean, dt: number, bank = 0): void {
     const { roll, slideYaw, aerialTweak, poseResponse } = RENDERING.rider;
     const rotation = this.boardRoot.rotation;
-    rotation.z = damp(rotation.z, -steer * roll, poseResponse, dt);
+    rotation.z = damp(rotation.z, bank - steer * roll, poseResponse, dt);
     rotation.y = damp(rotation.y, steer * (slide ? slideYaw : rampAir ? aerialTweak : 0), poseResponse, dt);
     rotation.x = damp(rotation.x, pitch, poseResponse, dt);
     // Lift the downhill wheels back to the contact plane as the board rolls.
-    this.boardRoot.position.y = Math.abs(Math.sin(rotation.z)) * 0.12;
+    this.boardRoot.position.y = Math.abs(Math.sin(rotation.z - bank)) * 0.12;
   }
 
   private finishGesture(place: number, elapsed: number): void {

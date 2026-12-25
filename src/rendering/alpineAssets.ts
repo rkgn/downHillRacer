@@ -13,7 +13,7 @@ import warningSign from "../assets/alpine/warning-sign.glb?url";
 export type SceneryPart = Readonly<{ geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial }>;
 const models = { pine, boulder, shrub, mountain, bridgeRail, warningSign };
 
-export async function loadAlpineAssets(low: boolean, maxAnisotropy: number) {
+export async function loadAlpineAssets(low: boolean, maxAnisotropy: number, roadUrls: readonly string[] = []) {
   const loader = new THREE.TextureLoader();
   const loadSurface = async (url: string, colorSpace: string) => {
     const texture = await loader.loadAsync(url);
@@ -22,7 +22,7 @@ export async function loadAlpineAssets(low: boolean, maxAnisotropy: number) {
     texture.anisotropy = Math.min(maxAnisotropy, low ? 4 : 8);
     return texture;
   };
-  const [colorMap, roughnessMap, trees, rocks, bushes, peak, guardrail, sign] = await Promise.all([
+  const [colorMap, roughnessMap, trees, rocks, bushes, peak, guardrail, sign, roadModels] = await Promise.all([
     loadSurface(asphaltColor, THREE.SRGBColorSpace),
     low ? Promise.resolve(null) : loadSurface(asphaltRoughness, THREE.NoColorSpace),
     loadParts("pine"),
@@ -31,9 +31,11 @@ export async function loadAlpineAssets(low: boolean, maxAnisotropy: number) {
     loadParts("mountain"),
     loadParts("bridgeRail"),
     loadParts("warningSign"),
+    Promise.all([...new Set(roadUrls)].map(async url => [url, (await loadGltf(url)).scene] as const)),
   ]);
 
-  return { colorMap, roughnessMap, trees, rocks, bushes, peak: mountainPart(peak), guardrail: guardrail[0], sign };
+  return { colorMap, roughnessMap, trees, rocks, bushes, peak: mountainPart(peak), guardrail: guardrail[0], sign,
+    roadModels: new Map(roadModels) };
 }
 
 export type AlpineAssets = Awaited<ReturnType<typeof loadAlpineAssets>>;

@@ -14,7 +14,7 @@ const bounds: Record<ObstacleKind, readonly [halfWidth: number, halfLength: numb
     geometry.barrier.bodyY + geometry.barrier.body[1] / 2],
 };
 
-type Plane = { normal: THREE.Vector3; limit: number };
+type Plane = { normal: THREE.Vector3; limit: number; top?: boolean };
 
 export type Obstacle = {
   kind: ObstacleKind;
@@ -22,6 +22,7 @@ export type Obstacle = {
   lat: number;
   position: THREE.Vector3;
   forward: THREE.Vector3;
+  rotation: THREE.Quaternion;
   halfWidth: number;
   halfLength: number;
   height: number;
@@ -36,26 +37,28 @@ export type ObstacleHit = {
 
 export function makeObstacle(
   kind: ObstacleKind, s: number, lat: number, position: THREE.Vector3, right: THREE.Vector3,
+  rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-right.z, right.x)),
 ): Obstacle {
   const [halfWidth, halfLength, height] = bounds[kind];
   const width = halfWidth + PHYSICS.collision.riderHalfWidth;
   const length = halfLength + PHYSICS.collision.riderHalfLength;
   const { cornerBevel, cornerSlope } = PHYSICS.collision;
-  const forward = new THREE.Vector3(-right.z, 0, right.x);
+  const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(rotation);
+  const across = new THREE.Vector3(1, 0, 0).applyQuaternion(rotation);
   const planes: Plane[] = [];
   for (const sign of [-1, 1]) {
-    planes.push({ normal: right.clone().multiplyScalar(sign), limit: width });
+    planes.push({ normal: across.clone().multiplyScalar(sign), limit: width });
     planes.push({ normal: forward.clone().multiplyScalar(sign), limit: length });
     for (const end of [-1, 1]) {
       // Bevel the expanded corners so a board clipping an end can glance off.
       planes.push({
-        normal: right.clone().multiplyScalar(sign).addScaledVector(forward, end * cornerSlope).normalize(),
+        normal: across.clone().multiplyScalar(sign).addScaledVector(forward, end * cornerSlope).normalize(),
         limit: (width + length * cornerSlope - cornerBevel) / Math.hypot(1, cornerSlope),
       });
     }
   }
-  planes.push({ normal: new THREE.Vector3(0, 1, 0), limit: height });
-  return { kind, s, lat, position, forward, halfWidth, halfLength, height, planes };
+  planes.push({ normal: new THREE.Vector3(0, 1, 0).applyQuaternion(rotation), limit: height, top: true });
+  return { kind, s, lat, position, forward, rotation, halfWidth, halfLength, height, planes };
 }
 
 export function withinObstacle(obstacle: Obstacle, point: THREE.Vector3, margin: number): boolean {
@@ -70,7 +73,7 @@ export function sweepObstacle(obstacle: Obstacle, from: THREE.Vector3, to: THREE
   let exit = 1;
   let enteringPlane: Plane | undefined;
   for (const plane of obstacle.planes) {
-    const distance = start.dot(plane.normal) - plane.limit - (plane.normal.y === 0 ? clearance : 0);
+    const distance = start.dot(plane.normal) - plane.limit - (plane.top ? 0 : clearance);
     const velocity = delta.dot(plane.normal);
     if (Math.abs(velocity) < 1e-9) {
       if (distance > 0) return null;
@@ -89,13 +92,13 @@ export function sweepObstacle(obstacle: Obstacle, from: THREE.Vector3, to: THREE
   let nearestSide = obstacle.planes[0];
   let depth = Infinity;
   for (const plane of obstacle.planes) {
-    if (plane.normal.y !== 0) continue;
+    if (plane.top) continue;
     const distance = plane.limit + clearance - point.dot(plane.normal);
     if (distance >= depth) continue;
     depth = distance;
     nearestSide = plane;
   }
-  const side = enteringPlane && enteringPlane.normal.y === 0 ? enteringPlane : nearestSide;
+  const side = enteringPlane && !enteringPlane.top ? enteringPlane : nearestSide;
   const skin = 0.005;
   return {
     fraction: enter,

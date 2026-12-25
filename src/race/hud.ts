@@ -1,6 +1,7 @@
 import { INPUT, POWER_UPS, RACE_RULES } from "../config/gameplay";
 import { COIN_EFFECTS } from "../config/rendering";
 import type { Racer } from "./race";
+import type { TrackSample } from "./course";
 import { formatTime } from "../shared/math";
 
 export type HudHandlers = {
@@ -25,8 +26,9 @@ export class RaceHud {
   private readonly booster: HTMLButtonElement;
   private readonly boosterQuantity: HTMLElement;
   private readonly magnetTimer: HTMLElement;
+  private readonly roadReadout: HTMLElement | null;
 
-  constructor(root: HTMLElement, private readonly handlers: HudHandlers, private readonly racerCount: number) {
+  constructor(root: HTMLElement, private readonly handlers: HudHandlers, private readonly racerCount: number, showRoadReadout = false) {
     this.root = root;
     const { threeSeconds, twoSeconds, oneSeconds } = RACE_RULES.stars;
     root.innerHTML = `
@@ -45,6 +47,14 @@ export class RaceHud {
         <div class="power-ups">
           <div class="power-up-time power-up-time--magnet" id="magnet-time" hidden></div>
         </div>
+        ${showRoadReadout ? `
+          <div class="road-readout" role="group" aria-label="Road geometry">
+            <strong data-road-section></strong>
+            <span data-road-width></span>
+            <span data-road-grade></span>
+            <span data-road-bank></span>
+          </div>
+        ` : ""}
         <button type="button" class="booster-button" id="booster-button" hidden
           aria-label="Speed booster" aria-keyshortcuts="${INPUT.speedBooster.toUpperCase()}"
           title="Speed booster (${INPUT.speedBooster.toUpperCase()})">
@@ -65,6 +75,7 @@ export class RaceHud {
     this.booster = root.querySelector("#booster-button")!;
     this.boosterQuantity = root.querySelector("#booster-quantity")!;
     this.magnetTimer = root.querySelector("#magnet-time")!;
+    this.roadReadout = root.querySelector(".road-readout");
     this.booster.addEventListener("click", handlers.onSpeedBooster);
     this.booster.addEventListener("pointerdown", (event) => event.stopPropagation());
     this.bindTap(root.querySelector("#pause-btn")!, () => handlers.onPause());
@@ -91,6 +102,22 @@ export class RaceHud {
 
   setHudVisible(visible: boolean): void {
     (this.root.querySelector("#race-hud") as HTMLElement).hidden = !visible;
+  }
+
+  updateRoad(name: string, { halfWidth, tangent, crossfall }: TrackSample): void {
+    if (!this.roadReadout) return;
+    const grade = 100 * tangent.y / Math.hypot(tangent.x, tangent.z);
+    const bank = Math.atan(crossfall) * 180 / Math.PI;
+    const fields = {
+      section: name,
+      width: `Width ${(halfWidth * 2).toFixed(1)} m`,
+      grade: `Grade ${signedDecimal(grade)}%`,
+      bank: `Bank ${signedDecimal(bank)}°`,
+    };
+    for (const [key, text] of Object.entries(fields)) {
+      const field = this.roadReadout.querySelector(`[data-road-${key}]`)!;
+      if (field.textContent !== text) field.textContent = text;
+    }
   }
 
   flashCoinReward(): void {
@@ -207,6 +234,11 @@ export class RaceHud {
     this.bindTap(this.overlay.querySelector("#next-btn")!, () => this.handlers.onNext());
     this.bindTap(this.overlay.querySelector("#win-retry")!, () => this.handlers.onRetry());
   }
+}
+
+function signedDecimal(value: number): string {
+  const rounded = Math.round(value * 10) / 10;
+  return `${rounded > 0 ? "+" : ""}${rounded.toFixed(1)}`;
 }
 
 function ordinal(place: number): string {

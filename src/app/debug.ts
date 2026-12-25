@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { PHYSICS } from "../config/gameplay";
+import { ALPINE_ART } from "../config/rendering";
 import { SKATEBOARDS, type SkateboardId } from "../content/equipment";
 import type { RaceCourse } from "../race/course";
 import type { RaceHud } from "../race/hud";
@@ -85,6 +86,7 @@ function createDebugApi(context: DebugContext) {
         return { id: racer.id, board: racer.board, speed: racer.speed, s: racer.s, lat: racer.lat, crashed: racer.crashed, finished: racer.finished, x: +pose.position.x.toFixed(2), z: +pose.position.z.toFixed(2), roadX: +road.x.toFixed(2), roadZ: +road.z.toFixed(2) };
       }),
       length: context.course.length,
+      sections: context.course.sections.map(({ id, start, end, surface }) => ({ id, start, end, surface })),
       rampStart: context.course.rampStart,
     }),
     wipeout: () => {
@@ -123,15 +125,23 @@ function createDebugApi(context: DebugContext) {
       const rider = view?.boardRoot.children.find((child) => child !== view.boardRoot.children[0]);
       return { board: view?.boardRoot.rotation.y, rider: rider?.rotation.y, kids: view?.boardRoot.children.map((c) => c.type + ":" + c.name) };
     },
-    skipTo: (s: number) => {
+    skipTo: (s: number, speed?: number, lat = 0) => {
       context.clearEnded();
       context.sim.player.crashed = false;
       context.sim.player.finished = false;
       context.sim.player.finishLocked = false;
       context.sim.player.remounting = false;
-      context.sim.player.lat = 0;
+      context.sim.player.lat = lat;
       context.sim.player.s = s;
-      context.sim.player.y = context.course.groundHeight(s, 0);
+      context.sim.player.y = context.course.groundHeight(s, lat);
+      if (speed !== undefined) {
+        context.sim.player.speed = speed;
+        context.sim.player.push = context.sim.player.landTimer = 0;
+        context.sim.player.air = context.sim.player.rampAir = false;
+        context.sim.player.deflection = undefined;
+        context.sim.player.fenceContact = false;
+        context.sim.player.obstacleContacts.clear();
+      }
       context.sim.alignForStart(context.sim.player);
       context.sim.running = true;
       context.enterRace();
@@ -201,13 +211,16 @@ function createDebugApi(context: DebugContext) {
       const down = new THREE.Vector3(0, -1, 0);
       const samples: Array<{ s: number; roadY: number; terrainY: number; gap: number }> = [];
       let worst = Infinity;
+      let deckError = 0;
       let misses = 0;
-      for (let i = 0; i <= 40; i++) {
-        // Probe just inside the terminal cross sections to avoid ray misses at floating-point triangle edges.
-        const s = THREE.MathUtils.lerp(0.01, context.course.length - 0.01, i / 40);
-        const sample = context.course.sample(s);
-        for (const lat of [-2.4, 0, 2.4]) {
-          const origin = sample.position.clone().addScaledVector(sample.normal, lat);
+      const sectioned = context.course.sections.length > 0;
+      // Probe inside the terminal edges and on both sides of every section seam.
+      const stations = Array.from({ length: 41 }, (_, i) => THREE.MathUtils.lerp(0.01, context.course.length - 0.01, i / 40));
+      for (const section of context.course.sections.slice(1)) stations.push(section.start - 0.01, section.start + 0.01);
+      for (const s of stations) {
+        const edge = sectioned ? context.course.halfWidth(s) * 0.94 : 2.4;
+        for (const lat of [-edge, 0, edge]) {
+          const origin = context.course.worldPosition(s, lat);
           origin.y += 12;
           ray.set(origin, down);
           const roadHit = ray.intersectObject(road, true)[0];
@@ -219,6 +232,7 @@ function createDebugApi(context: DebugContext) {
             continue;
           }
           const gap = roadHit.point.y - terrainHit.point.y;
+          deckError = Math.max(deckError, Math.abs(roadHit.point.y - (context.course.roadHeight(s, lat) + ALPINE_ART.road.height)));
           worst = Math.min(worst, gap);
           if (gap < 0.08) samples.push({ s: +s.toFixed(1), roadY: +roadHit.point.y.toFixed(3), terrainY: +terrainHit.point.y.toFixed(3), gap: +gap.toFixed(3) });
         }
@@ -232,8 +246,10 @@ function createDebugApi(context: DebugContext) {
       const box = new THREE.Box3().setFromObject(road);
       const start = context.course.sample(0).position;
       return {
-        ok: worst >= 0.08 && roads === 1 && terrains === 1 && misses === 0,
+        ok: worst >= 0.08 && deckError < 0.025 && roads === 1 && terrains === 1 && misses === 0,
         worstGap: worst,
+        deckError,
+        points: stations.length * 3,
         misses,
         roads,
         terrains,

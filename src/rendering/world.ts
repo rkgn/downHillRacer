@@ -52,7 +52,7 @@ export class RaceWorld {
     this.group.add(this.sky, this.makeClouds(), makeAlpineMountains(course, assets.peak));
     this.group.add(terrain.group, makeAlpineRoad(course, assets, shadows, terrain.height));
     this.group.add(makeAlpineFences(course, assets, shadows), this.scenery);
-    this.group.add(this.makeRamp());
+    if (course.definition.ramp) this.group.add(this.makeRamp());
     this.group.add(this.makeStartFinish());
     this.group.add(this.makeObstacles());
     this.group.add(this.makeBoosts());
@@ -192,12 +192,15 @@ export class RaceWorld {
     const group = new THREE.Group();
     const start = this.course.sample(4);
     const line = new THREE.Mesh(
-      new THREE.BoxGeometry(this.course.definition.roadHalf * 2 - 0.2, 0.04, 0.55),
+      new THREE.BoxGeometry(start.halfWidth * 2 - 0.2, 0.04, 0.55),
       new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.55 }),
     );
     line.position.copy(start.position);
     line.position.y += 0.09;
     line.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), start.tangent);
+    if (this.course.sections.length) {
+      line.quaternion.copy(this.course.surfaceRotation(start.s, 0, Math.atan2(start.tangent.x, start.tangent.z)));
+    }
     group.add(line);
 
     const finish = this.course.sample(this.course.finishS);
@@ -205,12 +208,12 @@ export class RaceWorld {
     const white = new THREE.MeshStandardMaterial({ color: 0xf7f4ff, roughness: 0.4 });
     for (const side of [-1, 1]) {
       const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 4.4, 10), side < 0 ? purple : white);
-      pillar.position.copy(finish.position).addScaledVector(finish.normal, side * (this.course.definition.roadHalf + 0.3));
+      this.course.offsetPosition(finish, side * (finish.halfWidth + 0.3), 0, pillar.position);
       pillar.position.y += 2.2;
       pillar.castShadow = !this.quality.low;
       group.add(pillar);
     }
-    const banner = new THREE.Mesh(new THREE.BoxGeometry(this.course.definition.roadHalf * 2 + 1.2, 1.15, 0.18), purple);
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(finish.halfWidth * 2 + 1.2, 1.15, 0.18), purple);
     banner.position.copy(finish.position);
     banner.position.y += 4.15;
     banner.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), finish.normal);
@@ -230,10 +233,8 @@ export class RaceWorld {
     const group = new THREE.Group();
     for (const obstacle of this.course.obstacles) {
       const mesh = obstacleMesh(obstacle.kind);
-      const pos = this.course.worldPosition(obstacle.s, obstacle.lat, 0);
-      mesh.position.copy(pos);
-      const sample = this.course.sample(obstacle.s);
-      mesh.rotation.y = Math.atan2(sample.tangent.x, sample.tangent.z);
+      mesh.position.copy(obstacle.position);
+      mesh.quaternion.copy(obstacle.rotation);
       mesh.traverse((obj) => {
         const m = obj as THREE.Mesh;
         if (m.isMesh) m.castShadow = !this.quality.low;
@@ -256,6 +257,9 @@ export class RaceWorld {
       const sample = this.course.sample(boost.s);
       mesh.position.copy(this.course.worldPosition(boost.s, boost.lat, 0.06));
       mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), sample.tangent);
+      if (this.course.sections.length) {
+        mesh.quaternion.copy(this.course.surfaceRotation(boost.s, boost.lat, Math.atan2(sample.tangent.x, sample.tangent.z)));
+      }
       group.add(mesh);
       this.boostMeshes.push(mesh);
     }

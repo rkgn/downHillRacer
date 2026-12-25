@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import { clamp, mulberry32 } from "../shared/math";
 import { PHYSICS } from "../config/gameplay";
-import { FENCE_POST_WIDTH } from "../config/rendering";
+import { ALPINE_ART, FENCE_POST_WIDTH } from "../config/rendering";
 import type { CourseDefinition } from "../content/levels";
 import { makeObstacle, type Obstacle } from "./obstacles";
+import { compileRoad, type TrackSample } from "./road";
+export type { TrackSample } from "./road";
 
 export type BoostPad = { s: number; lat: number; halfWidth: number; halfLength: number };
 type Pickup = { s: number; lat: number; taken: boolean };
@@ -17,15 +19,9 @@ export type CoinAttraction = {
 export type CoinPickup = Pickup & { attraction?: CoinAttraction };
 export const COIN_HEIGHT = 0.7;
 
-export type TrackSample = {
-  s: number;
-  position: THREE.Vector3;
-  tangent: THREE.Vector3;
-  normal: THREE.Vector3;
-};
-
 export class RaceCourse {
-  readonly curve: THREE.CatmullRomCurve3;
+  private readonly curve?: THREE.CatmullRomCurve3;
+  readonly sections: ReturnType<typeof compileRoad>;
   readonly length: number;
   readonly samples: TrackSample[] = [];
   readonly obstacles: Obstacle[] = [];
@@ -36,86 +32,211 @@ export class RaceCourse {
   readonly rampEnd: number;
   readonly rampHeight: number;
   readonly finishS: number;
-  readonly fenceLimit: number;
+  private readonly baselineHalfWidth: number;
+  private readonly fenceClearance: number;
 
   constructor(readonly definition: CourseDefinition) {
-    const { spline, bends, sampleStep, finishInset, ramp } = definition;
-    const [[primaryFrequency, primaryAmplitude], [secondaryFrequency, secondaryAmplitude]] = bends;
-    const points: THREE.Vector3[] = [];
-    for (let i = 0; i <= spline.segments; i++) {
-      const t = i / spline.segments;
-      const z = i * spline.stride;
-      const x = Math.sin(i * primaryFrequency) * primaryAmplitude + Math.sin(i * secondaryFrequency) * secondaryAmplitude;
-      const y = spline.elevation - t * spline.descent;
-      points.push(new THREE.Vector3(x, y, z));
+    const { sampleStep, finishInset, ramp } = definition;
+    if (!Number.isFinite(sampleStep) || sampleStep <= 0) throw new Error("Invalid road sample step");
+    this.sections = definition.road ? compileRoad(definition.road) : [];
+    if (definition.road) {
+      this.baselineHalfWidth = definition.road.initial.halfWidth;
+      this.fenceClearance = definition.fenceClearance;
+      this.length = this.sections[this.sections.length - 1].end;
+    } else {
+      const { spline, bends, roadHalf, fenceOffset } = definition;
+      this.baselineHalfWidth = roadHalf;
+      this.fenceClearance = fenceOffset - roadHalf;
+      const [[primaryFrequency, primaryAmplitude], [secondaryFrequency, secondaryAmplitude]] = bends;
+      const points: THREE.Vector3[] = [];
+      for (let i = 0; i <= spline.segments; i++) {
+        const t = i / spline.segments;
+        const z = i * spline.stride;
+        const x = Math.sin(i * primaryFrequency) * primaryAmplitude + Math.sin(i * secondaryFrequency) * secondaryAmplitude;
+        const y = spline.elevation - t * spline.descent;
+        points.push(new THREE.Vector3(x, y, z));
+      }
+      this.curve = new THREE.CatmullRomCurve3(points, false, "catmullrom", spline.tension);
+      this.length = this.curve.getLength();
     }
-    this.curve = new THREE.CatmullRomCurve3(points, false, "catmullrom", spline.tension);
-    this.length = this.curve.getLength();
     this.magnets = (definition.magnets ?? []).map(([fraction, lat]) => ({ s: fraction * this.length, lat, taken: false }));
     this.finishS = this.length - finishInset;
-    this.rampStart = this.length * ramp.fraction;
-    this.rampEnd = this.rampStart + ramp.length;
-    this.rampHeight = ramp.height;
-    this.fenceLimit = definition.fenceOffset - FENCE_POST_WIDTH / 2 - PHYSICS.collision.riderHalfWidth;
+    this.rampStart = ramp ? this.length * ramp.fraction : Infinity;
+    this.rampEnd = this.rampStart + (ramp?.length ?? 0);
+    this.rampHeight = ramp?.height ?? 0;
 
     const count = Math.ceil(this.length / sampleStep);
-    for (let i = 0; i <= count; i++) {
-      const s = Math.min(this.length, i * sampleStep);
-      this.samples.push(this.sampleAt(s));
-    }
+    const stations = Array.from({ length: count + 1 }, (_, i) => Math.min(this.length, i * sampleStep));
+    stations.push(...this.sections.map(section => section.end));
+    for (const s of [...new Set(stations)].sort((a, b) => a - b)) this.samples.push(this.sampleAt(s));
 
     this.placeFeatures();
   }
 
-  sampleAt(s: number): TrackSample {
+  sectionAt(s: number) {
+    return this.sections.find(section => s < section.end) ?? this.sections[this.sections.length - 1];
+  }
+
+  private sampleAt(s: number): TrackSample {
+    if (!this.curve) return this.sectionAt(s)!.sampleAt(s);
     const u = clamp(s / this.length, 0, 1);
     const position = this.curve.getPointAt(u);
     const tangent = this.curve.getTangentAt(u).normalize();
     const normal = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), tangent);
     if (normal.lengthSq() < 1e-6) normal.set(1, 0, 0);
     normal.normalize();
-    return { s, position, tangent, normal };
+    return { s, position, tangent, normal, halfWidth: this.baselineHalfWidth, crossfall: 0 };
+  }
+
+  sampleIndex(s: number): number {
+    if (this.curve) return Math.min(this.samples.length - 2, Math.floor(s / this.definition.sampleStep));
+    let low = 0;
+    let high = this.samples.length - 1;
+    while (high - low > 1) {
+      const mid = (low + high) >>> 1;
+      if (this.samples[mid].s <= s) low = mid;
+      else high = mid;
+    }
+    return low;
   }
 
   sample(s: number): TrackSample {
     const clamped = clamp(s, 0, this.length);
-    const f = clamped / this.definition.sampleStep;
-    const i = Math.min(this.samples.length - 2, Math.max(0, Math.floor(f)));
+    const i = this.sampleIndex(clamped);
     const a = this.samples[i];
     const b = this.samples[i + 1];
     const t = (clamped - a.s) / (b.s - a.s);
     const position = a.position.clone().lerp(b.position, t);
     const tangent = a.tangent.clone().lerp(b.tangent, t).normalize();
     const normal = a.normal.clone().lerp(b.normal, t).normalize();
-    return { s: clamped, position, tangent, normal };
+    return {
+      s: clamped, position, tangent, normal,
+      halfWidth: THREE.MathUtils.lerp(a.halfWidth, b.halfWidth, t),
+      crossfall: THREE.MathUtils.lerp(a.crossfall, b.crossfall, t),
+    };
   }
 
   worldPosition(s: number, lat: number, height = 0): THREE.Vector3 {
-    const sample = this.sample(s);
-    return sample.position
-      .clone()
-      .addScaledVector(sample.normal, lat)
-      .add(new THREE.Vector3(0, height, 0));
+    return this.offsetPosition(this.sample(s), lat, height);
   }
 
-  roadHeight(s: number): number {
+  offsetPosition(sample: TrackSample, lat: number, height = 0, target = new THREE.Vector3()): THREE.Vector3 {
+    target.copy(sample.position).addScaledVector(sample.normal, lat);
+    target.y += lat * sample.crossfall + height;
+    return target;
+  }
+
+  halfWidth(s: number): number {
+    if (this.curve) return this.baselineHalfWidth;
     const distance = clamp(s, 0, this.length);
-    const i = Math.min(this.samples.length - 2, Math.floor(distance / this.definition.sampleStep));
+    const i = this.sampleIndex(distance);
     const a = this.samples[i];
     const b = this.samples[i + 1];
-    return THREE.MathUtils.lerp(a.position.y, b.position.y, (distance - a.s) / (b.s - a.s));
+    return THREE.MathUtils.lerp(a.halfWidth, b.halfWidth, (distance - a.s) / (b.s - a.s));
+  }
+
+  fenceOffset(s: number): number {
+    return this.halfWidth(s) + this.fenceClearance;
+  }
+
+  fenceInnerEdge(s: number): number {
+    return this.fenceOffset(s) - FENCE_POST_WIDTH / 2;
+  }
+
+  fenceLimitAt(s: number, heading?: number, side = 1): number {
+    const edge = this.fenceInnerEdge(s);
+    const { riderHalfLength, riderHalfWidth } = PHYSICS.collision;
+    if (this.curve || heading === undefined) return edge - riderHalfWidth;
+
+    // In plan view the far corner of a turning board reaches the fence before its centre does.
+    // Use the local barrier direction, which can differ from the centreline on a taper.
+    const before = Math.max(0, s - riderHalfLength);
+    const after = Math.min(this.length, s + riderHalfLength);
+    const direction = this.worldPosition(after, side * this.fenceInnerEdge(after))
+      .sub(this.worldPosition(before, side * this.fenceInnerEdge(before)));
+    const fenceHeading = Math.atan2(direction.x, direction.z);
+    const { normal } = this.sample(s);
+    const alignment = Math.cos(fenceHeading - Math.atan2(-normal.z, normal.x));
+    const angle = heading - fenceHeading;
+    const reach = Math.abs(Math.sin(angle)) * riderHalfLength + Math.abs(Math.cos(angle)) * riderHalfWidth;
+    return alignment > 0 ? Math.max(0, edge - reach / alignment) : 0;
+  }
+
+  narrowingFenceLimit(s: number): number {
+    const limit = this.fenceLimitAt(s);
+    if (this.curve) return limit;
+    const half = this.halfWidth(s);
+    let width = half;
+    for (let i = this.sampleIndex(s) + 1; i < this.samples.length && this.samples[i].halfWidth < width; i++) {
+      width = this.samples[i].halfWidth;
+    }
+    return limit - (half - width);
+  }
+
+  get fenceLimit(): number {
+    return this.fenceLimitAt(0);
+  }
+
+  roadHeight(s: number, lat = 0): number {
+    const distance = clamp(s, 0, this.length);
+    const i = this.sampleIndex(distance);
+    const a = this.samples[i];
+    const b = this.samples[i + 1];
+    return THREE.MathUtils.lerp(a.position.y + lat * a.crossfall, b.position.y + lat * b.crossfall, (distance - a.s) / (b.s - a.s));
   }
 
   groundHeight(s: number, lat: number): number {
-    const road = this.roadHeight(s) + 0.07;
+    const road = this.roadHeight(s, lat) + 0.07;
     return road + this.rampLift(s, lat);
   }
 
+  surfaceSlopes(s: number, lat: number, heading: number, sample = this.sample(s)) {
+    const before = this.worldPosition(s - 0.37, lat);
+    const after = this.worldPosition(s + 0.37, lat);
+    const along = (after.y - before.y) / Math.hypot(after.x - before.x, after.z - before.z);
+    const yaw = heading - Math.atan2(-sample.normal.z, sample.normal.x);
+    return {
+      forward: along * Math.cos(yaw) + sample.crossfall * Math.sin(yaw),
+      side: sample.crossfall * Math.cos(yaw) - along * Math.sin(yaw),
+    };
+  }
+
+  surfaceRotation(s: number, lat: number, heading: number): THREE.Quaternion {
+    const slopes = this.surfaceSlopes(s, lat, heading);
+    const forward = new THREE.Vector3(Math.sin(heading), slopes.forward, Math.cos(heading)).normalize();
+    const right = new THREE.Vector3(Math.cos(heading), slopes.side, -Math.sin(heading));
+    const up = new THREE.Vector3().crossVectors(forward, right).normalize();
+    right.crossVectors(up, forward);
+    return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, forward));
+  }
+
+  // Local inverse of the plan-view ribbon, seeded with the caller's station.
+  projectPosition(s: number, point: THREE.Vector3): { s: number; lat: number } {
+    const interval = 0.1;
+    let lat = 0;
+    for (let i = 0; i < 3; i++) {
+      const sample = this.sample(s);
+      const offset = point.clone().sub(sample.position);
+      lat = offset.dot(sample.normal);
+      const forward = -offset.x * sample.normal.z + offset.z * sample.normal.x;
+      if (Math.abs(forward) < 1e-6 || i === 2) break;
+      const before = Math.max(0, s - interval);
+      const after = Math.min(this.length, s + interval);
+      const along = this.worldPosition(after, lat).sub(this.worldPosition(before, lat));
+      const span = -along.x * sample.normal.z + along.z * sample.normal.x;
+      if (span <= 1e-9) break;
+      const next = clamp(s + forward * (after - before) / span, 0, this.length);
+      if (next === s) break;
+      s = next;
+    }
+    return { s, lat };
+  }
+
   rampLift(s: number, lat: number): number {
-    if (s < this.rampStart || s > this.rampEnd) return 0;
-    if (Math.abs(lat) > this.definition.ramp.halfWidth) return 0;
+    const ramp = this.definition.ramp;
+    if (!ramp || s < this.rampStart || s > this.rampEnd || Math.abs(lat) > ramp.halfWidth) return 0;
     const t = (s - this.rampStart) / (this.rampEnd - this.rampStart);
-    const edge = 1 - Math.max(0, (Math.abs(lat) - this.definition.ramp.flatHalfWidth) / this.definition.ramp.edgeWidth);
+    const edge = 1 - Math.max(0, (Math.abs(lat) - ramp.flatHalfWidth) / ramp.edgeWidth);
     return this.rampHeight * t * t * edge;
   }
 
@@ -128,8 +249,11 @@ export class RaceCourse {
     const { obstacles, boosts, boostHalfWidth, boostHalfLength, coins } = this.definition;
     for (const [kind, fraction, lat] of obstacles) {
       const s = this.length * fraction;
-      const { position, normal } = this.sample(s);
-      this.obstacles.push(makeObstacle(kind, s, lat, position.addScaledVector(normal, lat), normal));
+      const sample = this.sample(s);
+      const yaw = Math.atan2(-sample.normal.z, sample.normal.x);
+      const rotation = this.sections.length ? this.surfaceRotation(s, lat, yaw) : undefined;
+      const height = this.sections.length ? ALPINE_ART.road.height : 0;
+      this.obstacles.push(makeObstacle(kind, s, lat, this.offsetPosition(sample, lat, height), sample.normal, rotation));
     }
     for (const [fraction, lat] of boosts) {
       this.boosts.push({ s: this.length * fraction, lat, halfWidth: boostHalfWidth, halfLength: boostHalfLength });

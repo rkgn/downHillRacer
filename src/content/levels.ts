@@ -1,15 +1,20 @@
 import type { ENVIRONMENTS } from "../config/rendering";
+import type { SectionedRoad } from "../race/road";
 
 export type ObstacleKind = "barrier" | "cone" | "log" | "hay" | "rock";
 
-export type CourseDefinition = Readonly<{
+type AlpineLayout = Readonly<{
+  road?: undefined;
   roadHalf: number;
   fenceOffset: number;
   spline: Readonly<{ segments: number; stride: number; elevation: number; descent: number; tension: number }>;
   bends: readonly [readonly [frequency: number, amplitude: number], readonly [frequency: number, amplitude: number]];
+}>;
+
+export type CourseDefinition = (AlpineLayout | Readonly<{ road: SectionedRoad; fenceClearance: number }>) & Readonly<{
   sampleStep: number;
   finishInset: number;
-  ramp: Readonly<{ fraction: number; length: number; height: number; halfWidth: number; flatHalfWidth: number; edgeWidth: number }>;
+  ramp: Readonly<{ fraction: number; length: number; height: number; halfWidth: number; flatHalfWidth: number; edgeWidth: number }> | null;
   obstacles: readonly (readonly [kind: ObstacleKind, fraction: number, lateral: number])[];
   boosts: readonly (readonly [fraction: number, lateral: number])[];
   boostHalfWidth: number;

@@ -18,6 +18,7 @@ import { loadAlpineAssets } from "../rendering/alpineAssets";
 import { RaceCamera } from "../rendering/camera";
 import { debugPlayerBoard, FrameDiagnostics, installDebug, type DebugShot } from "./debug";
 import { PLAYABLE_LEVEL } from "../content/levels";
+import { ROAD_DEBUG_COURSE } from "../content/roadDebug";
 import { POWER_UP_TEST_COURSE, POWER_UP_TEST_SPEED_BOOSTERS } from "../content/powerUpTest";
 import { CHARACTERS, SKATEBOARDS } from "../content/equipment";
 import { RACE_ROSTER } from "../content/roster";
@@ -25,10 +26,12 @@ import { RACE_ROSTER } from "../content/roster";
 export class Game {
   private readonly params = new URLSearchParams(location.search);
   private readonly debug = this.params.has("debug");
-  private readonly powerUpTest = this.debug && this.params.has("boosters");
+  private readonly roadTest = this.debug && this.params.get("course") === "road";
+  private readonly powerUpTest = this.debug && !this.roadTest && this.params.has("boosters");
   private save: SaveData = loadSave();
   private readonly audio = new GameAudio();
-  private readonly course = new RaceCourse(this.powerUpTest ? POWER_UP_TEST_COURSE : PLAYABLE_LEVEL.course);
+  private readonly course = new RaceCourse(this.roadTest ? ROAD_DEBUG_COURSE
+    : this.powerUpTest ? POWER_UP_TEST_COURSE : PLAYABLE_LEVEL.course);
   private readonly sim = new RaceSim(this.course, debugPlayerBoard(this.params));
   private renderer: THREE.WebGLRenderer | null = null;
   private scene = new THREE.Scene();
@@ -131,7 +134,8 @@ export class Game {
     const environment = ENVIRONMENTS[PLAYABLE_LEVEL.environment];
     const { color, near, lowFar, highFar } = environment.fog;
     this.scene.fog = new THREE.Fog(color, near, low ? lowFar : highFar);
-    const assets = await loadAlpineAssets(low, this.renderer.capabilities.getMaxAnisotropy());
+    const roadUrls = this.course.sections.flatMap(section => section.asset ? [section.asset.url] : []);
+    const assets = await loadAlpineAssets(low, this.renderer.capabilities.getMaxAnisotropy(), roadUrls);
     this.world = new RaceWorld(this.course, { low }, environment, assets);
     this.scene.add(this.world.group);
     this.course.coins.forEach((_, index) => {
@@ -153,7 +157,7 @@ export class Game {
       onResume: () => this.resume(),
       onQuality: () => this.toggleQuality(),
       onSpeedBooster: this.activateSpeedBooster,
-    }, this.sim.racers.length);
+    }, this.sim.racers.length, this.roadTest);
 
     const resize = () => this.resize();
     window.addEventListener("resize", resize);
@@ -248,7 +252,7 @@ export class Game {
   };
 
   private get speedBoosterQuantity(): number {
-    return this.powerUpTest ? this.testSpeedBoosters : this.save.inventory.speedBoosters;
+    return this.roadTest ? 0 : this.powerUpTest ? this.testSpeedBoosters : this.save.inventory.speedBoosters;
   }
 
   private spendSpeedBooster = (): boolean => {
@@ -367,7 +371,7 @@ export class Game {
       const prev = this.save.levels[String(PLAYABLE_LEVEL.id)];
       const best = prev.bestTime === null || player.finishTime < prev.bestTime;
       const gained = RACE_RULES.reward.finish + stars * RACE_RULES.reward.perStar + this.sim.coins * RACE_RULES.reward.perPickup;
-      if (!this.powerUpTest) {
+      if (!this.powerUpTest && !this.roadTest) {
         this.save.coins += gained;
         this.save.levels[String(PLAYABLE_LEVEL.id)] = {
           stars: Math.max(prev.stars, stars),
@@ -388,6 +392,11 @@ export class Game {
   }
 
   private syncViews(dt: number): void {
+    if (this.roadTest) {
+      const s = this.sim.player.s;
+      const section = this.course.sectionAt(s);
+      if (section) this.hud?.updateRoad(section.name, this.course.sample(s));
+    }
     for (const racer of this.sim.racers) {
       const view = this.riders.get(racer.id);
       if (!view) continue;
@@ -396,14 +405,15 @@ export class Game {
       view.root.rotation.y = pose.yaw;
       const phase = this.sim.pushPhase(racer);
       const braking = racer.braking === "foot";
+      const sectioned = this.course.sections.length > 0;
       const pitch = racer.air
         ? -clamp(racer.vy / Math.max(racer.speed, 5), -RENDERING.rider.airPitch, RENDERING.rider.airPitch)
-        : Math.atan2(
+        : sectioned ? -Math.asin(pose.tangent.y) : Math.atan2(
           this.course.groundHeight(Math.max(0, racer.s - 0.37), racer.lat)
             - this.course.groundHeight(Math.min(this.course.length, racer.s + 0.37), racer.lat), 0.74,
         );
       const steer = racer.crashed ? 0 : racer.steer + racer.impactLean * racer.contactCooldown / PHYSICS.collision.cooldown;
-      view.setSteerVisual(steer, racer.braking === "slide", pitch, racer.rampAir, dt);
+      view.setSteerVisual(steer, racer.braking === "slide", pitch, racer.rampAir, dt, racer.air ? 0 : pose.bank);
       if (this.debugShot.clip) {
         view.play(this.debugShot.clip as RiderClip, 0);
         view.update(dt, racer.speed);
@@ -412,7 +422,14 @@ export class Game {
       this.driveClip(view, racer, phase);
       if (braking || (phase >= 0 && this.mode !== "countdown" && !racer.crashed)) {
         // Simulation board height sits 1 cm above the rendered road surface.
-        const heightAt = (forward: number, lateral: number) => this.course.groundHeight(racer.s + forward, racer.lat + lateral) - 0.01;
+        const heightAt = (forward: number, lateral: number) => {
+          if (!sectioned) return this.course.groundHeight(racer.s + forward, racer.lat + lateral) - 0.01;
+          const foot = pose.position.clone().addScaledVector(pose.normal, lateral);
+          foot.x += Math.sin(pose.yaw) * forward;
+          foot.z += Math.cos(pose.yaw) * forward;
+          const { s, lat } = this.course.projectPosition(racer.s, foot);
+          return this.course.groundHeight(s, lat) - 0.01;
+        };
         const foot = braking ? view.brakeFoot(dt, heightAt) : view.pushFoot(phase, heightAt);
         view.update(dt, racer.speed, foot);
       } else {

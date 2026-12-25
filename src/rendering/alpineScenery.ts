@@ -9,12 +9,17 @@ const { terrain, fence, chunkLength } = ALPINE_ART;
 type Detail = EnvironmentSettings["detail"]["high"];
 
 export function makeAlpineTerrain(course: RaceCourse, segments: number, shadows: boolean) {
-  const depth = course.length + terrain.padding;
-  const centerZ = course.length * 0.45;
+  const bounds = new THREE.Box3();
+  for (const sample of course.samples) bounds.expandByPoint(sample.position);
+  const sectioned = course.sections.length > 0;
+  const width = sectioned ? bounds.max.x - bounds.min.x + terrain.width : terrain.width;
+  const centerX = sectioned ? (bounds.min.x + bounds.max.x) / 2 : 0;
+  const depth = (sectioned ? bounds.max.z - bounds.min.z : course.length) + terrain.padding;
+  const centerZ = sectioned ? (bounds.max.z + bounds.min.z) / 2 : course.length * 0.45;
   const minZ = centerZ - depth / 2;
-  const geometry = new THREE.PlaneGeometry(terrain.width, depth, segments, segments);
+  const geometry = new THREE.PlaneGeometry(width, depth, segments, segments);
   geometry.rotateX(-Math.PI / 2);
-  geometry.translate(0, 0, centerZ);
+  geometry.translate(centerX, 0, centerZ);
   const pos = geometry.attributes.position;
   const colors: number[] = [];
   const rng = mulberry32(11);
@@ -22,27 +27,41 @@ export function makeAlpineTerrain(course: RaceCourse, segments: number, shadows:
   const meadow = new THREE.Color(0x516c3d);
   const verge = new THREE.Color(0x9b9869);
   const color = new THREE.Color();
-  const vergeEdge = course.definition.roadHalf + terrain.vergeWidth;
+  const samples = [...course.samples].sort((a, b) => a.position.z - b.position.z);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
-    let nearest = course.samples[0];
+    let low = 0;
+    let high = samples.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (samples[mid].position.z < z) low = mid + 1;
+      else high = mid;
+    }
+    let nearest = samples[0];
     let best = Infinity;
-    for (const sample of course.samples) {
-      const dx = sample.position.x - x;
-      const dz = sample.position.z - z;
-      const distanceSquared = dx * dx + dz * dz;
-      if (distanceSquared < best) {
-        best = distanceSquared;
-        nearest = sample;
+    for (const direction of [-1, 1]) {
+      for (let j = direction < 0 ? low - 1 : low; samples[j]; j += direction) {
+        const sample = samples[j];
+        const dz = sample.position.z - z;
+        if (dz * dz > best) break;
+        const dx = sample.position.x - x;
+        const distanceSquared = dx * dx + dz * dz;
+        if (distanceSquared < best || (distanceSquared === best && sample.s < nearest.s)) {
+          best = distanceSquared;
+          nearest = sample;
+        }
       }
     }
     const distance = Math.sqrt(best);
+    const vergeEdge = nearest.halfWidth + terrain.vergeWidth;
     const blend = THREE.MathUtils.smoothstep(distance, vergeEdge, vergeEdge + terrain.blendWidth);
     const patch = Math.sin(x * 0.085 + z * 0.019) * Math.cos(z * 0.046 - x * 0.028);
     const hills = Math.sin(x * 0.063 + z * 0.012) * 2.4 + Math.cos(z * 0.041) * 1.7;
     const valley = Math.sin(z * 0.011 + x * 0.065) * Math.min(12, Math.max(0, distance - 18) * 0.14);
-    const bed = nearest.position.y - terrain.roadBed;
+    const lateral = (x - nearest.position.x) * nearest.normal.x + (z - nearest.position.z) * nearest.normal.z;
+    const bed = nearest.position.y + THREE.MathUtils.clamp(lateral, -vergeEdge, vergeEdge) * nearest.crossfall * (1 - blend)
+      - terrain.roadBed;
     pos.setY(i, THREE.MathUtils.lerp(bed, bed + hills + valley, blend));
     color.copy(grass).lerp(meadow, THREE.MathUtils.clamp(0.48 + patch * 0.34 + rng() * 0.13, 0, 1));
     color.lerp(verge, (1 - blend) * 0.58);
@@ -75,7 +94,7 @@ export function makeAlpineTerrain(course: RaceCourse, segments: number, shadows:
   }
 
   function height(x: number, z: number) {
-    const u = THREE.MathUtils.clamp((x / terrain.width + 0.5) * segments, 0, segments);
+    const u = THREE.MathUtils.clamp(((x - centerX) / width + 0.5) * segments, 0, segments);
     const v = THREE.MathUtils.clamp((z - minZ) / depth * segments, 0, segments);
     const col = Math.min(segments - 1, Math.floor(u));
     const row = Math.min(segments - 1, Math.floor(v));
@@ -96,7 +115,6 @@ export function makeAlpineScenery(
 ) {
   const group = new THREE.Group();
   const dummy = new THREE.Object3D();
-  const sideClearance = course.definition.roadHalf;
   const scatter = (name: string, parts: readonly SceneryPart[], spacing: number, seed: number, cast: boolean,
     place: (s: number, rng: () => number, add: (lat: number, size: number, yaw: number, width?: number) => void) => void) => {
     const rng = mulberry32(seed);
@@ -127,23 +145,22 @@ export function makeAlpineScenery(
     for (const side of [-1, 1]) {
       const grove = Math.sin(s / 63 + side * 2.2) * 0.25 + 0.6;
       if (rng() > grove) continue;
-      add(side * (sideClearance + 6 + rng() * 17), 5.5 + rng() * 6.5, rng() * Math.PI * 2, 0.65 + rng() * 0.23);
+      add(side * (course.halfWidth(s) + 6 + rng() * 17), 5.5 + rng() * 6.5, rng() * Math.PI * 2, 0.65 + rng() * 0.23);
     }
   });
-  scatter("alpine-boulders", assets.rocks, detail.rockSpacing, 31, true, (_s, rng, add) => {
+  scatter("alpine-boulders", assets.rocks, detail.rockSpacing, 31, true, (s, rng, add) => {
     const side = rng() < 0.5 ? -1 : 1;
-    add(side * (sideClearance + 3.4 + rng() * 8), 0.7 + rng() * 1.55, rng() * Math.PI * 2);
+    add(side * (course.halfWidth(s) + 3.4 + rng() * 8), 0.7 + rng() * 1.55, rng() * Math.PI * 2);
   });
-  scatter("alpine-shrubs", assets.bushes, detail.bushSpacing, 41, false, (_s, rng, add) => {
+  scatter("alpine-shrubs", assets.bushes, detail.bushSpacing, 41, false, (s, rng, add) => {
     const side = rng() < 0.5 ? -1 : 1;
-    add(side * (sideClearance + 3.1 + rng() * 3.4), 0.5 + rng() * 0.83, rng() * Math.PI * 2, 1.15);
-    if (rng() < 0.4) add(side * (sideClearance + 6.9 + rng() * 1.2), 0.6 + rng() * 0.7, rng() * Math.PI * 2);
+    add(side * (course.halfWidth(s) + 3.1 + rng() * 3.4), 0.5 + rng() * 0.83, rng() * Math.PI * 2, 1.15);
+    if (rng() < 0.4) add(side * (course.halfWidth(s) + 6.9 + rng() * 1.2), 0.6 + rng() * 0.7, rng() * Math.PI * 2);
   });
 
   const signMatrices = fence.signs.map(([fraction, side]) => {
     const sample = course.sample(course.length * fraction);
-    dummy.position.copy(sample.position).addScaledVector(sample.normal, side * (course.definition.fenceOffset + 0.56));
-    dummy.position.y -= 0.1;
+    course.offsetPosition(sample, side * (course.fenceOffset(sample.s) + 0.56), -0.1, dummy.position);
     // The warning sign's front faces -X in the source file.
     dummy.rotation.set(0, Math.atan2(sample.tangent.x, sample.tangent.z) - Math.PI / 2, 0);
     dummy.scale.setScalar(1.75);

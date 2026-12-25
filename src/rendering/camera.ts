@@ -6,6 +6,7 @@ import { clamp, damp } from "../shared/math";
 type CameraPose = {
   position: THREE.Vector3;
   tangent: THREE.Vector3;
+  bank: number;
 };
 
 export class RaceCamera {
@@ -19,6 +20,7 @@ export class RaceCamera {
   private finishBlend = 0;
   private readonly desired = new THREE.Vector3();
   private readonly look = new THREE.Vector3();
+  private readonly worldUp = new THREE.Vector3(0, 1, 0);
 
   resize(width: number, height: number): void {
     this.camera.aspect = width / Math.max(1, height);
@@ -38,6 +40,7 @@ export class RaceCamera {
     this.camLook.copy(pose.position).addScaledVector(pose.tangent, CAMERA.snap.lookAhead);
     this.camLook.y += CAMERA.snap.lookHeight;
     this.camera.position.copy(this.camPos);
+    this.camera.up.copy(this.worldUp).applyAxisAngle(pose.tangent, pose.bank * 0.25);
     this.camera.lookAt(this.camLook);
   }
 
@@ -61,6 +64,8 @@ export class RaceCamera {
     this.phase += CAMERA.shake.frequency * dt;
     this.camera.position.addScaledVector(travelRight, Math.sin(this.phase) * shakeAmt);
     this.camera.position.y += Math.sin(this.phase * 0.7) * shakeAmt * 0.4;
+    this.desired.copy(this.worldUp).applyAxisAngle(pose.tangent, pose.bank * 0.25);
+    this.camera.up.lerp(this.desired, 1 - Math.exp(-chase.lookResponse * dt)).normalize();
     this.camera.lookAt(this.camLook);
     const racingFov = chase.fov + clamp(player.speed / RENDERING.maxVisualSpeed, 0, 1) * chase.fovGain + (player.boost > 0 ? chase.boostFov : 0);
     const targetFov = THREE.MathUtils.lerp(racingFov, finish.fov, blend);
