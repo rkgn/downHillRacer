@@ -1,18 +1,35 @@
-# Downhill Legends development roadmap
+# Downhill Racer — Development Roadmap
+Snapshot: 25 December 2026. This is a priority plan, not a time commitment.
 
-Deliver these phases in order. Each phase extends the playable build and uses the existing module owners while they fit. Feature status follows the [master requirements](MASTER_REQUIREMENTS.md).
+## Current checkpoint
+Architecture, core racing, board performance, purchased speed boosters and magnets have been developed. User has manually accepted the latest obstacle collision experience. Current feature branch: `feature/racing-mechanics`. Verify the actual commit/push and working tree; exact latest Git state is not confirmed.
 
-| Phase | Scope | Completion check |
-| --- | --- | --- |
-| 1. Racing foundation and collision corrections | Make steering the primary control and complete automatic acceleration, kick-pushing, tucking, turn-related braking, jumping and recovery. Resolve solid obstacles with configurable deflection and speed loss. | Complete the Alpine race with steering alone on touch and keyboard. Confirm obstacle and fence contacts deflect riders, reduce speed once per encounter, and let riders continue racing. |
-| 2. Equipment attributes and handling physics | Add board top speed, acceleration, handling, stability, recovery and landing control to existing equipment definitions and race tuning. | Demonstrate each attribute's effect under comparable race conditions and keep shared mechanics consistent across supported input devices. |
-| 3. Pickups and competitive interactions | Extend coins and speed boosters with magnets and shields. Refine AI overtaking and add contextual rival attacks. | Verify pickup effects, expiry where applicable, race reset behavior, and readable rival interactions during normal racing. |
-| 4. Roads and environments | Expand authored road characteristics and environment options. Combine equipment, road, obstacle and opponent settings into configurable level difficulty. | Verify that authored settings change the intended race conditions and that road geometry and visual boundaries agree. |
-| 5. Traffic and cinematic course features | Add dynamic traffic, expand ramps, and deliver shortcuts and alternate routes. Add cinematic transitions, stunts, celebrations and animation events as needed by these experiences. | Verify traffic and ramp interactions, route progress and finish ordering, and transitions through race, retry and results. |
-| 6. Equipment, inventory and economy | Deliver upgrades, characters, helmets, outfits, inventory and shop flows using saved ownership, loadouts and coin balances. | Verify purchase, equip and upgrade flows and compatibility with existing saves. |
-| 7. Campaign and level editor | Deliver configurable course selection, level order and unlock progression. Revisit the deferred visual editor once the authored formats have stabilized. | Verify progression from fresh and existing saves. When editor work begins, check that authored output loads through the same course and campaign paths used by the game. |
-| 8. Retention, audio and platform integrations | Scope retention features, expanded audio and platform integrations. Evaluate the proposed optional 2× and 4× rewarded-ad multipliers during this phase. | For selected integrations, verify shared race behavior and a complete base reward flow when ads are unavailable or skipped. |
+## Next milestone: one premium 60–90-second race
+Do not expand campaign content until the benchmark race is fun across repeated plays (aim for 20 playthroughs).
 
-Phases 1, 2 and 3A are implemented in the browser race. Phase 3A delivers consumable speed boosters and coin magnets. Shields, rival interaction changes and the shop remain scheduled work. Deterministic checks cover driving, board profiles, and power-up behavior. Hands-on keyboard and touch verification is pending. See [racing mechanics](RACING-MECHANICS.md) for profile selection and power-up testing.
+| Workstream | Status | Completion criteria |
+|---|---|---|
+| Architecture + product requirements | Reported complete | Modular typed code; docs reflect current requirements |
+| Phase 1: automatic acceleration, manual steering, collisions | User accepted current play | No auto road following; responsive direction controls; collision rule from MASTER_REQUIREMENTS |
+| Phase 2: board attributes and speed penalties | Reported implemented/user accepted corrections | Distinct performance profiles; actual steering affects speed |
+| Phase 3A: purchased boost, magnet, coins | Reported implemented; user tested; confirm any remaining visual feedback issues | Existing road pads preserved; boost inventory and HUD; smooth magnet feedback |
+| Phase 3B: rival interactions | NEXT — design first | Inspect existing rig/clip capability; finalize kick trigger, AI behavior and reaction rules; implement only approved scope; visual test |
+| Phase 4: premium road/environment and camera/animation polish | Planned | Convincing course, natural movement, excellent speed sensation and camera |
+| Phase 5: traffic, ramps, shortcuts and cinematic transitions | Planned | Configurable dynamic hazards and transitions; no degradation of core handling |
+| Phase 6: equipment/shop/economy/cosmetics | Planned | Meaningful upgrades and persistent ownership; balanced progression |
+| Phase 7: level definitions/editor | Planned | Reusable content without rewriting race engine |
+| Phase 8: 10 polished levels | Planned | Benchmark race first, then deliberate difficulty and scenery variety |
+| Phase 9: audio and effects | Planned | Licensed assets, event-linked feedback, suitable voice/landing/celebration reactions |
+| Phase 10: optimization, QA, platforms | Planned | Responsive touch/keyboard UI, representative device testing, stable builds |
 
-Additional modes, including the proposed escape/chase mode, sit outside this sequence pending a scope and scheduling decision.
+Ordering after Phase 3B can change to prioritize the benchmark race. Polish animation, camera, sound and performance throughout as appropriate; no big feature dumps. Audio assets still require scope confirmation.
+
+## Suggested environments — not locked
+Alpine Valley (intro), Coastal Rush (curves/traffic), Desert Canyon (steep/rocks), Frozen Peaks (traction), Urban Downhill (technical corners/traffic). Reuse content intelligently. No commitment to two levels each or to any particular hazards.
+
+## Decision gates
+1. Before implementation: clarify requirements and acceptance criteria.
+2. Before expanding systems: confirm actual race feel with visual checks.
+3. Before content multiplication: ensure reusable configuration, stable mechanics and benchmark race.
+4. Before launch: validate save handling, accessibility, performance, asset licenses and platform adapters.
+5. No currently approved fixed delivery timeline, revenue outcome, or requirement to ship hundreds of levels. Prior 16–27 working-day/roughly 30-day estimates were preliminary only.

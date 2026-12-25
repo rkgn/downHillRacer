@@ -1,46 +1,25 @@
-# DownHillRacer
+# Downhill Racer — AI Development Guidance (handover draft)
+This file captures user-approved workflow preferences as of 25 December 2026. Merge with the existing repository AGENTS.md and preserve repository-specific instructions. Do not blindly overwrite working configuration or other authoritative file contents.
 
-Downhill Legends is an accessible arcade downhill skateboard racing game. Players steer the rider's heading left and right. The simulation manages acceleration, kick-pushing, tucking, turn-related speed loss, ramp jumps and recovery. Racing mechanics are shared across platforms, with device-specific input and presentation. The current portrait browser implementation uses strict TypeScript, Vite, Three.js, browser DOM and Canvas APIs, Web Audio, and localStorage.
+## Project
+Original arcade skateboard racing game, Three.js + TypeScript + Vite. First target one excellent 60–90-second race, then 10 polished levels. Read docs/MASTER_REQUIREMENTS.md, docs/RACING-MECHANICS.md and relevant roadmap sections. Read docs/PROJECT_HANDOVER.md for current status and the next milestone. Latest user-approved requirements override old conflicting proposals.
 
-## Product and delivery
+## Scope and implementation
+- Work on the user-approved feature branch. Never modify main directly; do not commit, push, merge or switch branches without user instruction.
+- Inspect relevant source before editing; don't conduct exhaustive audits for routine tasks. Identify and fix root causes.
+- Preserve working gameplay, assets, animations, saves and visual appearance unless change is specifically approved.
+- Manual steering only; no automatic road following. Automatic acceleration/push/tuck. Current obstacle rule: single exact 50% speed loss plus smooth physical lateral clearance, immediate continuation, no fall/recovery/remount. Do not bring back superseded rules.
+- Use typed configuration and existing module owners. Avoid unnecessary abstractions, dependencies, refactors, unbounded tuning and speculative empty modules.
+- Keep UI responsive, use existing design tokens. Preserve rig/clip contracts. No new images without explicit user consent; no asset replacement without approval. Use licensed assets; CC0 preferred.
+- Explicitly distinguish approved, proposed, implemented and verified; no new gameplay requirements without approval.
 
-- Read [master requirements](docs/MASTER_REQUIREMENTS.md) for feature status and [development roadmap](docs/DEVELOPMENT_ROADMAP.md) for implementation order. Consult [architecture](docs/ARCHITECTURE.md) for ownership and [racing mechanics](docs/RACING-MECHANICS.md) for the existing race behavior.
-- Keep implemented behavior, approved direction, proposals and deferred work distinct. Product direction does not authorize gameplay edits in documentation or structural tasks.
-- Extend existing owners when delivering a feature. Introduce modules only when a concrete implementation needs them. Avoid placeholder systems for future features.
+## Codex usage and workflow
+- Every prompt is self-contained; include recommended model and minimum suitable reasoning effort. Preferred GPT-6.2 Sol Low for configuration, docs, simple UI or scoped edits; Medium for nontrivial physics/animation/collision reasoning; High only if justified. Usage cannot be guaranteed.
+- Group meaningful coherent changes, avoid both needless tiny cycles and giant coupled rewrites.
+- User handles routine Git, builds, server startup and gameplay testing when practical. Do not rerun builds repeatedly or test unrelated features.
+- For changes requiring verification: one appropriate build and focused regression checks when warranted; actual rendered visual verification for significant 3D changes. If unavailable, identify unverified checks. Never claim visual success from source or automated tests.
+- For docs-only changes, no build required. Report concise summary, changed files, exact test steps and limitations.
+- Typical local commands (PowerShell): `npm.cmd run dev`, `npm run build`. Follow repo scripts for actual test commands.
 
-## Module ownership
-
-- `src/main.ts` loads styles in cascade order and starts home and game.
-- `src/app/` owns lifecycle, race orchestration and the optional `?debug` hooks.
-- `src/home/` owns the map, home interactions and projection of the save into home state.
-- `src/race/` owns course construction, simulation, input, scoring and the race HUD.
-- `src/rendering/` owns camera tracking, scene construction, rider rigs, effects and GLTF loading.
-- `src/audio/` owns browser audio. `src/persistence/` owns the serialized save and localStorage.
-- `src/config/` owns shared tuning. `src/content/` owns authored course, map, equipment and roster data. `src/shared/` contains small shared utilities and CSS tokens.
-
-## Coding and configuration
-
-- Use strict TypeScript and explicit types at module and browser boundaries. Avoid `any`, circular imports, and speculative abstractions.
-- Put shared race, physics, input and render settings in `src/config/`. Keep numerical tolerances, unit conversions and implementation-specific geometry local. Preserve units, arithmetic order, event order and seeded random draw order when moving a value.
-- Put authored content and stable IDs in `src/content/`. Race slots reference character and board IDs. Level map entries describe the home display independently of playable course availability.
-- Put reused presentation values in `src/shared/tokens.css`. Keep component artwork and one-off layout values in component styles. Keep the portrait media query synchronized with the stage aspect token because CSS variables cannot be used in media query conditions.
-- Preserve the save key and serialized shape, the current level 9 flow, controls, visuals, audio, animations, and `window.__DL` during structural work. Obtain approval for behavior changes.
-
-## Assets
-
-- Keep shipped models under `public/models/` and home artwork and fonts under `public/home/assets/`. Preserve case, filenames and relative public URLs for Vite's relative base.
-- Verify rider clips, skeleton and mesh names, board transforms and shared resources when adding models. Document provenance and licenses in `CREDITS.md`.
-
-## Verification
-
-- For documentation-only work, review the complete diff and check changed links and claims against the repository. Skip dependency installation, builds and browser tests.
-- Install from the lockfile with `npm ci`.
-- Run `npm exec -- tsc --noEmit` for the strict type check and `npm run build` for the production build.
-- Use `npm run dev` for local gameplay and `npm run preview` to inspect the production output. Smoke-test home, PLAY, mobile and keyboard controls, pause, retry, results, NEXT, both quality settings, and debug hooks. Check asset requests and test with a fresh and existing save.
-- Review the complete Git diff before handing off changes.
-
-## Git
-
-- Check the active branch and working tree before edits. Use the authorized feature branch. The architecture migration belongs on `feature/codeOrganize`.
-- Never modify `main` or `develop` directly.
-- Never commit, push or merge without explicit user approval.
+## Quality gate
+Think as senior gameplay engineer, designer, animator, architect and QA. Flag mistakes, tradeoffs and regressions rather than simply agreeing. Animation is a gameplay system. Focus on one polished race before multiplying content. Do not treat successful compilation as completion.
