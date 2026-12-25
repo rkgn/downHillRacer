@@ -1,3 +1,5 @@
+import { PHYSICS } from "./gameplay";
+
 export const CAMERA = {
   perspective: { fov: 58, aspect: 9 / 16, near: 0.1, far: 980 },
   snap: { back: 6.4, height: 3.15, lookAhead: 8, lookHeight: 1.1 },
@@ -6,12 +8,20 @@ export const CAMERA = {
     height: 2.15, airHeight: 0.55, lookAhead: 8.5, lookHeight: 1.15,
     positionResponse: 6, lookResponse: 7, fov: 56, fovGain: 12, boostFov: 3, fovResponse: 4,
   },
-  shake: { scale: 0.18, bump: 0.28, crash: 0.55 },
+  finish: { side: -2.1, back: 2.8, height: 1.35, lookHeight: 0.7, fov: 49, blendResponse: 2.6 },
+  shake: { scale: 0.14, frequency: 28, bump: 0.28, crash: 0.55 },
   focus: { targetHeight: 0.42, fov: 42, side: [-3.1, 0.15, 0.35], rear: [-2.1, -2.3, 0.7] },
 } as const;
 
 export const RENDERING = {
-  maxVisualSpeed: 28,
+  maxVisualSpeed: PHYSICS.speed.maximum,
+  speedLines: { start: 0.7, opacity: 0.22 },
+  rider: {
+    roll: 0.22, slideYaw: 0.37, airPitch: 0.16, aerialTweak: 0.24, poseResponse: 11,
+    footSide: -0.26, pushStride: 0.34, footLift: 0.12, brakeReach: -0.21,
+    contactLower: 0.155, contactLean: 0.045, celebrateLower: 0.11,
+  },
+  finishPose: { nodAngle: 0.16, bowAngle: 0.28, response: 4 },
   dpr: { low: 1, high: 1.5, speedLines: 1.5 },
   exposure: 1.05,
   clearColor: 0x8ec8f5,

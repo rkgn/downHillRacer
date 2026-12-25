@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { clamp, mulberry32 } from "../shared/math";
 
 import type { CourseDefinition, ObstacleKind } from "../content/levels";
-import { PHYSICS } from "../config/gameplay";
 
 export type Obstacle = {
   kind: ObstacleKind;
@@ -77,7 +76,7 @@ export class RaceCourse {
     const i = Math.min(this.samples.length - 2, Math.max(0, Math.floor(f)));
     const a = this.samples[i];
     const b = this.samples[i + 1];
-    const t = clamp(f - i, 0, 1);
+    const t = (clamped - a.s) / (b.s - a.s);
     const position = a.position.clone().lerp(b.position, t);
     const tangent = a.tangent.clone().lerp(b.tangent, t).normalize();
     const normal = a.normal.clone().lerp(b.normal, t).normalize();
@@ -92,8 +91,16 @@ export class RaceCourse {
       .add(new THREE.Vector3(0, height, 0));
   }
 
+  roadHeight(s: number): number {
+    const distance = clamp(s, 0, this.length);
+    const i = Math.min(this.samples.length - 2, Math.floor(distance / this.definition.sampleStep));
+    const a = this.samples[i];
+    const b = this.samples[i + 1];
+    return THREE.MathUtils.lerp(a.position.y, b.position.y, (distance - a.s) / (b.s - a.s));
+  }
+
   groundHeight(s: number, lat: number): number {
-    const road = this.sample(s).position.y + 0.07;
+    const road = this.roadHeight(s) + 0.07;
     return road + this.rampLift(s, lat);
   }
 
@@ -105,45 +112,13 @@ export class RaceCourse {
     return this.rampHeight * t * t * edge;
   }
 
-  onRamp(s: number, lat: number): boolean {
-    return s >= this.rampStart && s <= this.rampEnd && Math.abs(lat) <= this.definition.ramp.aiHalfWidth;
+  rampGrade(s: number, lat: number): number {
+    if (s <= this.rampStart || s > this.rampEnd) return 0;
+    return 2 * this.rampLift(s, lat) / (s - this.rampStart);
   }
 
-  racingLine(s: number, bias: number): number {
-    const line = PHYSICS.ai.racingLine;
-    const preferredLimit = this.definition.roadHalf - line.preferredMargin;
-    const preferred = clamp(Math.sin(s * line.frequency) * line.amplitude + bias, -preferredLimit, preferredLimit);
-    const blocked: Array<[number, number]> = [];
-    for (const obstacle of this.obstacles) {
-      const ds = obstacle.s - s;
-      if (ds < -line.obstacleBehind || ds > line.obstacleAhead) continue;
-      const gap = obstacle.radius + PHYSICS.collision.riderRadius + line.obstacleClearance;
-      blocked.push([obstacle.lat - gap, obstacle.lat + gap]);
-    }
-    if (blocked.length === 0) return preferred;
-    blocked.sort((a, b) => a[0] - b[0]);
-    const merged: Array<[number, number]> = [];
-    for (const span of blocked) {
-      const last = merged[merged.length - 1];
-      if (!last || span[0] > last[1] + line.mergeGap) merged.push([span[0], span[1]]);
-      else last[1] = Math.max(last[1], span[1]);
-    }
-    const clear = (lat: number) => merged.every((span) => lat < span[0] || lat > span[1]);
-    if (clear(preferred)) return preferred;
-    let best = preferred;
-    let bestDist = Infinity;
-    for (const span of merged) {
-      for (const candidate of [span[0] - line.candidateOffset, span[1] + line.candidateOffset]) {
-        const lat = clamp(candidate, -(this.definition.roadHalf - PHYSICS.ai.edgeMargin), this.definition.roadHalf - PHYSICS.ai.edgeMargin);
-        if (!clear(lat)) continue;
-        const dist = Math.abs(lat - preferred);
-        if (dist < bestDist) {
-          best = lat;
-          bestDist = dist;
-        }
-      }
-    }
-    return best;
+  onRamp(s: number, lat: number): boolean {
+    return s >= this.rampStart && s <= this.rampEnd && Math.abs(lat) <= this.definition.ramp.aiHalfWidth;
   }
 
   private placeFeatures(): void {

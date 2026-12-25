@@ -1,6 +1,6 @@
 import { CAMERA, ENVIRONMENTS, RENDERING } from "../config/rendering";
 import * as THREE from "three";
-import { RACE_RULES } from "../config/gameplay";
+import { PHYSICS, RACE_RULES } from "../config/gameplay";
 import { homeStateFromSave, type HomeScreen } from "../home/home";
 import { GameAudio } from "../audio/audio";
 import { RaceCourse } from "../race/course";
@@ -34,12 +34,14 @@ export class Game {
   private riders = new Map<string, RiderView>();
   private input: RaceInput | null = null;
   private hud: RaceHud | null = null;
-  private mode: "boot" | "home" | "countdown" | "race" | "pause" | "wipeout" | "lost" | "win" = "boot";
-  private countdown = 0;
+  private mode: "boot" | "home" | "countdown" | "race" | "pause" | "lost" | "win" = "boot";
+  private countdown: number = RACE_RULES.countdown.end;
   private last = performance.now();
   private readonly diagnostics = new FrameDiagnostics();
   private autopilot = false;
   private runCoins = 0;
+  private readonly coinViews: (THREE.Object3D | undefined)[] = [];
+  private speedLines: HTMLCanvasElement | null = null;
   private ended = false;
   private readonly debugShot: DebugShot = { locked: false, clip: null };
   private suppressPlayUntil = 0;
@@ -126,6 +128,8 @@ export class Game {
     this.scene.fog = new THREE.Fog(color, near, low ? lowFar : highFar);
     this.world = new RaceWorld(this.course, { low }, environment);
     this.scene.add(this.world.group);
+    this.course.coins.forEach((_, i) => this.coinViews.push(this.world?.group.getObjectByName("coin-" + i)));
+    this.speedLines = document.querySelector<HTMLCanvasElement>("#speedlines");
     this.effects = new Effects(low);
     this.scene.add(this.effects.group);
 
@@ -140,6 +144,7 @@ export class Game {
       onResume: () => this.resume(),
       onQuality: () => this.toggleQuality(),
     }, this.sim.racers.length);
+    this.input.bindBrake(this.hud.brakeButton);
 
     const resize = () => this.resize();
     window.addEventListener("resize", resize);
@@ -210,6 +215,8 @@ export class Game {
   private pause(): void {
     if (this.mode !== "race") return;
     this.mode = "pause";
+    this.input?.reset();
+    this.audio.setSpeed(0, RENDERING.maxVisualSpeed);
     this.hud?.showPause(this.save.lowQuality);
   }
 
@@ -239,29 +246,34 @@ export class Game {
 
     if (this.mode === "countdown") {
       this.countdown -= dt;
-      const { three, two, one, end } = RACE_RULES.countdown;
+      const { three, two, one } = RACE_RULES.countdown;
       const label = this.countdown > three ? "3" : this.countdown > two ? "2" : this.countdown > one ? "1" : "GO";
       this.hud?.showCountdown(label);
-      if (this.countdown <= end) {
-        this.hud?.showCountdown(null);
+      if (this.countdown <= one) {
+        this.input?.reset();
         this.mode = "race";
         this.sim.start();
       }
       this.syncViews(dt);
-      this.hud?.update(0, this.sim.placeOf("hero"), this.runCoins);
+      this.hud?.update(0, this.sim.placeOf("hero"), this.runCoins, this.sim.player);
       this.render(dt);
     } else if (this.mode === "race") {
-      const input = this.input?.consume() ?? { steer: 0, jump: false, tuck: false };
+      if (this.countdown > RACE_RULES.countdown.end) {
+        this.countdown -= dt;
+        if (this.countdown <= RACE_RULES.countdown.end) this.hud?.showCountdown(null);
+      }
+      const input = this.input?.consume() ?? { steer: 0, jump: false, tuck: false, brake: false };
       this.sim.update(dt, input, this.autopilot);
       this.handleEvents();
       this.syncViews(dt);
-      this.hud?.update(this.sim.time, this.sim.placeOf("hero"), this.runCoins + this.sim.coins);
+      const player = this.sim.player;
+      this.hud?.update(player.finished ? player.finishTime : this.sim.time, player.place, this.runCoins + this.sim.coins, player);
       this.audio.setSpeed(this.sim.player.speed, RENDERING.maxVisualSpeed);
       this.checkEnd();
       this.render(dt);
-    } else if (this.mode === "wipeout" || this.mode === "win" || this.mode === "lost" || this.mode === "pause") {
-      this.syncViews(dt);
-      this.render(dt);
+    } else if (this.mode === "win" || this.mode === "lost" || this.mode === "pause") {
+      if (this.mode !== "pause") this.syncViews(dt);
+      this.render(this.mode === "pause" ? 0 : dt);
     }
 
     requestAnimationFrame(this.frame);
@@ -271,15 +283,20 @@ export class Game {
     const player = this.sim.player;
     const pose = this.sim.worldOf(player);
     for (const event of this.sim.events) {
-      if (event.id !== "hero" && event.type !== "crash") continue;
+      if (event.id !== "hero") continue;
       if (event.type === "boost") {
         this.audio.boost();
         this.effects?.boost(pose.position);
       } else if (event.type === "land") {
         this.effects?.land(pose.position);
       } else if (event.type === "bump") {
-        this.raceCamera.setShake(CAMERA.shake.bump);
+        this.raceCamera.setShake(event.impact === "direct" ? CAMERA.shake.crash : CAMERA.shake.bump);
+        this.effects?.land(pose.position);
         this.audio.carve(1);
+      } else if (event.type === "nearMiss") {
+        this.effects?.boost(pose.position);
+      } else if (event.type === "finish" && player.place === 1) {
+        this.effects?.confetti(pose.position.clone().addScaledVector(pose.tangent, 0.9));
       } else if (event.type === "coin") {
         this.audio.ui();
         this.effects?.coin(pose.position);
@@ -295,20 +312,10 @@ export class Game {
   private checkEnd(): void {
     if (this.ended) return;
     const player = this.sim.player;
-    if (player.crashed) {
-      this.ended = true;
-      this.mode = "wipeout";
-      const rider = this.riders.get("hero");
-      rider?.play("Crash", 0.08);
-      rider?.setFace("Surprised");
-      const stars = this.save.levels[String(PLAYABLE_LEVEL.id)]?.stars ?? 0;
-      this.hud?.setHudVisible(false);
-      this.hud?.showWipeout(this.sim.time, stars >= 2 ? "Keep the racing line" : "0.8s from 2 stars");
-      return;
-    }
-    if (!player.finished) return;
+    if (!player.finished || player.finishElapsed < PHYSICS.finish.sequenceSeconds) return;
     this.ended = true;
-    const place = this.sim.placeOf("hero");
+    const place = player.place;
+    this.audio.setSpeed(0, RENDERING.maxVisualSpeed);
     if (place === 1) {
       this.mode = "win";
       const stars = starsForTime(player.finishTime);
@@ -322,10 +329,6 @@ export class Game {
         status: "completed",
       };
       writeSave(this.save);
-      const rider = this.riders.get("hero");
-      rider?.play("Celebrate", 0.12);
-      rider?.setFace("Excited");
-      this.effects?.confetti(this.sim.worldOf(player).position);
       this.audio.star(stars);
       this.hud?.setHudVisible(false);
       this.hud?.showWin(PLAYABLE_LEVEL.id, player.finishTime, stars, gained, best);
@@ -344,53 +347,78 @@ export class Game {
       const pose = this.sim.worldOf(racer);
       view.root.position.copy(pose.position);
       view.root.rotation.y = pose.yaw;
-      view.setSteerVisual(racer.steer, racer.tuck ? 1 : 0);
-      view.update(dt, racer.crashed ? 0 : racer.speed);
-      if (this.debugShot.clip) view.play(this.debugShot.clip as RiderClip, 0);
-      else this.driveClip(view, racer);
+      const phase = this.sim.pushPhase(racer);
+      const braking = racer.braking === "foot";
+      const pitch = racer.air
+        ? -clamp(racer.vy / Math.max(racer.speed, 5), -RENDERING.rider.airPitch, RENDERING.rider.airPitch)
+        : Math.atan2(
+          this.course.groundHeight(Math.max(0, racer.s - 0.37), racer.lat)
+            - this.course.groundHeight(Math.min(this.course.length, racer.s + 0.37), racer.lat), 0.74,
+        );
+      const steer = racer.crashed ? 0 : racer.steer - racer.latVel * racer.contactCooldown * 0.08;
+      view.setSteerVisual(steer, racer.braking === "slide", pitch, racer.rampAir, dt);
+      if (this.debugShot.clip) {
+        view.play(this.debugShot.clip as RiderClip, 0);
+        view.update(dt, racer.speed);
+        continue;
+      }
+      this.driveClip(view, racer, phase);
+      if (braking || (phase >= 0 && this.mode !== "countdown" && !racer.crashed)) {
+        // Simulation board height sits 1 cm above the rendered road surface.
+        const heightAt = (forward: number, lateral: number) => this.course.groundHeight(racer.s + forward, racer.lat + lateral) - 0.01;
+        const foot = braking ? view.brakeFoot(dt, heightAt) : view.pushFoot(phase, heightAt);
+        view.update(dt, racer.speed, foot);
+      } else {
+        const finish = racer.finished && !racer.air ? { place: racer.place, elapsed: racer.finishElapsed } : undefined;
+        view.update(dt, racer.speed, undefined, finish);
+      }
     }
-    for (const coin of this.course.coins) {
-      const mesh = this.scene.getObjectByName(`coin-${this.course.coins.indexOf(coin)}`);
-      if (mesh) mesh.visible = !coin.taken;
-    }
+    this.coinViews.forEach((mesh, i) => {
+      if (mesh) mesh.visible = !this.course.coins[i].taken;
+    });
   }
 
-  private driveClip(view: RiderView, racer: Racer): void {
-    if (racer.crashed) {
-      view.play("Crash", 0.1);
+  private driveClip(view: RiderView, racer: Racer, phase: number): void {
+    if (racer.crashed && !racer.remounting) {
+      view.play("Crash", 0.08);
       view.setFace("Surprised");
       return;
     }
-    if (this.mode === "win" && racer.isPlayer) {
-      view.play("Celebrate", 0.12);
-      view.setFace("Excited");
+    if (racer.remounting) {
+      view.play("Idle", 0.25);
+      view.setFace("Worried");
       return;
     }
+    if (racer.finished && !racer.air) {
+      if (racer.place === 1 || (racer.place === 2 && racer.finishElapsed < 1.15)) {
+        view.play("Celebrate", 0.12);
+        view.setFace(racer.place === 1 ? "Excited" : "Neutral");
+      } else {
+        view.play("Cruise", 0.3);
+        view.setFace(racer.place === 4 ? "Disappointed" : "Neutral");
+      }
+      return;
+    }
+    view.setFace("Determined");
     if (this.mode === "countdown") {
-      view.play(this.countdown < 0.8 ? "Push" : "Idle", 0.15);
-      return;
-    }
-    if (racer.air) {
-      view.play(view.clip === "Jump" && view.busy ? "Jump" : "Air", 0.12);
-      return;
-    }
-    if (racer.landTimer > 0.05) {
+      view.play(this.countdown < 1.1 ? "Tuck" : "Idle", 0.22);
+    } else if (racer.air) {
+      view.play(racer.jumpTimer > PHYSICS.jump.cooldown - 0.16 ? "Jump" : "Air", 0.12);
+    } else if (racer.landTimer > 0.05) {
       view.play("Land", 0.08);
-      return;
+    } else if (phase >= 0) {
+      view.samplePush(phase);
+    } else if (racer.braking === "foot") {
+      view.samplePush(PHYSICS.launch.contactStart);
+    } else if (racer.tuck) {
+      view.play("Tuck", 0.18);
+    } else if (racer.steer > 0.28) {
+      view.play("CarveLeft", 0.14);
+    } else if (racer.steer < -0.28) {
+      view.play("CarveRight", 0.14);
+    } else {
+      view.play("Cruise", 0.18);
     }
-    if (racer.push > 0.05) {
-      view.play("Push", 0.12);
-      return;
-    }
-    if (racer.tuck) {
-      view.play("Tuck", 0.14);
-      return;
-    }
-    if (racer.steer < -0.28) view.play("CarveLeft", 0.14);
-    else if (racer.steer > 0.28) view.play("CarveRight", 0.14);
-    else view.play("Cruise", 0.16);
-    if (this.mode === "lost" && racer.isPlayer) view.setFace("Worried");
-    else view.setFace("Determined");
   }
 
   private snapCamera(): void {
@@ -401,12 +429,11 @@ export class Game {
     if (!this.renderer || !this.world) return;
     const player = this.sim.player;
     const pose = this.sim.worldOf(player);
-    this.raceCamera.track(pose, this.course.sample(player.s).normal, player, dt);
+    this.raceCamera.track(pose, pose.normal, player, dt);
     this.world.follow(this.raceCamera.camera, pose.position);
     this.world.pulseBoosts(performance.now() / 1000);
     this.effects?.update(dt);
     this.renderer.render(this.scene, this.raceCamera.camera);
-    const lines = document.querySelector<HTMLCanvasElement>("#speedlines");
-    if (lines) drawSpeedLines(lines, player.speed, RENDERING.maxVisualSpeed);
+    if (this.speedLines) drawSpeedLines(this.speedLines, player.speed, RENDERING.maxVisualSpeed);
   }
 }

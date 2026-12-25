@@ -7,6 +7,7 @@ type Particle = {
   maxLife: number;
   vel: THREE.Vector3;
   spin: number;
+  size: number;
 };
 
 export class Effects {
@@ -28,7 +29,7 @@ export class Effects {
       const mesh = new THREE.Mesh(geo, this.dustMat);
       mesh.visible = false;
       this.group.add(mesh);
-      this.pool.push({ mesh, life: 0, maxLife: 1, vel: new THREE.Vector3(), spin: 0 });
+      this.pool.push({ mesh, life: 0, maxLife: 1, vel: new THREE.Vector3(), spin: 0, size: 1 });
     }
   }
 
@@ -48,7 +49,7 @@ export class Effects {
       p.vel.y -= 4.5 * dt;
       p.mesh.rotation.z += p.spin * dt;
       const t = Math.max(0, p.life / p.maxLife);
-      p.mesh.scale.setScalar(0.6 + (1 - t) * 1.4);
+      p.mesh.scale.setScalar(p.size * (0.6 + (1 - t) * 1.4));
       const mat = p.mesh.material as THREE.MeshBasicMaterial;
       mat.opacity = t * 0.85;
       if (p.life <= 0) p.mesh.visible = false;
@@ -88,7 +89,7 @@ export class Effects {
   confetti(position: THREE.Vector3): void {
     for (let i = 0; i < (this.low ? 16 : 28); i++) {
       const mat = this.confettiMats[i % this.confettiMats.length];
-      this.spawn(position, mat, 1.3, new THREE.Vector3((Math.random() - 0.5) * 4, 3 + Math.random() * 2, (Math.random() - 0.5) * 4));
+      this.spawn(position, mat, 1.3, new THREE.Vector3((Math.random() - 0.5) * 3, 2.8 + Math.random() * 1.3, (Math.random() - 0.5) * 2), 0.42);
     }
   }
 
@@ -98,10 +99,11 @@ export class Effects {
     }
   }
 
-  private spawn(position: THREE.Vector3, material: THREE.Material, life: number, vel: THREE.Vector3): void {
+  private spawn(position: THREE.Vector3, material: THREE.Material, life: number, vel: THREE.Vector3, size = 1): void {
     const slot = this.pool.find((p) => p.life <= 0);
     if (!slot) return;
     slot.life = life;
+    slot.size = size;
     slot.maxLife = life;
     slot.vel.copy(vel);
     slot.spin = (Math.random() - 0.5) * 8;
@@ -109,7 +111,7 @@ export class Effects {
     slot.mesh.position.copy(position);
     slot.mesh.position.y += 0.15;
     slot.mesh.visible = true;
-    slot.mesh.scale.setScalar(1);
+    slot.mesh.scale.setScalar(size);
   }
 }
 
@@ -119,17 +121,20 @@ export function drawSpeedLines(canvas: HTMLCanvasElement, speed: number, maxSpee
   const w = canvas.width;
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
-  const t = Math.max(0, (speed / maxSpeed - 0.62) / 0.38);
+  const { start, opacity } = RENDERING.speedLines;
+  const t = THREE.MathUtils.clamp((speed / maxSpeed - start) / (1 - start), 0, 1);
   if (t <= 0.02) return;
-  ctx.strokeStyle = `rgba(255,255,255,${0.08 + t * 0.22})`;
+  ctx.strokeStyle = `rgba(255,255,255,${t * opacity})`;
   ctx.lineWidth = 2;
   const lines = 10 + Math.floor(t * 10);
+  const now = performance.now();
+  ctx.beginPath();
   for (let i = 0; i < lines; i++) {
-    const x = ((i * 97) % w);
-    const y = ((i * 53 + performance.now() * 0.4) % h);
-    ctx.beginPath();
+    const offset = (i * 97) % (w * 0.2);
+    const x = i % 2 === 0 ? offset : w - offset;
+    const y = ((i * 53 + now * 0.4) % h);
     ctx.moveTo(x, y);
     ctx.lineTo(x + (x - w / 2) * 0.04, y + 28 + t * 40);
-    ctx.stroke();
   }
+  ctx.stroke();
 }

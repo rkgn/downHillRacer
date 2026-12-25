@@ -14,6 +14,8 @@
   --font-race-ui: "Fredoka", sans-serif;
   --font-boot: "Lilita One", "Fredoka", sans-serif;
   --text-race-timer: 28px;
+  --text-race-speed: clamp(24px, 6vmin, 34px);
+  --color-race-accent: #aee9ff;
   --text-home-counter: 6.0cqw;
   --text-home-label: 4.3cqw;
 

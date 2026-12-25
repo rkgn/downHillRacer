@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { PHYSICS } from "../config/gameplay";
+import { RENDERING } from "../config/rendering";
+import { damp } from "../shared/math";
 import { cloneScene, enableShadows, findMesh, loadGltf } from "./assets";
 
 export type RiderClip =
@@ -19,6 +22,8 @@ export type FaceName = "Determined" | "Surprised" | "Excited" | "Worried" | "Dis
 const WHEEL_NAMES = ["Wheel_FL", "Wheel_FR", "Wheel_BL", "Wheel_BR"] as const;
 const FOOT_BONES = ["FootL", "FootR", "ToeL", "ToeR"] as const;
 
+type GroundFoot = { blend: number; stride: number; lift: number; heightAt: (forward: number, lateral: number) => number };
+
 type BoardRig = {
   root: THREE.Group;
   deck: THREE.Object3D;
@@ -38,8 +43,35 @@ export class RiderView {
   private deck: THREE.Object3D | null = null;
   private blinkTimer = 1.4;
   private face: FaceName = "Determined";
-  private oneShotUntil = 0;
   private planted = false;
+  private readonly anchors = { L: new THREE.Vector3(), R: new THREE.Vector3() };
+  private readonly legs = new Map<"L" | "R", { thigh: THREE.Object3D; shin: THREE.Object3D; foot: THREE.Object3D }>();
+  private readonly ankle = new THREE.Vector3();
+  private readonly footTarget = new THREE.Vector3();
+  private readonly contactVertex = new THREE.Vector3();
+  private readonly toBoard = new THREE.Matrix4();
+  private readonly footRotation = new THREE.Quaternion();
+  private readonly parentRotation = new THREE.Quaternion();
+  private readonly hipPosition = new THREE.Vector3();
+  private readonly kneePosition = new THREE.Vector3();
+  private readonly anklePosition = new THREE.Vector3();
+  private readonly legGoal = new THREE.Vector3();
+  private readonly legDirection = new THREE.Vector3();
+  private readonly legPole = new THREE.Vector3();
+  private readonly bonePosition = new THREE.Vector3();
+  private readonly childDirection = new THREE.Vector3();
+  private readonly targetDirection = new THREE.Vector3();
+  private readonly swing = new THREE.Quaternion();
+  private readonly boneRotation = new THREE.Quaternion();
+  private readonly boneParentRotation = new THREE.Quaternion();
+  private gesturingBone: THREE.Object3D | undefined;
+  private readonly gestureBase = new THREE.Quaternion();
+  private neck: THREE.Object3D | undefined;
+  private chest: THREE.Object3D | undefined;
+  private blinkRemaining = 0;
+  private brakeBlend = 0;
+  private celebrationBlend = 0;
+  private readonly mountOffset = new THREE.Vector3();
   private deckTopLocal = 0.157;
   private readonly deckCenterLocal = new THREE.Vector3();
   private shoeMeshes: { mesh: THREE.SkinnedMesh; left: number[]; right: number[] }[] = [];
@@ -73,36 +105,105 @@ export class RiderView {
       this.actions.set(clip.name, action);
     }
     this.head = findHead(rider);
+    this.neck = rider.getObjectByName("Neck");
+    this.chest = rider.getObjectByName("Chest");
     this.play("Cruise", 0);
     this.mixer.update(0);
+    for (const side of ["L", "R"] as const) {
+      const thigh = rider.getObjectByName(`Thigh${side}`);
+      const shin = rider.getObjectByName(`Shin${side}`);
+      const foot = rider.getObjectByName(`Foot${side}`);
+      if (thigh && shin && foot) this.legs.set(side, { thigh, shin, foot });
+    }
     this.collectShoeVerts();
     this.plantOnDeck();
     this.play("Idle", 0);
     this.setFace("Determined");
   }
 
-  update(dt: number, speed: number): void {
+  update(dt: number, speed: number, contact?: GroundFoot, finish?: { place: number; elapsed: number }): void {
+    const { contactLower, contactLean, celebrateLower, poseResponse } = RENDERING.rider;
+    this.celebrationBlend = damp(this.celebrationBlend, this.currentName === "Celebrate" ? 1 : 0, poseResponse, dt);
+    if (this.rider) {
+      this.rider.position.copy(this.mountOffset);
+      if (contact) {
+        this.rider.position.y -= contactLower * contact.blend;
+        this.rider.position.x -= contactLean * contact.blend;
+      }
+      this.rider.position.y -= celebrateLower * this.celebrationBlend;
+    }
+    if (!contact) this.brakeBlend = 0;
+    this.clearGesture();
     this.mixer?.update(dt);
-    this.keepFeetOnDeck();
+    if (finish) this.finishGesture(finish.place, finish.elapsed);
+    this.keepFeetOnDeck(contact);
     const spin = (speed / 0.045) * dt;
     for (const wheel of this.wheels) wheel.rotation.x += spin;
     this.blinkTimer -= dt;
     if (this.blinkTimer <= 0) {
       this.blinkTimer = 2.2 + Math.random() * 2.4;
-      this.setBlink(1);
-      window.setTimeout(() => this.setBlink(0), 110);
+      this.blinkRemaining = 0.11;
     }
-    if (this.oneShotUntil > 0) this.oneShotUntil -= dt;
+    this.blinkRemaining = Math.max(0, this.blinkRemaining - dt);
+    this.applyFace();
+    this.setBlink(this.blinkRemaining > 0 ? 1 : 0);
   }
 
-  setSteerVisual(steer: number, tuck: number): void {
-    this.boardRoot.rotation.z = THREE.MathUtils.lerp(this.boardRoot.rotation.z, -steer * 0.22, 0.18);
-    this.boardRoot.rotation.x = THREE.MathUtils.lerp(this.boardRoot.rotation.x, tuck * 0.08, 0.16);
+  setSteerVisual(steer: number, slide: boolean, pitch: number, rampAir: boolean, dt: number): void {
+    const { roll, slideYaw, aerialTweak, poseResponse } = RENDERING.rider;
+    const rotation = this.boardRoot.rotation;
+    rotation.z = damp(rotation.z, -steer * roll, poseResponse, dt);
+    rotation.y = damp(rotation.y, steer * (slide ? slideYaw : rampAir ? aerialTweak : 0), poseResponse, dt);
+    rotation.x = damp(rotation.x, pitch, poseResponse, dt);
+    // Lift the downhill wheels back to the contact plane as the board rolls.
+    this.boardRoot.position.y = Math.abs(Math.sin(rotation.z)) * 0.12;
+  }
+
+  private finishGesture(place: number, elapsed: number): void {
+    const { nodAngle, bowAngle, response } = RENDERING.finishPose;
+    const bone = place === 3 ? this.neck : place === 4 ? this.chest : undefined;
+    if (!bone) return;
+    this.gesturingBone = bone;
+    this.gestureBase.copy(bone.quaternion);
+    const angle = place === 3 ? nodAngle * Math.sin(Math.PI * Math.min(elapsed, 1))
+      : bowAngle * (1 - Math.exp(-elapsed * response));
+    bone.rotateX(angle);
+  }
+
+  private clearGesture(): void {
+    this.gesturingBone?.quaternion.copy(this.gestureBase);
+    this.gesturingBone = undefined;
+  }
+
+  samplePush(phase: number): void {
+    this.play("Push", 0.09);
+    if (!this.current || this.currentName !== "Push") return;
+    this.current.paused = true;
+    this.current.time = phase * this.current.getClip().duration;
+  }
+
+  pushFoot(phase: number, heightAt: GroundFoot["heightAt"]): GroundFoot {
+    const { contactStart, contactEnd } = PHYSICS.launch;
+    const { pushStride, footLift } = RENDERING.rider;
+    const blend = THREE.MathUtils.smoothstep(phase, 0, contactStart)
+      * (1 - THREE.MathUtils.smoothstep(phase, contactEnd, 1));
+    const stroke = THREE.MathUtils.clamp((phase - contactStart) / (contactEnd - contactStart), 0, 1);
+    return { blend, stride: pushStride * (0.27 - stroke), lift: footLift * (1 - blend), heightAt };
+  }
+
+  brakeFoot(dt: number, heightAt: GroundFoot["heightAt"]): GroundFoot {
+    this.brakeBlend = damp(this.brakeBlend, 1, RENDERING.rider.poseResponse, dt);
+    return { blend: this.brakeBlend, stride: RENDERING.rider.brakeReach, lift: 0, heightAt };
   }
 
   resetPose(): void {
     this.boardRoot.rotation.set(0, 0, 0);
-    this.oneShotUntil = 0;
+    this.boardRoot.position.y = 0;
+    this.clearGesture();
+    this.mixer?.stopAllAction();
+    this.current = null;
+    this.currentName = "";
+    this.brakeBlend = this.celebrationBlend = 0;
     this.play("Idle", 0);
     this.mixer?.update(0);
     this.keepFeetOnDeck();
@@ -327,28 +428,19 @@ export class RiderView {
     const next = this.actions.get(name);
     if (!next) return;
     next.reset();
+    next.setEffectiveTimeScale(1);
     next.setEffectiveWeight(1);
     next.play();
     if (name === "Jump" || name === "Land" || name === "Crash" || name === "Celebrate" || name === "Push") {
       next.setLoop(THREE.LoopOnce, 1);
       next.clampWhenFinished = true;
-      this.oneShotUntil = next.getClip().duration;
     } else {
       next.setLoop(THREE.LoopRepeat, Infinity);
-      this.oneShotUntil = 0;
     }
     if (this.current && fade > 0) this.current.crossFadeTo(next, fade, false);
     else if (this.current) this.current.stop();
     this.current = next;
     this.currentName = name;
-  }
-
-  get clip(): string {
-    return this.currentName;
-  }
-
-  get busy(): boolean {
-    return this.oneShotUntil > 0.02;
   }
 
   setFace(face: FaceName): void {
@@ -423,6 +515,14 @@ export class RiderView {
     // The deck mesh rises at the kicktail. Feet stand on the flat middle, which
     // sits below the bounding-box top.
     this.deckTopLocal = this.flatDeckTop(board);
+    this.root.updateMatrixWorld(true);
+    const shoe = this.shoeContactLocal();
+    this.mountOffset.set(this.deckCenterLocal.x - shoe.x, this.deckTopLocal - shoe.minY, this.deckCenterLocal.z - shoe.z);
+    this.rider.position.copy(this.mountOffset);
+    this.root.updateMatrixWorld(true);
+    for (const [side, leg] of this.legs) {
+      board.worldToLocal(leg.foot.getWorldPosition(this.anchors[side]));
+    }
     this.planted = true;
     this.keepFeetOnDeck();
   }
@@ -450,95 +550,61 @@ export class RiderView {
     return Number.isFinite(top) ? top : this.deckTopLocal;
   }
 
-  private keepFeetOnDeck(): void {
-    if (!this.planted || !this.rider || !this.deck) return;
-    if (this.currentName === "Crash" || this.currentName === "Celebrate") return;
+  private keepFeetOnDeck(contact?: GroundFoot): void {
+    const board = this.rider?.parent;
+    if (!this.planted || !board || this.currentName === "Crash") return;
     this.root.updateMatrixWorld(true);
-    const shoe = this.shoeContactLocal();
-    if (!shoe.count) return;
-    // Rider is parented to the board, so local offsets keep the soles on the deck
-    // while the board carves, tucks, and jumps.
-    this.rider.position.x += this.deckCenterLocal.x - shoe.x;
-    this.rider.position.z += this.deckCenterLocal.z - shoe.z;
-    this.rider.position.y += this.deckTopLocal - shoe.minY;
-    this.plantRaisedFeet();
-  }
-
-  private plantRaisedFeet(): void {
-    if (!this.rider) return;
-    const soles = this.soleHeights();
-    for (const side of ["L", "R"] as const) {
-      const sole = soles[side];
+    for (const [side, leg] of this.legs) {
+      const sole = this.soleHeight(side);
       if (sole === null) continue;
-      const gap = sole - this.deckTopLocal;
-      if (gap > 0.0015) this.dropFoot(side, gap);
+      const anchor = this.anchors[side];
+      board.worldToLocal(leg.foot.getWorldPosition(this.ankle));
+      this.footTarget.set(anchor.x, this.deckTopLocal + this.ankle.y - sole, anchor.z);
+      board.localToWorld(this.footTarget);
+
+      if (contact && side === "R") {
+        const lateral = RENDERING.rider.footSide;
+        const stride = contact.stride;
+        this.contactVertex.set(lateral, 0, stride);
+        this.root.localToWorld(this.contactVertex);
+        this.contactVertex.y = contact.heightAt(stride, lateral) + this.ankle.y - sole + contact.lift;
+        this.footTarget.lerp(this.contactVertex, contact.blend);
+      }
+      leg.foot.getWorldQuaternion(this.footRotation);
+      this.solveLeg(leg.thigh, leg.shin, leg.foot, this.footTarget);
+      if (leg.foot.parent) {
+        leg.foot.parent.getWorldQuaternion(this.parentRotation);
+        leg.foot.quaternion.copy(this.parentRotation.invert().multiply(this.footRotation));
+      }
+      leg.foot.updateMatrixWorld(true);
     }
   }
 
-  private soleHeights(): { L: number | null; R: number | null } {
+  private soleHeight(side: "L" | "R"): number | null {
     const board = this.rider?.parent ?? this.boardRoot;
-    board.updateMatrixWorld(true);
-    const inv = new THREE.Matrix4().copy(board.matrixWorld).invert();
-    const vertex = new THREE.Vector3();
-    const lowest = { L: Infinity, R: Infinity };
-    const counts = { L: 0, R: 0 };
+    this.toBoard.copy(board.matrixWorld).invert();
+    let lowest = Infinity;
     for (const item of this.shoeMeshes) {
+      const indices = side === "L" ? item.left : item.right;
       item.mesh.skeleton.update();
-      item.mesh.updateMatrixWorld(true);
-      for (const side of ["L", "R"] as const) {
-        for (const index of item[side === "L" ? "left" : "right"]) {
-          item.mesh.getVertexPosition(index, vertex);
-          vertex.applyMatrix4(item.mesh.matrixWorld).applyMatrix4(inv);
-          lowest[side] = Math.min(lowest[side], vertex.y);
-          counts[side] += 1;
-        }
+      for (const index of indices) {
+        item.mesh.getVertexPosition(index, this.contactVertex);
+        this.contactVertex.applyMatrix4(item.mesh.matrixWorld).applyMatrix4(this.toBoard);
+        lowest = Math.min(lowest, this.contactVertex.y);
       }
     }
-    return {
-      L: counts.L ? lowest.L : null,
-      R: counts.R ? lowest.R : null,
-    };
-  }
-
-  private soleLocal(side: "L" | "R"): number | null {
-    return this.soleHeights()[side];
-  }
-
-  private dropFoot(side: "L" | "R", gap: number): void {
-    const thigh = this.rider?.getObjectByName(`Thigh${side}`);
-    const shin = this.rider?.getObjectByName(`Shin${side}`);
-    const foot = this.rider?.getObjectByName(`Foot${side}`);
-    const board = this.rider?.parent;
-    if (!thigh || !shin || !foot || !board) return;
-    this.root.updateMatrixWorld(true);
-    const footWorldQ = foot.getWorldQuaternion(new THREE.Quaternion());
-    const down = new THREE.Vector3(0, -1, 0).transformDirection(board.matrixWorld).normalize();
-    const target = foot.getWorldPosition(new THREE.Vector3()).addScaledVector(down, gap);
-    this.solveLeg(thigh, shin, foot, target);
-    const parentQ = foot.parent?.getWorldQuaternion(new THREE.Quaternion());
-    if (parentQ) foot.quaternion.copy(parentQ.invert().multiply(footWorldQ));
-    foot.updateMatrixWorld(true);
-    const sole = this.soleLocal(side);
-    if (sole !== null && sole - this.deckTopLocal > 0.002) {
-      const remain = sole - this.deckTopLocal;
-      const again = foot.getWorldPosition(new THREE.Vector3()).addScaledVector(down, remain);
-      const kept = foot.getWorldQuaternion(new THREE.Quaternion());
-      this.solveLeg(thigh, shin, foot, again);
-      const parent = foot.parent?.getWorldQuaternion(new THREE.Quaternion());
-      if (parent) foot.quaternion.copy(parent.invert().multiply(kept));
-      foot.updateMatrixWorld(true);
-    }
+    return Number.isFinite(lowest) ? lowest : null;
   }
 
   private solveLeg(thigh: THREE.Object3D, shin: THREE.Object3D, foot: THREE.Object3D, target: THREE.Vector3): void {
     thigh.updateMatrixWorld(true);
-    const hip = thigh.getWorldPosition(new THREE.Vector3());
-    const knee = shin.getWorldPosition(new THREE.Vector3());
-    const ankle = foot.getWorldPosition(new THREE.Vector3());
+    const hip = thigh.getWorldPosition(this.hipPosition);
+    const knee = shin.getWorldPosition(this.kneePosition);
+    const ankle = foot.getWorldPosition(this.anklePosition);
     const lenA = hip.distanceTo(knee);
     const lenB = knee.distanceTo(ankle);
-    const goal = target.clone();
-    const toTarget = goal.clone().sub(hip);
+    const goal = this.legGoal.copy(target);
+    const toTarget = this.legDirection.subVectors(goal, hip);
     let dist = toTarget.length();
     const maxLen = Math.max(0.001, lenA + lenB - 1e-4);
     const minLen = Math.abs(lenA - lenB) + 1e-4;
@@ -551,34 +617,33 @@ export class RiderView {
       dist = minLen;
       goal.copy(hip).add(toTarget);
     }
-    const dir = toTarget.clone().normalize();
-    const pole = knee.clone().sub(hip);
+    const dir = toTarget.normalize();
+    const pole = this.legPole.subVectors(knee, hip);
     pole.addScaledVector(dir, -pole.dot(dir));
     if (pole.lengthSq() < 1e-8) {
-      pole.crossVectors(dir, new THREE.Vector3(0, 0, 1));
+      pole.set(dir.y, -dir.x, 0);
       if (pole.lengthSq() < 1e-8) pole.set(1, 0, 0);
     }
     pole.normalize();
     const cosA = THREE.MathUtils.clamp((lenA * lenA + dist * dist - lenB * lenB) / (2 * lenA * dist), -1, 1);
     const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
-    const newKnee = hip.clone().addScaledVector(dir, cosA * lenA).addScaledVector(pole, sinA * lenA);
+    const newKnee = knee.copy(hip).addScaledVector(dir, cosA * lenA).addScaledVector(pole, sinA * lenA);
     this.aimChild(thigh, shin, newKnee);
     this.aimChild(shin, foot, goal);
   }
 
   private aimChild(bone: THREE.Object3D, child: THREE.Object3D, targetWorld: THREE.Vector3): void {
     bone.updateMatrixWorld(true);
-    const bonePos = bone.getWorldPosition(new THREE.Vector3());
-    const childPos = child.getWorldPosition(new THREE.Vector3());
-    const from = childPos.sub(bonePos);
-    const to = targetWorld.clone().sub(bonePos);
+    const bonePos = bone.getWorldPosition(this.bonePosition);
+    const from = child.getWorldPosition(this.childDirection).sub(bonePos);
+    const to = this.targetDirection.subVectors(targetWorld, bonePos);
     if (from.lengthSq() < 1e-10 || to.lengthSq() < 1e-10) return;
     from.normalize();
     to.normalize();
-    const swing = new THREE.Quaternion().setFromUnitVectors(from, to);
-    const worldQ = bone.getWorldQuaternion(new THREE.Quaternion());
+    const swing = this.swing.setFromUnitVectors(from, to);
+    const worldQ = bone.getWorldQuaternion(this.boneRotation);
     const next = swing.multiply(worldQ);
-    const parentQ = bone.parent?.getWorldQuaternion(new THREE.Quaternion()) ?? new THREE.Quaternion();
+    const parentQ = bone.parent?.getWorldQuaternion(this.boneParentRotation) ?? this.boneParentRotation.identity();
     bone.quaternion.copy(parentQ.invert().multiply(next));
     bone.updateMatrixWorld(true);
   }

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { PHYSICS } from "../config/gameplay";
 import type { RaceCourse } from "../race/course";
 import type { RaceHud } from "../race/hud";
 import type { RaceSim } from "../race/race";
@@ -79,15 +80,19 @@ function createDebugApi(context: DebugContext) {
       rampStart: context.course.rampStart,
     }),
     wipeout: () => {
-      context.sim.player.crashed = true;
-      context.checkEnd();
+      context.sim.recover(context.sim.player);
     },
     finish: (place: number) => {
       const player = context.sim.player;
+      player.crashed = false;
       player.finished = true;
+      player.place = place;
+      player.finishLocked = true;
+      player.finishElapsed = PHYSICS.finish.sequenceSeconds;
       player.finishTime = context.sim.time > 20 ? context.sim.time : 51.36;
       context.sim.time = player.finishTime;
       player.s = context.course.finishS + 1;
+      player.y = context.course.groundHeight(player.s, player.lat);
       context.sim.racers.forEach((racer, index) => {
         if (racer.isPlayer) return;
         if (index < place) {
@@ -95,6 +100,8 @@ function createDebugApi(context: DebugContext) {
           racer.finishTime = player.finishTime - 1;
           racer.s = context.course.finishS + 2;
         } else {
+          racer.finished = false;
+          racer.finishLocked = false;
           racer.s = player.s - 12;
         }
       });
@@ -111,6 +118,8 @@ function createDebugApi(context: DebugContext) {
       context.clearEnded();
       context.sim.player.crashed = false;
       context.sim.player.finished = false;
+      context.sim.player.finishLocked = false;
+      context.sim.player.remounting = false;
       context.sim.player.lat = 0;
       context.sim.player.latVel = 0;
       context.sim.player.s = s;

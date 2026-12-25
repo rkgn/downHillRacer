@@ -62,7 +62,9 @@ body.racing .race-stage {
 .timer-pill,
 .coin-pill,
 .place-pill,
-.star-pill {
+.star-pill,
+.speed-pill,
+.brake-btn {
   position: absolute;
   color: var(--color-text-light);
   font-family: var(--font-race-display);
@@ -162,64 +164,6 @@ body.racing .race-stage {
   background: linear-gradient(180deg, rgba(8, 18, 32, 0.02), rgba(8, 18, 32, 0.28));
   pointer-events: auto;
 }
-
-.wipeout-screen {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 0 18px 28px;
-  background: linear-gradient(180deg, rgba(70, 160, 230, 0.04), rgba(10, 20, 36, 0.12));
-}
-
-.wipeout-title {
-  margin-top: 18px;
-  align-self: center;
-  position: absolute;
-  top: 7%;
-  font-family: var(--font-race-display);
-  font-size: clamp(54px, 16vw, 78px);
-  color: #ffd23a;
-  -webkit-text-stroke: 6px #16325c;
-  paint-order: stroke fill;
-  text-shadow: 0 8px 0 #10243f;
-  transform: rotate(-4deg);
-}
-
-.wipeout-sub {
-  position: absolute;
-  top: 18%;
-  padding: 6px 14px;
-  border-radius: var(--radius-pill);
-  background: rgba(16, 32, 54, 0.82);
-  color: var(--color-text-light);
-  font-family: var(--font-race-ui);
-  font-weight: 700;
-}
-
-.wipeout-time {
-  position: absolute;
-  top: 24%;
-  color: var(--color-text-light);
-  font-family: var(--font-race-display);
-  font-size: var(--text-race-timer);
-}
-
-.retry-banner {
-  width: min(92%, 360px);
-  border: 0;
-  border-radius: var(--radius-pill);
-  padding: 16px 18px;
-  background: linear-gradient(#ffe56a, #f0b400);
-  color: #3a2400;
-  font-family: var(--font-race-display);
-  font-size: var(--text-race-timer);
-  box-shadow: 0 6px 0 #b57d00, inset 0 2px 0 rgba(255, 255, 255, 0.55);
-}
-
-.retry-ico { margin-right: 8px; }
 
 .result-card,
 .complete-card {
@@ -321,3 +265,32 @@ body.racing .race-stage {
   background: linear-gradient(#5aa7ef, #2d6fbf);
   box-shadow: 0 5px 0 #1d4d86, inset 0 2px 0 rgba(255, 255, 255, 0.35);
 }
+
+.speed-pill,
+.brake-btn {
+  bottom: calc(var(--race-hud-inset) + var(--safe-bottom));
+  background: var(--surface-race-hud);
+  border-radius: var(--radius-race-timer);
+}
+
+.speed-pill {
+  left: var(--race-hud-inset);
+  min-width: 6rem;
+  padding: 5px 12px;
+  line-height: 1;
+  font-size: var(--text-race-speed);
+  font-variant-numeric: tabular-nums;
+}
+
+.speed-unit,
+.riding-status {
+  font-family: var(--font-race-ui);
+  font-weight: 600;
+  color: var(--color-race-accent);
+  font-size: 0.75rem;
+}
+
+.riding-status { display: block; min-height: 1em; }
+.brake-btn { right: var(--race-hud-inset); min-height: 44px; padding: 0 14px; border: 0; }
+.brake-btn:active { filter: brightness(1.25); }
+.brake-btn:disabled { visibility: hidden; }

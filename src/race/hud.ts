@@ -1,4 +1,5 @@
 import { RACE_RULES } from "../config/gameplay";
+import type { Racer } from "./race";
 import { formatTime } from "../shared/math";
 
 export type HudHandlers = {
@@ -11,6 +12,9 @@ export type HudHandlers = {
 
 export class RaceHud {
   readonly root: HTMLElement;
+  readonly brakeButton: HTMLButtonElement;
+  private readonly speed: HTMLElement;
+  private readonly ridingStatus: HTMLElement;
   private readonly timer: HTMLElement;
   private readonly place: HTMLElement;
   private readonly coins: HTMLElement;
@@ -29,10 +33,18 @@ export class RaceHud {
         <div class="star-pill" id="race-stars">
           <span>★ ${formatTime(threeSeconds).slice(0, -3)}</span><span>★★ ${formatTime(twoSeconds).slice(0, -3)}</span><span>★★★ ${formatTime(oneSeconds).slice(0, -3)}</span>
         </div>
+        <div class="speed-pill">
+          <div><span id="race-speed">0</span> <span class="speed-unit">km/h</span></div>
+          <span id="riding-status" class="riding-status"></span>
+        </div>
+        <button type="button" class="brake-btn" title="Hold to brake (Shift or X)">BRAKE</button>
       </div>
       <div class="countdown" id="countdown" hidden>3</div>
       <div class="race-overlay" id="race-overlay" hidden></div>
     `;
+    this.speed = root.querySelector("#race-speed")!;
+    this.ridingStatus = root.querySelector("#riding-status")!;
+    this.brakeButton = root.querySelector(".brake-btn")!;
     this.timer = root.querySelector("#race-timer")!;
     this.place = root.querySelector("#race-place")!;
     this.coins = root.querySelector("#race-coins")!;
@@ -64,7 +76,16 @@ export class RaceHud {
     (this.root.querySelector("#race-hud") as HTMLElement).hidden = !visible;
   }
 
-  update(time: number, place: number, coins: number): void {
+  update(time: number, place: number, coins: number, racer: Racer): void {
+    // Simulation speed is metres per second.
+    const speed = String(Math.round(racer.speed * 3.6));
+    const status = racer.crashed ? "RECOVERING" : racer.finished ? "FINISHED"
+      : racer.braking === "slide" ? "SLIDE" : racer.braking === "foot" ? "BRAKING"
+      : racer.nearMiss > 0 ? "NEAR MISS" : racer.tuck ? "TUCK"
+      : racer.drafting ? "DRAFTING" : racer.boost > 0 ? "BOOST" : "";
+    if (this.speed.textContent !== speed) this.speed.textContent = speed;
+    if (this.ridingStatus.textContent !== status) this.ridingStatus.textContent = status;
+    this.brakeButton.disabled = racer.finished;
     this.timer.textContent = formatTime(time);
     this.place.textContent = `${ordinal(place)}/${this.racerCount}`;
     this.coins.textContent = String(coins);
@@ -97,20 +118,6 @@ export class RaceHud {
     this.bindTap(this.overlay.querySelector("#resume-btn")!, () => this.handlers.onResume());
     this.bindTap(this.overlay.querySelector("#quality-btn")!, () => this.handlers.onQuality());
     this.bindTap(this.overlay.querySelector("#pause-retry")!, () => this.handlers.onRetry());
-  }
-
-  showWipeout(time: number, starsNeeded: string): void {
-    this.overlay.hidden = false;
-    this.overlay.innerHTML = `
-      <div class="wipeout-screen">
-        <div class="wipeout-title">WIPEOUT!</div>
-        <div class="wipeout-sub">★☆☆ ${starsNeeded}</div>
-        <div class="wipeout-time">${formatTime(time)}</div>
-        <button type="button" class="retry-banner" id="wipe-retry"><span class="retry-ico">↻</span> TAP TO RETRY</button>
-      </div>
-    `;
-    this.bindTap(this.overlay.querySelector("#wipe-retry")!, () => this.handlers.onRetry());
-    this.bindTap(this.overlay, () => this.handlers.onRetry());
   }
 
   showLost(place: number, time: number): void {
