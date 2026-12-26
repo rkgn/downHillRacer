@@ -5,6 +5,7 @@ import {
 } from "../content/equipment";
 import { purchaseRequirements, type EquipmentAction } from "../persistence/equipment";
 import type { SaveData } from "../persistence/save";
+import type { CampaignDefinition } from "../content/levels";
 import { createBoardPreview } from "../rendering/boardPreview";
 
 type Qualification = ReturnType<typeof qualifyEquipment>;
@@ -82,6 +83,7 @@ export function initGarage(
   const back = dialog.querySelector<HTMLButtonElement>("#garage-back-button")!;
   const scroll = dialog.querySelector<HTMLElement>(".garage__scroll")!;
   let save: SaveData;
+  let campaign: CampaignDefinition | undefined;
   let selected: SkateboardId;
   let qualification: Qualification | undefined;
   let preview: ReturnType<typeof createBoardPreview> | undefined;
@@ -179,7 +181,7 @@ export function initGarage(
     const { owned, equipped } = save.equipment;
     const definition = SKATEBOARDS[selected];
     const purchased = owned[selected];
-    const requirements = purchaseRequirements(save, selected);
+    const requirements = purchaseRequirements(save, selected, campaign);
     const unlocked = requirements.every(check => check.met);
     const boardStatus = selected === equipped ? "Equipped" : purchased ? "Owned" : unlocked ? "For sale" : "Locked";
     const equippedName = SKATEBOARDS[equipped].name;
@@ -327,8 +329,9 @@ export function initGarage(
   });
 
   return {
-    setSave(next: SaveData, isFixture: boolean, raceQualification?: Qualification) {
+    setSave(next: SaveData, isFixture: boolean, raceQualification?: Qualification, nextCampaign?: CampaignDefinition) {
       save = next;
+      campaign = nextCampaign;
       qualification = raceQualification;
       fixture.hidden = !isFixture;
       if (dialog.open && !pending) render();

@@ -156,8 +156,7 @@ body.racing .race-stage {
   pointer-events: auto;
 }
 
-.result-card,
-.complete-card {
+.result-card {
   width: min(92%, 360px);
   padding: 18px 16px 16px;
   border-radius: 28px;
@@ -168,64 +167,13 @@ body.racing .race-stage {
   color: #243044;
 }
 
-.result-card h2,
-.complete-banner {
+.result-card h2 {
   margin: 0 0 8px;
   font-family: var(--font-race-display);
   font-size: 34px;
   color: #6d3ad6;
 }
 
-.lost-kicker {
-  font-family: var(--font-race-display);
-  color: #d23b3b;
-  font-size: 22px;
-}
-
-.complete-banner {
-  margin: -28px auto 10px;
-  padding: 8px 16px;
-  border-radius: var(--radius-race-timer);
-  background: linear-gradient(#9b62f0, #6d3ad6);
-  color: var(--color-text-light);
-  font-size: 26px;
-  box-shadow: 0 4px 0 #4c2499;
-}
-
-.star-row { font-size: 52px; letter-spacing: 4px; line-height: 1; }
-.big-star { color: #c5c9d1; }
-.big-star.on { color: #ffc21a; text-shadow: 0 3px 0 #c98400; }
-
-.finish-label {
-  margin-top: 6px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: #6a7380;
-}
-
-.finish-time {
-  font-family: var(--font-race-display);
-  font-size: 48px;
-  color: #1d2a3d;
-}
-
-.best-flag {
-  display: inline-block;
-  margin: 4px 0 8px;
-  padding: 4px 10px;
-  border-radius: var(--radius-pill);
-  background: #7b3fe4;
-  color: var(--color-text-light);
-  font-family: var(--font-race-display);
-}
-
-.coins-earned {
-  margin: 8px 0 12px;
-  font-family: var(--font-race-display);
-  font-size: 22px;
-}
-
-.coins-earned b { color: #d08900; }
 
 .gloss-btn {
   display: block;

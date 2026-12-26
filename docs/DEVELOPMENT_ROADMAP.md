@@ -8,9 +8,9 @@ Phase 4E implementation is complete at `5336c68`. The [project handover](PROJECT
 
 The user accepted Phase 4G.2 terrain clearance and Phase 4G.3 shared collision and rival behavior. Phase 4F adds ordered road stages, physical flight and checkpoint recovery in a two-jump unified debug variant. [Phase 4F benchmark and manual checks](STAGED_RACING.md)
 
-Requirement 18 implements per-level rival counts and podium-based star ratings on the current race. Manual HUD and results review is pending. Campaign content will use configurable unlock requirements and saved level ratings. [Race ratings and acceptance](RACING-MECHANICS.md#race-ratings-and-retry-acceptance)
+Phase 6A through 6A.3 were manually accepted. The garage and equipment systems run on the existing Alpine race and the unified debug route. [Equipment configuration, benchmarks and review](EQUIPMENT.md)
 
-Phase 6A is implemented on the existing Alpine race and unified debug route. The user visually accepted Phase 6A.1. Phase 6A.2 verifies isolated upgrade behavior and compacts the portrait garage. Phase 6A.3 proposes stronger equipment differentiation after manual feedback. Its acceptance depends on distinguishing the stock and maxed starter through ordinary racing. [Equipment configuration, benchmarks and review](EQUIPMENT.md)
+Phase 6B implements campaign selection, chapter progression and race payouts on the existing Alpine race and a six-level debug fixture. Phase 6B.1 adds animated victory and defeat using the live race scene. Review portrait results, the campaign and cross-course navigation before Phase 6C balancing. [Campaign and acceptance checklist](CAMPAIGN.md)
 
 ## Benchmark goal for one premium 60–90-second race
 Do not expand campaign content until the benchmark race is fun across repeated plays (aim for 20 playthroughs).
@@ -34,13 +34,16 @@ Do not expand campaign content until the benchmark race is fun across repeated p
 | Phase 4G.3: rival collision integrity and difficulty progression | Implemented, rendered review pending | Verify the shared contact response in play and review rival difficulty before expanding content |
 | Phase 4H: Jump and Collectible Experience | Implemented; rendered acceptance pending | Denser ground trails, three airborne trails at each existing ramp, airborne magnets, pickup feedback and existing ramp polish |
 | Phase 4I: presentation polish | Planned | Improve camera, original sounds, posters, signs and roadside details within approved asset scope |
-| Phase 5: traffic, advanced obstacles and shortcuts | Planned | Configurable dynamic hazards and transitions; no degradation of core handling |
-| Phase 6A: skateboard shop, ownership and attribute upgrades | Implemented, rendered and balance review pending | Buy, own, equip and independently upgrade boards. Verify coin progression and optional race qualification |
+| Phase 5: traffic, advanced obstacles and shortcuts | Postponed | Configurable dynamic hazards and transitions with the existing handling model |
+| Phase 6A: skateboard shop, ownership and attribute upgrades | User accepted | Buy, own, equip and independently upgrade boards. Verify coin progression and optional race qualification |
 | Phase 6A.1: premium portrait garage | Visually accepted | Live workshop preview, upgrade states and Race action |
-| Phase 6A.2: independent upgrade validation and garage sizing | Implemented, automated validation passed | Compare each upgrade in the unified route and verify the compact layout on portrait devices |
-| Phase 6A.3: perceptible equipment balance | Proposed tuning implemented, hands-on approval pending | Identify the starter presets by feel and confirm Tier 2 specialties |
+| Phase 6A.2: independent upgrade validation and garage sizing | User accepted | Compare each upgrade in the unified route and verify the compact layout on portrait devices |
+| Phase 6A.3: perceptible equipment balance | User accepted | Identify the starter presets by feel and confirm Tier 2 specialties |
+| Phase 6B: campaign progression and rewards | Implemented, manual review pending | Configurable level and chapter entry, position-based records, defeat pickups, result navigation and optional rewarded-ad foundation |
+| Phase 6B.1: animated race results | Implemented, rendered review pending | Live equipped rider and board, rank and stars, animated payout, eligible optional ads and portrait-safe actions |
+| Phase 6C: economy balancing | Planned | Validate human coin yield, upgrade pacing, race difficulty and a progression path through ordinary play |
 | Later Phase 6: cosmetics and broader economy | Planned | Configure additional shop categories after validating equipment progression |
-| Phase 7: level definitions/editor | Planned | Reusable level content with configurable rival grids and level and chapter unlock requirements |
+| Phase 7: visual level editor | Planned | Author and validate reusable courses and campaign data using the existing schemas |
 | Phase 8: 10 polished levels | Planned | Benchmark race first, then deliberate difficulty and scenery variety |
 | Phase 9: audio and effects | Planned | Licensed assets, event-linked feedback, suitable voice/landing/celebration reactions |
 | Phase 10: optimization, QA, platforms | Planned | Responsive touch/keyboard UI, representative device testing, stable builds |

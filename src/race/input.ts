@@ -12,7 +12,7 @@ export class RaceInput {
   private startX = 0;
   private dragDistance = 1;
 
-  constructor(private readonly target: HTMLElement, private readonly onSpeedBooster: () => void) {
+  constructor(private readonly target: HTMLElement, private readonly onSpeedBooster: () => void, private readonly racing: () => boolean) {
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
     window.addEventListener("blur", this.onBlur);
@@ -53,6 +53,7 @@ export class RaceInput {
   }
 
   private onKeyDown = (event: KeyboardEvent): void => {
+    if (!this.racing()) return;
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     if (key === INPUT.speedBooster && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey) {
       this.onSpeedBooster();
@@ -67,7 +68,7 @@ export class RaceInput {
   };
 
   private onPointerDown = (event: PointerEvent): void => {
-    if (this.pointerId !== null || event.button !== 0) return;
+    if (!this.racing() || this.pointerId !== null || event.button !== 0) return;
     const target = event.target;
     if (target instanceof Element && target.closest("button, .race-overlay, #race-hud")) return;
     this.pointerId = event.pointerId;

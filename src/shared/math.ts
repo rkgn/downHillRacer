@@ -29,3 +29,9 @@ export function formatTime(seconds: number): string {
   const cs = Math.floor((rem - whole) * 100);
   return `${m}:${whole.toString().padStart(2, "0")}.${cs.toString().padStart(2, "0")}`;
 }
+
+export function ordinal(place: number): string {
+  const lastTwo = place % 100;
+  const suffix = lastTwo >= 11 && lastTwo <= 13 ? "th" : (["th", "st", "nd", "rd"][place % 10] ?? "th");
+  return `${place}${suffix}`;
+}

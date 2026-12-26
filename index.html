@@ -99,14 +99,14 @@
             <path d="M24 7.5l4.2 8.5 8.6 1.3-5.4 5.2c-4.5-2.1-10.3-2.4-14.9-1.2l3.8-4.7z"
                   fill="rgba(255,255,255,0.65)"/>
           </svg>
-          <span class="hud-value" id="hud-stars">27</span>
+          <span class="hud-value" id="hud-stars">0</span>
           <span class="hud-plus">+</span>
         </button>
         <button type="button" class="hud-pill hud-pill--coins" id="hud-coins-btn" aria-label="Coins">
           <svg class="hud-icon" viewBox="0 0 48 48" aria-hidden="true">
             <use href="#coin-icon"/>
           </svg>
-          <span class="hud-value" id="hud-coins">1,245</span>
+          <span class="hud-value" id="hud-coins">0</span>
           <span class="hud-plus">+</span>
         </button>
         <button type="button" class="hud-settings" id="hud-settings-btn" aria-label="Settings">
@@ -117,7 +117,10 @@
           </svg>
         </button>
       </header>
-      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      <div class="toast" id="toast">
+        <span id="toast-message" role="status"></span>
+        <button type="button" class="locked-gate__pill" id="gate-video" hidden>Watch video</button>
+      </div>
       <section class="map-props" aria-label="Level Map">
         <div class="ridge-flag ridge-flag--1" style="left: 38.5%; top: 17.2%;">
           <svg width="22" height="28" viewBox="0 0 22 28">
@@ -131,14 +134,14 @@
             <path class="flag-cloth" d="M4 3 L18 7 L4 11.5 Z" fill="#e52b2b" stroke="#7a0e0e" stroke-width="1.2" stroke-linejoin="round"/>
           </svg>
         </div>
-        <div class="locked-gate" id="locked-gate" role="button" tabindex="0">
-          <img class="locked-gate__img" src="./home/assets/locked-gate.png" alt="Locked Stone Gate" />
-          <div class="locked-gate__pill" id="gate-label"></div>
-        </div>
+        <button type="button" class="locked-gate" id="locked-gate" aria-label="Level gate">
+          <img class="locked-gate__img" src="./home/assets/locked-gate.png" alt="" />
+        </button>
         <div class="boss-node" id="boss-node" role="button" tabindex="0" aria-label="Boss Level 10">
           <div class="boss-node__glow"></div>
           <img class="boss-node__img" src="./home/assets/boss-badge.png" alt="Boss Crown Badge" />
           <span class="boss-node__num" id="boss-num">10</span>
+          <span id="boss-stars"></span>
         </div>
         <div id="nodes-container"></div>
       </section>

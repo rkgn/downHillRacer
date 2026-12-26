@@ -2,6 +2,8 @@
 
 Open the [cinematic unified benchmark](http://127.0.0.1:4173/?debug=1&course=zones&stages=1) and select PLAY. Use [solo](http://127.0.0.1:4173/?debug=1&course=zones&stages=1&rivals=0) for repeatable approaches and [ten rivals](http://127.0.0.1:4173/?debug=1&course=zones&stages=1&rivals=10) for contact and ranking review. This route uses the normal debug race, rewards isolation and five test booster charges per retry. A speed cap below a mandatory jump's published range is ignored on this fixture so it cannot trap a rider in repeated undershoots. For a compatible capped run use [90 km/h](http://127.0.0.1:4173/?debug=1&course=zones&stages=1&maxSpeed=90).
 
+Phase 6B also reuses the same staged course in Snowline Leap and Skyline Relay. Use Snowline Leap to review a staged race reached through campaign selection and check switching back to a continuous course. [Campaign acceptance routes](CAMPAIGN.md#exact-manual-testing-urls)
+
 ## Authoring
 
 `CourseDefinition.stages` accepts a serializable `StagedRoad` with a stable course ID, deterministic seed, world origin, initial heading and ordered stages and connections. Each stage has a stable ID, environment and regular road sections. Sections define lengths, surface, geometry, grade, width, banking and boundary style. One stage and zero connections is a valid configuration. Continuous stages inherit the preceding exit position, direction and profile. An airborne connection appends a ramp to its source. That exit gives the takeoff position and direction. Forward, lateral and vertical offsets place the destination in the takeoff frame. Destination yaw is relative to that frame in radians.

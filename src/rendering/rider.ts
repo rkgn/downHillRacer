@@ -24,6 +24,7 @@ export class RiderView {
   private readonly aerialAssembly = new THREE.Group();
   readonly boardRoot = new THREE.Group();
   private mixer: THREE.AnimationMixer | null = null;
+  private readonly boardMaterials: THREE.Material[] = [];
   private actions = new Map<string, THREE.AnimationAction>();
   private readonly fadeFrom = new Map<THREE.AnimationAction, number>();
   private fadeDuration = 0;
@@ -141,6 +142,18 @@ export class RiderView {
     this.plantOnDeck();
     this.play("Idle", 0);
     this.applyFace();
+  }
+
+  dispose(): void {
+    this.root.removeFromParent();
+    this.mixer?.stopAllAction();
+    if (this.rider) this.mixer?.uncacheRoot(this.rider);
+    const skeletons = new Set<THREE.Skeleton>();
+    this.root.traverse(object => {
+      if (object instanceof THREE.SkinnedMesh) skeletons.add(object.skeleton);
+    });
+    for (const skeleton of skeletons) skeleton.dispose();
+    for (const material of this.boardMaterials) material.dispose();
   }
 
   update(dt: number, speed: number, heightAt?: (x: number, z: number) => number, finish?: { place: number; elapsed: number }): void {
@@ -631,6 +644,7 @@ export class RiderView {
           colored.color = colored.color.clone().lerp(new THREE.Color(this.tint), 0.55);
         }
         mesh.material = material;
+        this.boardMaterials.push(material);
       }
     });
     this.wheels = wheels;

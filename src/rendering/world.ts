@@ -36,7 +36,7 @@ export class RaceWorld {
     private readonly course: RaceCourse,
     private readonly quality: Quality,
     private readonly environment: EnvironmentSettings,
-    assets: AlpineAssets,
+    private readonly assets: AlpineAssets,
     private readonly fog?: THREE.Fog,
   ) {
     const lighting = environment;
@@ -79,6 +79,24 @@ export class RaceWorld {
 
   private get detail() {
     return this.quality.low ? this.environment.detail.low : this.environment.detail.high;
+  }
+
+  dispose(): void {
+    this.group.removeFromParent();
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    this.group.traverse(object => {
+      if (object instanceof THREE.InstancedMesh) object.dispose();
+      if (object instanceof THREE.Mesh) {
+        geometries.add(object.geometry);
+        for (const material of Array.isArray(object.material) ? object.material : [object.material]) materials.add(material);
+      }
+    });
+    for (const geometry of geometries) geometry.dispose();
+    for (const material of materials) material.dispose();
+    this.assets.colorMap.dispose();
+    this.assets.roughnessMap?.dispose();
+    this.sun.shadow.dispose();
   }
 
   follow(camera: THREE.Camera, focus: THREE.Vector3, s: number): void {

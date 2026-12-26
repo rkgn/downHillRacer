@@ -28,21 +28,33 @@ As of 26 December 2026. Start here when opening a new chat.
 
 ## Immediate next step
 
-The user visually accepted the Phase 6A.1 garage and reported weak equipment differences in normal races after Phase 6A.2. Review the proposed Phase 6A.3 tuning by alternating the stock and fully upgraded starter presets on the unified zones route. Judge differences in launch, steering, obstacle exit and touchdown before inspecting numbers. The Phase 6A.2 compact layout still needs portrait-device review. [Comparison URLs and tuning](EQUIPMENT.md#phase-6a3-perceptible-equipment-comparison)
+Run the Phase 6B.1 rendered results checks on `feature/racing-mechanics`. Review all four placements and the ad controls on a short portrait device, then finish a real race to check the transition from coasting. [Direct previews and manual checks](CAMPAIGN.md#direct-results-previews)
 
-Phase 4F.2 remains pending rendered acceptance. Review the two full-body rolls, foot contact, stable chase view and upright touchdown on the original staged route. [Phase 4F.2 benchmark](http://127.0.0.1:4173/?debug=1&course=zones&stages=1) · [Repeatable approaches](STAGED_RACING.md#repeatable-ramp-checks)
+## Phase 6B.1 results presentation
 
-## Phase 6A.3 perceptible equipment proposal
+- The approved mockups guided the full-screen portrait results. The implementation reuses the live finish area and equipped rider, with rank-specific treatments, earned stars, reward animation and scoped navigation. The existing campaign payout and ad claims supply the values. [Presentation and animation limits](CAMPAIGN.md#phase-6b1-animated-results)
+- The current models support the native upright celebration, a third-place nod and a disappointed idle with a bow. The visual framing, materials, readable layout and physical-device touch behavior still need user review. The direct result previews use the existing campaign debug save.
+- Twenty-nine focused regressions, standalone TypeScript and one production build passed. The font stylesheet and bundle-size warnings persist. [Verification details](CAMPAIGN.md#automated-verification)
+
+## Phase 6B implementation
+
+- The approved path-based home from `fd360f2` is restored. The map's configured markers show saved stars and launch the selected course. Production still races Alpine Level 9, and the other production markers indicate future races. Six development levels exercise the existing progression, equipment and staged-course rules. Manual portrait checks and rendered course switching are pending.
+- The old payout placed pickups inside the podium condition. The new finish transaction credits pickups on every completed run, preserves best stars and fastest time independently, and records one claim per attempt. The existing production key and board catalog carry forward. Debug campaign wallets and ad outcomes use separate save slots.
+- Optional debug ads exercise once-only race bonuses and chapter unlocking. Chapters opened by a video still enforce race qualification and later level gates. Production uses the unavailable provider. Phase 5 remains postponed. Phase 6C balancing and the Phase 7 editor remain planned. [Phase 6B configuration and acceptance](CAMPAIGN.md)
+- All 107 race tests, standalone TypeScript and one production build passed after restoring the path. Coverage includes automatic selection on returning Home, replay routing and the fixed-step development campaign. The build retained the font stylesheet and large-bundle warnings. [Automated verification](CAMPAIGN.md#automated-verification)
+- Phase 4F.2 remains pending rendered acceptance. Both full-body rolls, foot contact, stable chase view and upright touchdown are available on the original staged route. [Repeatable approaches](STAGED_RACING.md#repeatable-ramp-checks)
+
+## Phase 6A.3 perceptible equipment
 
 - The 108 km/h observation came from the common 30 m/s pad ceiling on both starter setups. The HUD converts actual simulation speed. The revised pad and near-miss ceiling now carries the board's speed gain within the authored 35 m/s bound. Wind and speed lines respond to actual pace above 108 km/h.
 - Configurable upgrade ranges widen all six starter tracks. Summit Speed has an immediate straight-line specialty and Ridge Carver an immediate cornering specialty. Course rivals retain explicit legacy profiles. Purchased boosters cap at normal board speed, and an obstacle impact still halves speed exactly once.
-- The presets `equipment=stock` and `equipment=max` use the same zones course and seeded rival field. The full zones replay improved from 53.13 to 45.29 s, and the first second of the controlled Recovery comparison improved from 16.77 to 19.74 m/s. The two presets and individual comparisons are ready for hands-on approval. [Benchmark and A/B instructions](EQUIPMENT.md#phase-6a3-perceptible-equipment-comparison)
+- The presets `equipment=stock` and `equipment=max` use the same zones course and seeded rival field. The full zones replay improved from 53.13 to 45.29 s, and the first second of the controlled Recovery comparison improved from 16.77 to 19.74 m/s. The user confirmed manual acceptance of Phase 6A through Phase 6A.3 in the Phase 6B brief. [Benchmark and A/B instructions](EQUIPMENT.md#phase-6a3-perceptible-equipment-comparison)
 
 ## Phase 6A.2 equipment and compact layout
 
 - All six attributes were compared one at a time on all three boards. Stability now attenuates rider-contact drift on the road and in cinematic flight. Recovery continues to multiply positive drive after the lateral exit, on a 1.6 s impact clock independent of contact animation. The obstacle and rail speed penalty remains exactly half per encounter.
 - The garage uses measured space between its header and footer to compact the showroom, heading and spacing while keeping 44 px upgrade controls. The center panel handles longer unlock requirements and short-screen overflow. Browsing back to an owned board resets that panel's scroll position.
-- The isolated zones fixture accepts `maxAttribute` for one maxed upgrade track. Existing catalog values, stores and progression gates continue to apply. 55 focused tests, standalone TypeScript and one production build passed. Vite retained its font stylesheet and bundle-size warnings. Compact device layout and feel await manual review. [Results and verification steps](EQUIPMENT.md#phase-6a2-independent-upgrade-measurements)
+- The isolated zones fixture accepts `maxAttribute` for one maxed upgrade track. Existing catalog values, stores and progression gates continue to apply. 55 focused tests, standalone TypeScript and one production build passed. Vite retained its font stylesheet and bundle-size warnings. The user later accepted Phase 6A.2. [Results and verification steps](EQUIPMENT.md#phase-6a2-independent-upgrade-measurements)
 
 ## Phase 6A.1 garage redesign
 
@@ -55,7 +67,7 @@ Phase 4F.2 remains pending rendered acceptance. Review the two full-body rolls, 
 
 - The branch started clean at `e3f698d` on `feature/racing-mechanics`, with Phase 4F.2 already implemented. Equipment uses the existing stock attributes and board assets. The production race keeps open equipment eligibility.
 - The Shop tab supports browsing and previewing the catalog, purchasing and equipping boards, and upgrading individual attributes with coins. Save migration retains progression, coin balance and booster stock. The equipment fixtures have isolated saves and test recommendations, hard requirements and low funds.
-- All 89 race tests passed, including eight new equipment tests and existing stunt, collision, booster and progression checks. Standalone TypeScript and one production build passed. Vite retained the existing font stylesheet and bundle-size warnings. Browser rendering and hands-on tuning remain pending. [Configuration, measured runs and debug URLs](EQUIPMENT.md)
+- All 89 race tests passed, including eight new equipment tests and existing stunt, collision, booster and progression checks. Standalone TypeScript and one production build passed. Vite retained the existing font stylesheet and bundle-size warnings. The user later accepted Phase 6A. [Configuration, measured runs and debug URLs](EQUIPMENT.md)
 
 ## Phase 4F.2 implementation and verification
 
@@ -77,7 +89,7 @@ Phase 4F.2 remains pending rendered acceptance. Review the two full-body rolls, 
 ## Requirement 18 race rating and variable rival counts
 
 - Approved and implemented on `feature/racing-mechanics`. Each course sets its rival list and can reuse the same character with distinct participant IDs. The production and benchmark lineups each contain three rivals. The live HUD shows rank, field size and the associated star rating. The first three finishers earn 3, 2 and 1 stars respectively. Fourth and lower earn 0 and lose.
-- The existing save format retains legacy stars and records. Each production attempt can improve the personal best time. A podium finish completes the level and earns the existing coin reward calculation. Map star requirements live in content, including the current 30-star boss gate. Additional campaign races and chapters remain planned.
+- The earlier map used a 30-star boss gate and a podium-only coin payout. Phase 6B replaces the map placeholders with configurable campaign entries and credits pickups after defeats. Existing map records and personal bests carry forward. [Current rules](CAMPAIGN.md)
 - All 71 tests, standalone TypeScript and the production build passed. Regressions cover a solo race through a seven-participant field, AI contact and ramp handling with additional riders, finish order, HUD ordinals, saved records, rewards and retries. Vite reported the existing runtime font stylesheet and bundle-size warnings. Rendered HUD and larger-grid gameplay await user review.
 
 - The unified debug URL accepts `&rivals=0` through `&rivals=23`. Larger fields reuse character rigs with unique IDs and staggered start rows. Four focused tests, TypeScript and one production build passed. The 11-rider grid awaits rendered review. [Manual checks](RACING-MECHANICS.md#race-ratings-and-retry-acceptance)
@@ -151,7 +163,7 @@ The approved obstacle collision rule applies to obstacle/roadside encounters; do
 ## New chat starter
 Paste the following in a new conversation within the same DownHill Racer project and provide these handover files:
 
-> Continue Downhill Racer on feature/racing-mechanics. Use GPT-6.2 Sol with at least Medium effort for geometry, collision and AI work. Read AGENTS.md, the current requirements and the handover. Review Phase 4F using the opt-in staged benchmark and its manual checklist. Preserve the approved production Alpine layout and racing mechanics. Follow AGENTS.md for visual testing, asset approval and branch rules.
+> Continue Downhill Racer on feature/racing-mechanics with GPT-6.2 Sol at Medium effort. Read AGENTS.md, the current requirements, the handover and docs/CAMPAIGN.md. Address the user's rendered Phase 6B.1 results findings on the documented debug routes. Preserve the approved Alpine race, garage and racing rules. Follow AGENTS.md for visual testing, asset approval and branch rules.
 
 ## Updating this handover
 After a meaningful milestone record date, actual branch/commit if known, implemented vs approved vs proposed, manual visual outcomes, unresolved defects, updated decisions and exactly one next action. Remove obsolete rules or annotate superseded decisions. Do not claim repository files updated unless actually edited.

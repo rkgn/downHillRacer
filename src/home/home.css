@@ -257,6 +257,9 @@ html, body {
 /* Locked Stone Gate */
 .locked-gate {
   position: absolute;
+  padding: 0;
+  border: 0;
+  background: none;
   left: 53.5%;
   top: 13.0%;
   width: 20.4cqw;
@@ -861,3 +864,18 @@ html, body {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
 }
+
+.level-node.is-locked .level-disc,
+.boss-node.is-locked .boss-node__img { filter: saturate(.35) brightness(.8); }
+.boss-node.is-locked .boss-node__glow { display: none; }
+.current-node .level-stars, #boss-stars .level-stars { top: 100%; }
+
+.locked-gate__pill { cursor: pointer; }
+.locked-gate__pill[hidden] { display: none; }
+.toast { max-width: 88%; white-space: normal; text-align: center; }
+.toast.is-visible #gate-video:not([hidden]) {
+  display: block;
+  margin: 1.25cqw auto 0;
+  pointer-events: auto;
+}
+.level-node.is-selected { z-index: 21; }

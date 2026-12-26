@@ -27,7 +27,7 @@ export const BOARD_ATTRIBUTE_KEYS = Object.keys(BOARD_ATTRIBUTES) as BoardAttrib
 type UpgradePrice = readonly number[] | Readonly<{ initial: number; growth: number }>;
 type UpgradeTrack = Readonly<{ maxTier: number; increase: number | readonly number[]; price: UpgradePrice }>;
 type BoardPrerequisite = Readonly<{ board: string; upgrades?: UpgradeTiers; fullyUpgraded?: boolean }>;
-type BoardRequirements = Readonly<{
+export type BoardRequirements = Readonly<{
   campaignLevel?: number;
   stars?: number;
   performanceRating?: number;
@@ -105,7 +105,7 @@ const catalog = {
 export type SkateboardId = keyof typeof catalog;
 export const SKATEBOARDS: Readonly<Record<SkateboardId, SkateboardDefinition>> = catalog;
 export const SKATEBOARD_IDS = Object.keys(SKATEBOARDS) as SkateboardId[];
-export type BoardSetup = Readonly<{ board: SkateboardId; attributes?: Partial<SkateboardAttributes> }>;
+export type BoardSetup = Readonly<{ board: SkateboardId; upgrades?: UpgradeTiers; attributes?: Partial<SkateboardAttributes> }>;
 export type EquipmentQualification = Readonly<{
   recommendedPR?: number;
 } & ({ mode: "soft"; minimumPR?: number } | { mode: "hard"; minimumPR: number })>;
@@ -149,8 +149,8 @@ function attributesFrom(valueFor: (attribute: BoardAttribute) => number): Skateb
   return Object.fromEntries(BOARD_ATTRIBUTE_KEYS.map(attribute => [attribute, valueFor(attribute)])) as SkateboardAttributes;
 }
 
-export function resolveBoardPerformance({ board, attributes }: BoardSetup): SkateboardAttributes {
-  const { base } = SKATEBOARDS[board];
+export function resolveBoardPerformance({ board, upgrades, attributes }: BoardSetup): SkateboardAttributes {
+  const base = upgrades ? upgradedBoard(board, upgrades).attributes : SKATEBOARDS[board].base;
   return attributesFrom(attribute => {
     const { low, high } = BOARD_RANGES[attribute];
     const value = attributes?.[attribute];
@@ -162,7 +162,7 @@ function upgradeIncrease(track: UpgradeTrack, tier: number): number {
   return typeof track.increase === "number" ? track.increase : track.increase[tier - 1];
 }
 
-export function upgradedBoard(board: SkateboardId, tiers?: UpgradeTiers): BoardSetup {
+export function upgradedBoard(board: SkateboardId, tiers?: UpgradeTiers): BoardSetup & { attributes: SkateboardAttributes } {
   const definition = SKATEBOARDS[board];
   return { board, attributes: attributesFrom(attribute => {
     const track = definition.upgrades[attribute];

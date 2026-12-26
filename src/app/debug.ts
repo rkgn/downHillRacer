@@ -21,6 +21,7 @@ type DebugContext = {
   readonly riders: ReadonlyMap<string, RiderView>;
   readonly hud: RaceHud | null;
   readonly shot: DebugShot;
+  readonly campaignFixture: boolean;
   fps: () => number;
   mode: () => string;
   beginRace: () => Promise<void>;
@@ -56,8 +57,13 @@ export class FrameDiagnostics {
   }
 }
 
-export function installDebug(context: DebugContext): void {
-  window.__DL = createDebugApi(context);
+export function installDebug(context: DebugContext): ReturnType<typeof createDebugApi> {
+  return window.__DL = createDebugApi(context);
+}
+
+export function debugResultsPlace(params: URLSearchParams): number | undefined {
+  const place = params.get("result");
+  if (params.has("debug") && params.get("campaign") === "1" && place && /^[1-4]$/.test(place)) return Number(place);
 }
 
 export function debugPlayerBoard(params: URLSearchParams): SkateboardId | undefined {
@@ -139,9 +145,19 @@ function createDebugApi(context: DebugContext) {
     wipeout: () => {
       context.sim.recover(context.sim.player);
     },
-    finish: (place: number) => {
+    finish: (place: number, pickups?: number) => {
       if (!Number.isInteger(place) || place < 1 || place > context.sim.racers.length) {
         throw new RangeError(`Finish place must be between 1 and ${context.sim.racers.length}`);
+      }
+      if (context.mode() === "win" || context.mode() === "lost") return;
+      if (context.campaignFixture) {
+        if (context.mode() !== "race" && context.mode() !== "countdown") throw new Error("Start a campaign race first.");
+        if (pickups !== undefined) {
+          if (!Number.isSafeInteger(pickups) || pickups < 0 || pickups > context.course.coins.length) {
+            throw new RangeError("Use a pickup count within this course's coin supply.");
+          }
+          context.sim.coins = pickups;
+        }
       }
       const player = context.sim.player;
       player.crashed = false;

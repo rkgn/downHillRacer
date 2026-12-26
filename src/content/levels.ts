@@ -1,10 +1,11 @@
 import type { ENVIRONMENTS } from "../config/rendering";
+import { RACE_RULES } from "../config/gameplay";
 import type { SectionedRoad } from "../race/road";
 import type { JumpTrick, StagedRoad } from "../race/stages";
 import { DEFAULT_RIVALS, type RaceGrid } from "./roster";
 import type { EnvironmentZoneDefinition } from "./environments";
 import { benchmarkCoinTrails, BENCHMARK_RAMP_TRAILS, type GroundCoinTrail, type RampCoinTrails } from "./collectibles";
-import type { EquipmentQualification } from "./equipment";
+import { SKATEBOARDS, type BoardRequirements, type EquipmentQualification, type SkateboardId } from "./equipment";
 
 export type ObstacleKind = "barrier" | "cone" | "log" | "hay" | "rock";
 
@@ -102,38 +103,71 @@ const ALPINE_COURSE = {
   rampCoinTrails: BENCHMARK_RAMP_TRAILS,
 } satisfies CourseDefinition;
 
-type LevelDefinition<Course extends CourseDefinition = CourseDefinition> = Readonly<{
+export type UnlockRequirements = Readonly<{
+  totalStars?: number;
+  chapterStars?: Readonly<{ chapterId: string; stars: number }>;
+  levelStars?: readonly Readonly<{ levelId: number; stars: number }>[];
+}>;
+
+export type RaceRewardComponent = "collected" | "podium" | "firstCompletion" | "repeat";
+
+export type RaceRewards = Readonly<{
+  perPickup: number;
+  podium: readonly [first: number, second: number, third: number];
+  firstCompletion: number;
+  repeat: number;
+  rewardedAd?: Readonly<{
+    components: readonly RaceRewardComponent[];
+    multiplier: number;
+    maximumPlace?: number;
+  }>;
+}>;
+
+export type LevelDefinition<Course extends CourseDefinition = CourseDefinition> = Readonly<{
   id: number;
+  order: number;
+  name: string;
+  chapterId: string;
   environment: keyof typeof ENVIRONMENTS;
+  setting: string;
+  preview?: string;
   course: Course;
   equipment?: EquipmentQualification;
-}>;
-
-export const PLAYABLE_LEVEL: LevelDefinition<typeof ALPINE_COURSE> = { id: 9, environment: "alpine", course: ALPINE_COURSE };
-
-type UnlockRequirements = Readonly<{ totalStars: number }>;
-
-type MapLevel = Readonly<{ id: number; x: number; y: number; seedStars: number; unlock?: UnlockRequirements; isBoss?: boolean }>;
-
-type ChapterMap = Readonly<{
   unlock?: UnlockRequirements;
-  levels: readonly MapLevel[];
-  boss: MapLevel & { readonly unlock: UnlockRequirements };
+  rewards: RaceRewards;
 }>;
 
-export const CHAPTER_MAP: ChapterMap = {
-  levels: [
-    { id: 1, x: 29.2, y: 72.6, seedStars: 3 },
-    { id: 2, x: 47.1, y: 68.3, seedStars: 3 },
-    { id: 3, x: 66.3, y: 63.9, seedStars: 3 },
-    { id: 4, x: 61.8, y: 56.8, seedStars: 3 },
-    { id: 5, x: 43.9, y: 52.0, seedStars: 3 },
-    { id: 6, x: 52.7, y: 45.5, seedStars: 2 },
-    { id: 7, x: 63.8, y: 38.4, seedStars: 2 },
-    { id: 8, x: 35.0, y: 27.6, seedStars: 1 },
-    { id: 9, x: 51.2, y: 33.4, seedStars: 0 },
-  ],
-  boss: { id: 10, x: 71.5, y: 11.2, seedStars: 0, unlock: { totalStars: 30 }, isBoss: true },
+export type ChapterDefinition = Readonly<{
+  id: string;
+  name: string;
+  requiresChapter?: string;
+  unlock?: UnlockRequirements;
+  rewardedUnlock?: boolean;
+}>;
+
+export type CampaignDefinition = Readonly<{
+  chapters: readonly ChapterDefinition[];
+  levels: readonly LevelDefinition[];
+  boardRequirements?: Readonly<Partial<Record<SkateboardId, BoardRequirements>>>;
+}>;
+
+const { finish, perStar, perPickup } = RACE_RULES.reward;
+export const ALPINE_PREVIEW = "home/assets/map-bg.jpg";
+
+export const PLAYABLE_LEVEL: LevelDefinition<typeof ALPINE_COURSE> = {
+  id: 9, order: 9, name: "Alpine Descent", chapterId: "alpine", environment: "alpine",
+  setting: "Alpine mountains", preview: ALPINE_PREVIEW, course: ALPINE_COURSE,
+  rewards: { perPickup, podium: [finish + 3 * perStar, finish + 2 * perStar, finish + perStar], firstCompletion: 0, repeat: 0 },
 };
 
-export const LEVEL_MAP: readonly MapLevel[] = [...CHAPTER_MAP.levels, CHAPTER_MAP.boss];
+export const PRODUCTION_CAMPAIGN: CampaignDefinition = {
+  chapters: [{ id: "alpine", name: "Alpine Summit" }],
+  levels: [PLAYABLE_LEVEL],
+  boardRequirements: {
+    speed: { ...SKATEBOARDS.speed.requirements, stars: 1 },
+    handling: { ...SKATEBOARDS.handling.requirements, stars: 1 },
+  },
+};
+
+// The isolated equipment fixtures retain their original map seed.
+export const EQUIPMENT_FIXTURE_STARS = [3, 3, 3, 3, 3, 2, 2, 1, 0, 0] as const;

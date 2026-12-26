@@ -2,7 +2,9 @@ import {
   BOARD_ATTRIBUTES, BOARD_ATTRIBUTE_KEYS, SKATEBOARDS, SKATEBOARD_IDS, boardRating, isBoardAttribute,
   isSkateboardId, upgradePrice, upgradedBoard, type BoardAttribute, type SkateboardId,
 } from "../content/equipment";
-import { loadSave, totalStars, withSaveLock, writeSave, type SaveData, type SaveSlot } from "./save";
+import type { CampaignDefinition } from "../content/levels";
+import { campaignProgress } from "../race/progression";
+import { campaignForSlot, loadSave, totalStars, withSaveLock, writeSave, type SaveData, type SaveSlot } from "./save";
 
 export function equippedBoard(save: SaveData) {
   const { equipped, owned } = save.equipment;
@@ -11,16 +13,16 @@ export function equippedBoard(save: SaveData) {
 
 type PurchaseRequirement = Readonly<{ label: string; met: boolean; performance?: { current: number; target: number } }>;
 
-export function purchaseRequirements(save: SaveData, board: SkateboardId): readonly PurchaseRequirement[] {
-  const requirements = SKATEBOARDS[board].requirements;
+export function purchaseRequirements(save: SaveData, board: SkateboardId, campaign: CampaignDefinition = campaignForSlot("production")): readonly PurchaseRequirement[] {
+  const requirements = campaign.boardRequirements?.[board] ?? SKATEBOARDS[board].requirements;
   if (!requirements) return [];
   const checks: PurchaseRequirement[] = [];
   const { campaignLevel, stars, performanceRating, previousBoards } = requirements;
   const { owned } = save.equipment;
   if (campaignLevel !== undefined) {
-    const reached = Math.max(0, ...Object.entries(save.levels)
-      .filter(([, progress]) => progress?.status === "current" || progress?.status === "completed")
-      .map(([id]) => Number(id)).filter(id => Number.isSafeInteger(id)));
+    const progress = campaignProgress(campaign, save);
+    const reached = progress.levels.reduce((highest, level) =>
+      progress.access.get(level.id)?.unlocked ? Math.max(highest, level.order) : highest, 0);
     checks.push({ label: `Reach Level ${campaignLevel}`, met: reached >= campaignLevel });
   }
   if (stars !== undefined) checks.push({ label: `Earn ${stars} total stars`, met: totalStars(save) >= stars });
@@ -75,7 +77,7 @@ export async function transactEquipment(slot: SaveSlot, action: EquipmentAction)
     switch (action.kind) {
       case "buy":
         if (tiers) return fail("You already own this skateboard.");
-        if (purchaseRequirements(save, board).some(check => !check.met)) return fail("Meet the board requirements to buy it.");
+        if (purchaseRequirements(save, board, campaignForSlot(slot)).some(check => !check.met)) return fail("Meet the board requirements to buy it.");
         if (coins < definition.price) return fail("You need more coins.");
         next = { ...save, coins: coins - definition.price, equipment: { ...equipment, owned: { ...equipment.owned, [board]: {} } } };
         message = `${definition.name} purchased.`;

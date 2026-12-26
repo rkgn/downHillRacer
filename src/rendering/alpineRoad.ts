@@ -282,7 +282,8 @@ function makeImportedRoad(
       geometries.push(geometry);
     }
     const merged = mergeGeometries(geometries);
-    const material = asset.replacesDeck ? surface : object.material;
+    const material = asset.replacesDeck ? surface
+      : Array.isArray(object.material) ? object.material.map(material => material.clone()) : object.material.clone();
     if (Array.isArray(material)) {
       const size = source.index?.count ?? source.getAttribute("position").count;
       for (let tile = 0; tile < count; tile++) {

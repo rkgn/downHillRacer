@@ -44,7 +44,7 @@ The six independent board attributes are maximum normal speed, acceleration, han
 - Use comparable PR calculated from actual board attributes. Level configuration supports a soft recommendation and an explicit hard minimum. Existing production Level 9 retains open equipment eligibility. Prioritize longer board lifespans and an ordinary-play progression path. Initial prices, tuning, and qualification thresholds are proposed for playtesting. [Phase 6A design and manual verification](EQUIPMENT.md)
 - Phase 6A.1 uses the approved portrait garage direction with a live skateboard on a workshop platform, six segmented upgrade rows, configured coin prices and a Race action. Player-facing qualification uses a readiness meter and guidance. The Performance Rating remains an internal balancing and eligibility metric. [Phase 6A.1 garage review](EQUIPMENT.md#phase-6a1-portrait-garage)
 - Phase 6A.2 preserves the accepted design and uses the available portrait space to show the owned-board upgrade screen. The garage center may scroll for long locked-board requirements or short viewports. Stability resists contact-related sideways drift and speed loss. Recovery improves immediate drive during and after clearance. Every attribute was verified in isolation through the race simulation. [Measured performance and responsive checks](EQUIPMENT.md#phase-6a2-independent-upgrade-measurements)
-- Phase 6A.3 acceptance requires a player to distinguish stock and maxed starter equipment through ordinary racing. Use identical full-race presets and individual upgrade comparisons. Keep bounded improvement and viable later-board specialties. The numerical proposal is implemented for manual approval. [Phase 6A.3 A/B comparisons](EQUIPMENT.md#phase-6a3-perceptible-equipment-comparison)
+- Phase 6A.3 uses bounded improvement and viable later-board specialties. The user manually accepted Phase 6A through Phase 6A.3. [Phase 6A.3 A/B comparisons](EQUIPMENT.md#phase-6a3-perceptible-equipment-comparison)
 
 ## 5. Boosters and collectibles
 ### Existing road boost pads (preserve)
@@ -81,7 +81,7 @@ Phase 6A.3 proposes a ceiling that carries board speed and the stock boost allow
 - Cosmetics (shirts, helmets, outfits, riders) and further economy categories remain future work.
 - Versioned levels, placement, difficulty, unlock rules, rewards and eventual visual editor. Ten polished levels first.
 - Immersive wheels/wind/landing/impact audio, voice reactions, celebrations and particle effects. Confirm audio asset scope before implementation. New external assets must be free CC0. Original audio may be authored with approval.
-- Optional rewarded-ad 2×/4× rewards, shields/additional boosters, and separate escape/chase/police mode are proposals; do not implement without approval. Monetization should not force ads to progress.
+- Phase 6B approves optional rewarded ads for eligible race coins and alternative chapter entry. Shields, additional boosters and a separate escape or chase mode remain proposals.
 
 ## 8. Nonfunctional and acceptance requirements
 - Reusable typed configuration with sensible module ownership; avoid speculative frameworks, hardcoded balancing or empty modules.
@@ -132,3 +132,16 @@ Plan original voice reactions, pop, wind and landing sounds, coin and magnet fee
 - The gameplay HUD shows live position, participant count and the rating associated with that position. The result shows the final place and stars. Finish time remains available for statistics, personal records and balance tuning.
 - Retries preserve the highest earned rating and track the fastest finish independently. Existing stars, records and other saved progress carry forward.
 - Keep level and chapter unlock requirements in content configuration. Use regression coverage for field sizes, final positions, scoring and retries.
+
+## 19. Phase 6B campaign progression and rewards (approved)
+
+- Use configurable level IDs, display order, course and stage data, rival grids, entry requirements and payouts. Chapters may require stars and prerequisite chapters. The development configuration starts with two chapters of three races and uses two stars on the preceding level within a chapter and seven stars across the previous chapter for the next chapter.
+- Players can preview unlocked and locked races, see best stars and chapter progress, and read entry requirements in player-facing language. A soft board requirement recommends upgrades. A hard requirement blocks entry at Play, Race, Retry and Next Level until the equipped board qualifies.
+- Every finished race pays collected coins. Configure podium, first-completion, replay and eligible video rewards independently. Persist each claim alongside the wallet and keep the highest stars and fastest time as separate records.
+- A confirmed, optional video may add eligible race coins or unlock its configured chapter. A video chapter unlock preserves earned stars and board ownership and still checks all race requirements. Ordinary play provides an alternative with no daily restrictions. Phase 6B includes the provider interface and isolated debug outcomes. Production video delivery and advertising placements are future work.
+- Preserve the existing production save and isolate development slots. The six-level debug campaign uses existing assets and routes. Production continues with Alpine Level 9. Economy balancing is reserved for Phase 6C, traffic is postponed, and the visual level editor is reserved for Phase 7. [Phase 6B configuration and acceptance](CAMPAIGN.md)
+
+## 20. Phase 6B.1 animated race results (approved)
+
+- Present the actual outcome in portrait with the equipped rider and board in the race environment. Use the existing clips and rigs, with sequential earned stars, confetti and animated payouts for podium finishes. Defeat shows the actual place, zero stars, earned coins and Retry, with a disappointed rider where supported.
+- Keep finish time and the personal best separate from positional stars. Use the settled payout. Offer Optional 2× Coins when the provider is available and a confirmed ad can add an equal amount once. Retry, Home, Upgrade and Next Level follow the existing availability and equipment gates. [Phase 6B.1 presentation and previews](CAMPAIGN.md#phase-6b1-animated-results)

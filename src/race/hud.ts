@@ -2,12 +2,13 @@ import { INPUT, POWER_UPS } from "../config/gameplay";
 import { COIN_EFFECTS } from "../config/rendering";
 import type { Racer } from "./race";
 import type { TrackSample } from "./course";
-import { formatTime } from "../shared/math";
+import { formatTime, ordinal } from "../shared/math";
 import { starsForPlace } from "./scoring";
+import { RaceResults, type RaceResultView } from "./results";
 
 export type HudHandlers = {
   onRetry: () => void;
-  onNext: () => void;
+  onHome: () => void;
   onPause: () => void;
   onResume: () => void;
   onQuality: () => void;
@@ -25,12 +26,13 @@ export class RaceHud {
   private coinPulse?: Animation;
   private readonly countdown: HTMLElement;
   private readonly overlay: HTMLElement;
+  results?: RaceResults;
   private readonly booster: HTMLButtonElement;
   private readonly boosterQuantity: HTMLElement;
   private readonly magnetTimer: HTMLElement;
   private readonly roadReadout: HTMLElement | null;
 
-  constructor(root: HTMLElement, private readonly handlers: HudHandlers, private readonly racerCount: number, showRoadReadout = false) {
+  constructor(root: HTMLElement, private readonly handlers: HudHandlers, private racerCount: number, showRoadReadout = false) {
     this.root = root;
     root.innerHTML = `
       <div class="race-hud" id="race-hud">
@@ -103,6 +105,10 @@ export class RaceHud {
 
   setHudVisible(visible: boolean): void {
     (this.root.querySelector("#race-hud") as HTMLElement).hidden = !visible;
+  }
+
+  setRacerCount(count: number): void {
+    this.racerCount = count;
   }
 
   updateRoad(name: string, { halfWidth, tangent, crossfall }: TrackSample): void {
@@ -182,8 +188,11 @@ export class RaceHud {
   }
 
   hideOverlay(): void {
+    this.results?.dispose();
+    this.results = undefined;
     this.overlay.hidden = true;
     this.overlay.innerHTML = "";
+    this.overlay.classList.remove("race-overlay--result");
   }
 
   showPause(low: boolean): void {
@@ -200,53 +209,16 @@ export class RaceHud {
     this.bindTap(this.overlay.querySelector("#resume-btn")!, () => this.handlers.onResume());
     this.bindTap(this.overlay.querySelector("#quality-btn")!, () => this.handlers.onQuality());
     this.bindTap(this.overlay.querySelector("#pause-retry")!, () => this.handlers.onRetry());
-    this.bindTap(this.overlay.querySelector("#pause-map")!, () => this.handlers.onNext());
+    this.bindTap(this.overlay.querySelector("#pause-map")!, () => this.handlers.onHome());
   }
 
-  showLost(place: number, time: number, best: boolean): void {
-    this.overlay.hidden = false;
-    this.overlay.innerHTML = `
-      <div class="result-card lost-card">
-        <div class="lost-kicker">RACE LOST</div>
-        <h2>${ordinal(place)} PLACE</h2>
-        <p>0 stars. Finish in the top 3 to complete the level.</p>
-        <div class="finish-time">${formatTime(time)}</div>
-        ${best ? `<div class="best-flag">NEW BEST TIME</div>` : ""}
-        <button type="button" class="gloss-btn gloss-btn--green" id="lost-retry">RETRY</button>
-        <button type="button" class="gloss-btn gloss-btn--blue" id="lost-map">BACK TO MAP</button>
-      </div>
-    `;
-    this.bindTap(this.overlay.querySelector("#lost-retry")!, () => this.handlers.onRetry());
-    this.bindTap(this.overlay.querySelector("#lost-map")!, () => this.handlers.onNext());
-  }
-
-  showWin(levelId: number, place: number, time: number, stars: number, coins: number, best: boolean): void {
-    this.overlay.hidden = false;
-    const starHtml = [1, 2, 3].map((n) => `<span class="big-star ${n <= stars ? "on" : ""}">★</span>`).join("");
-    this.overlay.innerHTML = `
-      <div class="complete-card">
-        <div class="complete-banner">LEVEL ${levelId} COMPLETE</div>
-        <div class="star-row" role="img" aria-label="${stars} of 3 stars">${starHtml}</div>
-        <div class="finish-label">${ordinal(place)} PLACE</div>
-        <div class="finish-time">${formatTime(time)}</div>
-        ${best ? `<div class="best-flag">NEW BEST TIME</div>` : ""}
-        <div class="coins-earned">COINS EARNED <b>+${coins}</b></div>
-        <button type="button" class="gloss-btn gloss-btn--green next-btn" id="next-btn">NEXT →</button>
-        <button type="button" class="gloss-btn gloss-btn--blue" id="win-retry">↻ RETRY</button>
-      </div>
-    `;
-    this.bindTap(this.overlay.querySelector("#next-btn")!, () => this.handlers.onNext());
-    this.bindTap(this.overlay.querySelector("#win-retry")!, () => this.handlers.onRetry());
+  showResult(view: RaceResultView): void {
+    if (this.results) this.results.show(view);
+    else this.results = new RaceResults(this.overlay, view, this.handlers);
   }
 }
 
 function signedDecimal(value: number): string {
   const rounded = Math.round(value * 10) / 10;
   return `${rounded > 0 ? "+" : ""}${rounded.toFixed(1)}`;
-}
-
-function ordinal(place: number): string {
-  const lastTwo = place % 100;
-  const suffix = lastTwo >= 11 && lastTwo <= 13 ? "th" : (["th", "st", "nd", "rd"][place % 10] ?? "th");
-  return `${place}${suffix}`;
 }

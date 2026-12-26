@@ -61,8 +61,10 @@ Snapshot: 25 December 2026. Verify current interfaces before changing their call
 ## Race rating and progression
 
 - `RaceSim.rank()` orders the entire field and the fixed step locks each finisher's place. `src/race/scoring.ts` maps place to stars for the HUD and result. This calculation is independent of field size and elapsed time.
-- `Game.checkEnd()` retains the highest stars and lowest finish time per level using the existing save key and fields. The player result uses stars from that attempt while the map uses the saved maximum.
-- `src/content/levels.ts` defines star requirements for chapter and level unlocks. The current boss gate uses 30 total stars. The home screen derives gate eligibility from saved progress. Campaign routing beyond the playable level remains planned.
+- `src/content/levels.ts` owns serializable campaign and reward definitions alongside `CourseDefinition`. `src/content/campaignTest.ts` composes existing courses and roster settings into the six-level development fixture. The level ID is a save key and the level order controls navigation. The course-level grid resolves rival count, upgrades and driving profiles.
+- `src/race/progression.ts` derives chapter totals and evaluates independently authored requirements. `src/race/rewards.ts` calculates the payout. `src/persistence/campaign.ts` settles attempts and claims under the existing save lock with the wallet, best stars, times and unlocks in one write.
+- `Game.beginRace()` receives the selected ID from Play or the garage and runs the same eligibility check used by Retry and Next Level. A course change prepares the world and riders, then swaps them into the existing renderer and updates the HUD field size. Course-owned resources are disposed and rider asset caches supply the shared models. The current race result uses its own stars and the campaign uses the saved maximum.
+- `src/app/rewardedAds.ts` defines the provider contract. Campaign debug profiles select deterministic outcomes. The production provider reports unavailable. Claim eligibility is checked again inside the save lock after a provider confirms completion. [Campaign implementation and acceptance](CAMPAIGN.md)
 
 ## Phase 4F staged roads
 
@@ -78,7 +80,7 @@ Snapshot: 25 December 2026. Verify current interfaces before changing their call
 - `RaceWorld` batches the original coin geometry into cullable instances by course station. `Effects` draws attraction tails together and batches pickup sparks in a fixed-size instance pool. Magnet feedback and camera framing read simulation state. The rider uses its native clips, the existing foot solver, and pose-only preparation and impact compression.
 
 ## Known historical debt (verify current status before tackling)
-- Home map initially routed all PLAY actions to level 9; scalable level routing/progression deferred.
+- Phase 6B replaced the old fixed-map Play action with selected-level routing.
 - Save validation, asset cache lifecycle, listener/renderer teardown were reported open in the architecture pass.
 - Vite public font stylesheet runtime warning and JS chunk >500 kB were reported; not immediate blockers.
 - Check grab silhouettes, shoe contact, replant timing and rail clearance in motion on each rig.
