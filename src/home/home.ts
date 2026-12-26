@@ -1,4 +1,4 @@
-import { BOSS_GATE_STARS, LEVEL_MAP, PLAYABLE_LEVEL } from "../content/levels";
+import { CHAPTER_MAP, LEVEL_MAP, PLAYABLE_LEVEL } from "../content/levels";
 import { defaultSave, totalStars, type SaveData } from "../persistence/save";
 
 type HomeTab = 'boards' | 'daily' | 'shop';
@@ -9,6 +9,7 @@ type HomeLevel = {
   y: number;
   stars: number;
   maxStars: number;
+  starsNeeded: number;
   status: 'completed' | 'current' | 'locked';
   isBoss?: boolean;
 };
@@ -18,6 +19,7 @@ export type HomeState = {
   coins: number;
   currentLevel: number;
   selectedLevel: number;
+  gateLevel: number;
   gateRequiredStars: number;
   activeTab: HomeTab;
   levels: HomeLevel[];
@@ -68,6 +70,7 @@ export function initHome(initialState: HomeState): HomeScreen {
     requireElement('hud-stars').textContent = state.totalStars.toLocaleString('en-US');
     requireElement('hud-coins').textContent = state.coins.toLocaleString('en-US');
     requireElement('gate-label').textContent = `${state.gateRequiredStars} stars needed`;
+    requireElement('locked-gate').setAttribute('aria-label', `Gate for Level ${state.gateLevel}, ${state.gateRequiredStars} stars needed`);
   }
 
   function renderNodes() {
@@ -137,12 +140,19 @@ export function initHome(initialState: HomeState): HomeScreen {
     state.selectedLevel = levelId;
     renderNodes();
     console.log('[DownhillHome] selectLevel', levelId, lvl);
-    showToast(levelId === state.currentLevel ? `Level ${levelId} — Ready to race!` : `Selected Level ${levelId} (${lvl.stars}/3 stars)`);
+    showToast(lvl.starsNeeded > 0 ? `Collect ${lvl.starsNeeded} more stars to unlock Level ${levelId}.`
+      : levelId === state.currentLevel ? `Level ${levelId} — Ready to race!` : `Selected Level ${levelId} (${lvl.stars}/3 stars)`);
     home.onSelectLevel?.(levelId, lvl);
   }
 
   function setupInteractions() {
     requireElement('play-btn').addEventListener('click', () => {
+      const locked = state.levels.find(level => level.id === state.selectedLevel && level.starsNeeded > 0)
+        ?? state.levels.find(level => level.id === PLAYABLE_LEVEL.id && level.starsNeeded > 0);
+      if (locked) {
+        showToast(`Collect ${locked.starsNeeded} more stars to unlock Level ${locked.id}.`);
+        return;
+      }
       console.log('[DownhillHome] PLAY level', state.selectedLevel);
       showToast(`Starting Level ${state.selectedLevel}...`);
       home.onPlay?.(state.selectedLevel);
@@ -150,7 +160,7 @@ export function initHome(initialState: HomeState): HomeScreen {
 
     requireElement('boss-node').addEventListener('click', () => {
       const needed = Math.max(0, state.gateRequiredStars - state.totalStars);
-      showToast(needed > 0 ? `Boss Level 10 locked — need ${needed} more stars` : 'Boss Level 10 unlocked!');
+      showToast(needed > 0 ? `Boss Level ${state.gateLevel} locked — need ${needed} more stars` : `Boss Level ${state.gateLevel} unlocked!`);
     });
 
     requireElement('locked-gate').addEventListener('click', () => {
@@ -247,25 +257,30 @@ export function initHome(initialState: HomeState): HomeScreen {
 }
 
 export function homeStateFromSave(data: SaveData): HomeState {
-  const levels = LEVEL_MAP.map(({ id, x, y, isBoss }) => {
+  const stars = totalStars(data);
+  const chapterStars = CHAPTER_MAP.unlock?.totalStars ?? 0;
+  const levels = LEVEL_MAP.map(({ id, x, y, isBoss, unlock }) => {
     const progress = data.levels[String(id)] ?? defaultSave().levels[String(id)];
+    const starsNeeded = Math.max(0, chapterStars - stars, (unlock?.totalStars ?? 0) - stars);
     return {
       id,
       x,
       y,
       stars: progress.stars,
       maxStars: 3,
-      status: progress.status,
+      starsNeeded,
+      status: starsNeeded > 0 ? "locked" as const : progress.status,
       isBoss: isBoss === true,
     };
   });
   const current = levels.find((level) => level.status === "current")?.id ?? PLAYABLE_LEVEL.id;
   return {
-    totalStars: totalStars(data),
+    totalStars: stars,
     coins: data.coins,
     currentLevel: current,
     selectedLevel: current,
-    gateRequiredStars: BOSS_GATE_STARS,
+    gateLevel: CHAPTER_MAP.boss.id,
+    gateRequiredStars: Math.max(chapterStars, CHAPTER_MAP.boss.unlock.totalStars),
     activeTab: "boards",
     levels,
   };

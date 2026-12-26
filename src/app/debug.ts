@@ -73,6 +73,13 @@ export function debugRaceSpeedLimit(params: URLSearchParams): number | undefined
   if (speed > 0 && speed <= PHYSICS.speed.maximum) return speed;
 }
 
+export function debugRivalCount(params: URLSearchParams): number | undefined {
+  const value = params.get("rivals");
+  if (!params.has("debug") || params.get("course") !== "zones" || value === null || !/^\d+$/.test(value)) return;
+  const count = Number(value);
+  if (Number.isSafeInteger(count)) return count;
+}
+
 function createDebugApi(context: DebugContext) {
   return {
     fps: () => context.fps(),
@@ -89,7 +96,9 @@ function createDebugApi(context: DebugContext) {
       racers: context.sim.racers.map((racer) => {
         const pose = context.sim.worldOf(racer);
         const road = context.course.sample(racer.s).position;
-        return { id: racer.id, board: racer.board, speed: racer.speed, s: racer.s, lat: racer.lat, crashed: racer.crashed, finished: racer.finished, x: +pose.position.x.toFixed(2), z: +pose.position.z.toFixed(2), roadX: +road.x.toFixed(2), roadZ: +road.z.toFixed(2) };
+        return { id: racer.id, board: racer.board, speed: racer.speed, s: racer.s, lat: racer.lat,
+          crashed: racer.crashed, finished: racer.finished, place: racer.place, finishTime: racer.finished ? racer.finishTime : null,
+          x: +pose.position.x.toFixed(2), z: +pose.position.z.toFixed(2), roadX: +road.x.toFixed(2), roadZ: +road.z.toFixed(2) };
       }),
       length: context.course.length,
       sections: context.course.sections.map(({ id, start, end, surface, boundary }) => ({ id, start, end, surface, boundary })),
@@ -97,6 +106,10 @@ function createDebugApi(context: DebugContext) {
       environmentTransitions: context.course.environments?.transitions.map(({ start, end }) => ({ start, end })),
       rampStart: context.course.rampStart,
       rampEnd: context.course.rampEnd,
+      ramps: context.course.ramps.map(({ start, end, advanced }) => ({ id: advanced?.id ?? "straight-ramp", start, end, advanced })),
+      gaps: context.course.gaps.map(({ start, end, rampStart, checkpoint, definition }) => ({
+        from: definition.from, to: definition.to, start, end, rampStart, checkpoint, speed: definition.speed,
+      })),
       pickups: {
         coins: context.course.coins.length, collected: context.sim.coins,
         airborneCoins: context.course.coins.filter(coin => coin.airborne).length,
@@ -108,9 +121,14 @@ function createDebugApi(context: DebugContext) {
       context.sim.recover(context.sim.player);
     },
     finish: (place: number) => {
+      if (!Number.isInteger(place) || place < 1 || place > context.sim.racers.length) {
+        throw new RangeError(`Finish place must be between 1 and ${context.sim.racers.length}`);
+      }
       const player = context.sim.player;
       player.crashed = false;
       player.finished = true;
+      player.gapFlight = undefined;
+      player.air = player.rampAir = false;
       player.place = place;
       player.finishLocked = true;
       player.finishElapsed = PHYSICS.finish.sequenceSeconds;
@@ -123,11 +141,15 @@ function createDebugApi(context: DebugContext) {
         if (racer.isPlayer) return;
         if (index < place) {
           racer.finished = true;
+          racer.finishLocked = true;
+          racer.place = index;
           racer.finishTime = player.finishTime - 1;
           racer.s = context.course.finishS + 2;
         } else {
           racer.finished = false;
           racer.finishLocked = false;
+          racer.place = index + 1;
+          racer.finishTime = 0;
           racer.s = player.s - 12;
         }
       });
@@ -141,6 +163,7 @@ function createDebugApi(context: DebugContext) {
       return { board: view?.boardRoot.rotation.y, rider: rider?.rotation.y, kids: view?.boardRoot.children.map((c) => c.type + ":" + c.name) };
     },
     skipTo: (s: number, speed?: number, lat = 0) => {
+      if (context.course.gapAt(s)) throw new RangeError("Select a station on a road stage");
       context.clearEnded();
       context.sim.player.crashed = false;
       context.sim.player.finished = false;
@@ -148,6 +171,9 @@ function createDebugApi(context: DebugContext) {
       context.sim.player.remounting = false;
       context.sim.player.lat = lat;
       context.sim.player.s = s;
+      context.sim.player.nextGap = context.course.gaps.filter(gap => gap.end <= s).length;
+      context.sim.player.gapFlight = undefined;
+      context.sim.player.air = context.sim.player.rampAir = false;
       context.sim.player.y = context.course.groundHeight(s, lat);
       if (speed !== undefined) {
         context.sim.player.speed = Math.min(speed, context.sim.maxRaceSpeed ?? Infinity);

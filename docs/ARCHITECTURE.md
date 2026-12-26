@@ -40,7 +40,7 @@ Snapshot: 25 December 2026. Verify current interfaces before changing their call
 
 - `src/race/race.ts` resolves swept rider contact inside the fixed step. Position correction respects fences and obstacles. Ramp and finish processing uses the corrected movement. Obstacle clearance and the stability-scaled rider penalty each track their own encounters.
 - `src/rendering/rider.ts` samples Jump and Land one-shots from simulation timers. The ramp surface uses the shared course height and the rider view solves deck contact.
-- `src/app/game.ts` selects the full-race zones fixture from `src/content/roadDebug.ts`. `src/app/debug.ts` parses the optional speed cap and exposes diagnostics. The normal race and HUD handle all four riders and test booster stock. Debug rewards and inventory spending are isolated from production saves.
+- `src/app/game.ts` selects the full-race zones fixture from `src/content/roadDebug.ts`. `src/app/debug.ts` parses the optional speed cap and exposes diagnostics. The normal race and HUD use the fixture's configured participants and test booster stock. Debug rewards and inventory spending are isolated from production saves.
 
 ## Phase 4G
 
@@ -55,15 +55,23 @@ Snapshot: 25 December 2026. Verify current interfaces before changing their call
 
 ## Phase 4G.3 race grids and contact
 
-- `CourseDefinition.raceGrid` resolves the player and individual rivals in `RaceSim`. Character identity selects the existing rig. Board ID selects the asset and base attributes. Optional attribute overrides feed the same player and rival physics. `Game` loads views from the resolved participants.
+- `CourseDefinition.raceGrid` resolves the player and the full rivals list in `RaceSim`. Each participant has a unique ID used by events, contact tracking and views. Several entries can share a character rig. Board ID selects the asset and base attributes. Optional attribute overrides feed the same player and rival physics. `Game` loads views from the resolved participants.
 - Obstacle sweeps use world-space movement and the rider's changing heading. Rider separation checks hazard clearance at the same predicted elevation as normal movement. Finish coasting uses the shared hazard sweep. Bump events identify obstacle, boundary or rider contact for diagnostics.
 
-## Planned Phase 4 extensions
+## Race rating and progression
+
+- `RaceSim.rank()` orders the entire field and the fixed step locks each finisher's place. `src/race/scoring.ts` maps place to stars for the HUD and result. This calculation is independent of field size and elapsed time.
+- `Game.checkEnd()` retains the highest stars and lowest finish time per level using the existing save key and fields. The player result uses stars from that attempt while the map uses the saved maximum.
+- `src/content/levels.ts` defines star requirements for chapter and level unlocks. The current boss gate uses 30 total stars. The home screen derives gate eligibility from saved progress. Campaign routing beyond the playable level remains planned.
+
+## Phase 4F staged roads
 
 - Keep typed road sections and environment zones independently reorderable and reusable by the future editor. Continue to share geometry queries across rendering, contact, AI, terrain placement, barriers and camera. Preserve the approved Alpine baseline.
-- Represent disconnected takeoff and landing geometry explicitly. Simulation owns flight, progress and race state. Missed-jump outcomes, air steering and safe trajectory rules require approval before implementation.
+- `src/race/stages.ts` compiles typed stage and connection data into existing road sections, flight frames and an environment timeline. `RaceSim` owns world-space flight and the next validated gap. Equivalent station progress feeds existing ranking and the HUD. `RaceCourse` supplies the clearance corridor and reference pickups. [Stage geometry and data contracts](STAGED_RACING.md)
 
 ## Jump and Collectible Experience
+
+- Phase 4F.2 compiles connected ramp footprints and surface profiles in `RaceCourse`. The rider uses the matched ramp for takeoff and the renderer uses the same surface for its mesh. The simulation supplies the airtime estimate and eligible ramp type. `RiderView` rolls a shared presentation parent for full-body stunts and rotates the deck independently for flips. [Ramp configuration and verification](STAGED_RACING.md#phase-4f2-advanced-ramps)
 
 - `src/content/collectibles.ts` defines reusable ground and ramp trail data. Ground offsets use fractions of usable paved width. Ramp samples use takeoff offsets in metres and seconds along a neutral reference flight. Course compilation clips placement to road clearance, checks obstacles, and uses the same ramp impulse calculation as the simulation.
 - `RaceCourse` indexes static pickup positions by world X/Z cell. `RaceSim` checks candidate pickup heights in 3D and updates only the active attraction list outside the static query. A single claim records the pickup and emits its reward event. Expiry stops new acquisitions while existing pulls finish.

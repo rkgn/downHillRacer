@@ -41,6 +41,9 @@ export const TRICKS = {
   grab: { start: 0.17, hold: 0.43, release: 0.58, ready: 0.83, compress: 0.095,
     wristOut: 0.035, fingerClearance: 0.008, elbowBend: 0.92, headCounter: 0.35,
     rearFold: -0.2, leadFold: 0.75, elbowSweep: 0.65 },
+  cinematicGrab: { reachStart: 0.24, heldAt: 0.66, releaseBefore: 0.55, readyBefore: 0.29,
+    balanceOut: 0.19, balanceUp: 0.1 },
+  bodyRoll: { minimumSeconds: 1.02, start: 0.12, complete: 0.74, crouch: 0.08 },
   flip: { start: 0.14, rollStart: 0.3, flickEnd: 0.52, rollEnd: 0.68, catch: 0.82,
     drop: 0.105, lift: 0.14, flick: 0.105, bodyLift: 0.065 },
 } as const;

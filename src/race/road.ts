@@ -48,12 +48,11 @@ export type TrackSample = {
   crossfall: number;
 };
 
-export function compileRoad(road: SectionedRoad) {
+export function compileRoad(road: SectionedRoad, heading = 0, start = 0) {
   const origin = new THREE.Vector3(...road.origin);
   const ids = new Set<string>();
-  let heading = 0;
-  let start = 0;
   let entry = road.initial;
+  if (![...road.origin, heading, start].every(Number.isFinite)) throw new Error("Invalid road origin");
   if (!road.sections.length) throw new Error("A sectioned road requires at least one section");
   validateProfile(entry);
   return road.sections.map((section) => {

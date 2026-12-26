@@ -16,6 +16,7 @@ type CoinView = { coin: CoinPickup; yaw: number; previous: THREE.Vector3; taken:
 export class RaceWorld {
   readonly group = new THREE.Group();
   readonly sun: THREE.DirectionalLight;
+  readonly terrainHeight: (x: number, z: number) => number;
   private readonly hemi: THREE.HemisphereLight;
   private readonly ambient: THREE.AmbientLight;
   private readonly sky: THREE.Mesh;
@@ -62,12 +63,13 @@ export class RaceWorld {
     this.sky = this.makeSky();
     const shadows = !quality.low;
     const terrain = makeAlpineTerrain(course, this.detail.terrainSegments, shadows);
+    this.terrainHeight = terrain.height;
     this.scenery = makeAlpineScenery(course, assets, this.detail, shadows, terrain.height);
     this.group.add(this.sky, this.makeClouds());
     if (!course.environments) this.group.add(makeAlpineMountains(course, assets.peak));
     this.group.add(terrain.group, makeAlpineRoad(course, assets, shadows, terrain.height));
     this.group.add(makeAlpineFences(course, assets, shadows), this.scenery);
-    if (course.definition.ramp) this.group.add(this.makeRamp());
+    if (course.ramps.length) this.group.add(this.makeRamp());
     this.group.add(this.makeStartFinish());
     this.group.add(this.makeObstacles());
     this.group.add(this.makeBoosts());
@@ -232,36 +234,37 @@ export class RaceWorld {
 
   private makeRamp(): THREE.Group {
     const group = new THREE.Group();
-    const ramp = this.course.definition.ramp;
-    if (!ramp) return group;
     const wood = new THREE.MeshStandardMaterial({ color: 0xc4894a, roughness: 0.72 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x8d5a2b, roughness: 0.8 });
-    const end = this.course.sample(this.course.rampEnd);
-    const length = this.course.rampEnd - this.course.rampStart;
-    const thickness = 0.16;
-    const edgeMiddle = (ramp.flatHalfWidth + ramp.halfWidth) / 2;
-    const offsets = [-ramp.halfWidth, -edgeMiddle, -ramp.flatHalfWidth, 0, ramp.flatHalfWidth, edgeMiddle, ramp.halfWidth];
-    const columns = offsets.length - 1;
-    const geometry = new THREE.BoxGeometry(2, thickness, length, columns, 1, Math.ceil(length / 0.12));
-    const vertices = geometry.attributes.position;
-    for (let i = 0; i < vertices.count; i++) {
-      const lat = offsets[Math.round((vertices.getX(i) + 1) * columns / 2)];
-      const s = THREE.MathUtils.clamp(this.course.rampStart + length / 2 + vertices.getZ(i),
-        this.course.rampStart, this.course.rampEnd);
-      const point = this.course.worldPosition(s, lat);
-      const height = ALPINE_ART.road.height + this.course.rampLift(s, lat) + 0.002;
-      vertices.setXYZ(i, point.x, point.y + height + vertices.getY(i) - thickness / 2, point.z);
-    }
-    geometry.computeVertexNormals();
-    const deck = new THREE.Mesh(geometry, wood);
-    deck.castShadow = !this.quality.low;
-    deck.receiveShadow = true;
-    group.add(deck);
-    for (const side of [-1, 1]) {
-      const support = new THREE.Mesh(new THREE.BoxGeometry(0.18, this.course.rampHeight, 0.18), dark);
-      support.position.copy(end.position).addScaledVector(end.normal, side * 2.2);
-      support.position.y += this.course.rampHeight * 0.5;
-      group.add(support);
+    for (const ramp of this.course.ramps) {
+      const { shape, start, end } = ramp;
+      const { length, halfWidth, flatHalfWidth } = shape;
+      const thickness = 0.16;
+      const edgeMiddle = (flatHalfWidth + halfWidth) / 2;
+      const offsets = [-halfWidth, -edgeMiddle, -flatHalfWidth, 0, flatHalfWidth, edgeMiddle, halfWidth];
+      const columns = offsets.length - 1;
+      const geometry = new THREE.BoxGeometry(2, thickness, length, columns, 1, Math.ceil(length / 0.12));
+      const vertices = geometry.attributes.position;
+      for (let i = 0; i < vertices.count; i++) {
+        const s = THREE.MathUtils.clamp(start + length / 2 + vertices.getZ(i), start, end);
+        const lat = this.course.rampCenter(ramp, s) + offsets[Math.round((vertices.getX(i) + 1) * columns / 2)];
+        const point = this.course.worldPosition(s, lat);
+        const height = ALPINE_ART.road.height + this.course.rampSurface(ramp, s, lat) + 0.002;
+        vertices.setXYZ(i, point.x, point.y + height + vertices.getY(i) - thickness / 2, point.z);
+      }
+      geometry.computeVertexNormals();
+      const deck = new THREE.Mesh(geometry, wood);
+      deck.name = ramp.advanced?.id ?? "straight-ramp";
+      deck.castShadow = !this.quality.low;
+      deck.receiveShadow = true;
+      group.add(deck);
+      for (const side of [-1, 1]) {
+        const lat = this.course.rampCenter(ramp, end) + side * (ramp.advanced ? flatHalfWidth * 0.9 : 2.2);
+        const height = ramp.advanced ? this.course.rampSurface(ramp, end, lat) : shape.height;
+        const support = new THREE.Mesh(new THREE.BoxGeometry(0.18, height, 0.18), dark);
+        support.position.copy(this.course.worldPosition(end, lat, height / 2));
+        group.add(support);
+      }
     }
     return group;
   }

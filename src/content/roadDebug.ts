@@ -1,11 +1,12 @@
-import type { CourseDefinition } from "./levels";
+import type { AdvancedRampDefinition, CourseDefinition } from "./levels";
 import type { RoadSectionDefinition } from "../race/road";
 import type { EnvironmentZoneDefinition } from "./environments";
+import { compileStages, type StagedRoad } from "../race/stages";
 import bridgeRail from "../assets/alpine/bridge-rail.glb?url";
 import { POWER_UP_TEST_COURSE } from "./powerUpTest";
 import { ALPINE_ART } from "../config/rendering";
 import { BENCHMARK_RIVALS } from "../config/gameplay";
-import { DEFAULT_RIVALS } from "./roster";
+import { DEFAULT_RIVALS, type RaceGrid } from "./roster";
 import { benchmarkCoinTrails, BENCHMARK_RAMP_TRAILS } from "./collectibles";
 
 const bridge = {
@@ -206,7 +207,7 @@ const environments = order.map(environment => {
   return { environment, start, end: distance / length };
 });
 
-export const ZONE_DEBUG_COURSE: CourseDefinition = {
+export const ZONE_DEBUG_COURSE = {
   ...ROAD_DEBUG_COURSE,
   road: {
     ...ROAD_DEBUG_COURSE.road,
@@ -225,4 +226,79 @@ export const ZONE_DEBUG_COURSE: CourseDefinition = {
   magnets: POWER_UP_TEST_COURSE.magnets,
   groundCoinTrails: benchmarkCoinTrails(5.2),
   rampCoinTrails: BENCHMARK_RAMP_TRAILS,
-};
+} satisfies CourseDefinition;
+
+const snowEntry = { halfWidth: 5.2, grade: -0.055, bank: 2 };
+const desertEntry = { halfWidth: 5.4, grade: -0.06, bank: -2 };
+const stagedBenchmark = {
+  id: "zones-cinematic",
+  seed: 811,
+  origin: ZONE_DEBUG_COURSE.road.origin,
+  initial: ZONE_DEBUG_COURSE.road.initial,
+  stages: [
+    { id: "alpine", environment: "alpine", sections: [...ENVIRONMENT_ROUTES.alpine,
+      { id: "alpine-run-up", length: 70, surface: "alpine-asphalt", boundary: "metal",
+        profile: [{ at: 1, halfWidth: 5, grade: -0.15, bank: 0 }] }] },
+    { id: "snow", environment: "snow", initial: snowEntry, sections: [
+      { id: "snow-landing", length: 66, surface: "snow", boundary: "snowbank", profile: [{ at: 1, ...snowEntry }] },
+      ...ENVIRONMENT_ROUTES.snow,
+      { id: "snow-run-up", length: 70, surface: "highway-asphalt", boundary: "metal",
+        profile: [{ at: 1, halfWidth: 5, grade: -0.15, bank: 0 }] }] },
+    { id: "desert", environment: "desert", initial: desertEntry, sections: [
+      { id: "desert-landing", length: 70, surface: "compacted-dirt", boundary: "rock", profile: [{ at: 1, ...desertEntry }] },
+      ...ENVIRONMENT_ROUTES.desert] },
+    { id: "countryside", environment: "countryside", sections: ENVIRONMENT_ROUTES.countryside },
+  ],
+  connections: [
+    { kind: "airborne", from: "alpine", to: "snow", forward: 42, drop: 29, landingYaw: 0.035,
+      ramp: { length: 12, exitGrade: 0.18 }, landing: { length: 61, halfWidth: 4.6 }, speed: [20, 35],
+      gravity: 15, airTurnRate: 0.18, tricks: ["Indy", "Melon"], checkpoint: { back: 62, delay: 0.4 },
+      camera: { anticipation: 22, height: 1.6, back: 1.8, fov: 8, reveal: 0.34 },
+      pickups: { referenceSpeed: 26, offsets: [-1, 0, 1], first: 6, count: 8, spacing: 5, approachMagnet: 15, airMagnet: 23 } },
+    { kind: "airborne", from: "snow", to: "desert", forward: 46, drop: 34, landingYaw: -0.04,
+      ramp: { length: 12, exitGrade: 0.18 }, landing: { length: 65, halfWidth: 4.7 }, speed: [20, 35],
+      gravity: 15, airTurnRate: 0.18, tricks: ["Indy", "Melon"], checkpoint: { back: 62, delay: 0.4 },
+      camera: { anticipation: 24, height: 1.8, back: 2, fov: 9, reveal: 0.36 },
+      pickups: { referenceSpeed: 26, offsets: [-1, 0, 1], first: 7, count: 8, spacing: 5.3, airMagnet: 25 } },
+    { kind: "continuous", from: "desert", to: "countryside" },
+  ],
+} satisfies StagedRoad;
+
+export function zoneDebugCourse(count?: number, staged = false): CourseDefinition {
+  const grid = ZONE_DEBUG_COURSE.raceGrid;
+  const original = grid.rivals.length;
+  const firstRow = 11;
+  const rowSpacing = 4;
+  // Keep the expanded grid within the first half of the opening straight.
+  const extraRows = 1 + Math.floor((ENVIRONMENT_ROUTES.alpine[0].length / 2 - firstRow) / rowSpacing);
+  if (staged) {
+    const course = zoneDebugCourse(count);
+    const layout = compileStages(stagedBenchmark);
+    const connectedRamp = layout.sections.find(section => section.id === "canyon-lip")!;
+    const glacier = layout.sections.find(section => section.id === "glacier-run")!;
+    const tiltedRamp = (id: string, station: number, side: -1 | 1): AdvancedRampDefinition => ({
+      id, fraction: station / layout.length, length: 12, height: 3, halfWidth: 2.65, flatHalfWidth: 2.1, edgeWidth: 0.55,
+      lateral: 0, launchAngle: 0.41, tilt: -side * 0.18, direction: side * 0.012,
+      landing: { length: 56, halfWidth: 3.5 }, minAirtime: 1.15,
+      tricks: [side < 0 ? "BodyRollLeft" : "BodyRollRight", "Ollie", "Indy", "Melon"],
+      trails: { speed: 25, start: 0.2, interval: 0.12, count: 8, offsets: [-0.9, 0, 0.9],
+        magnet: { offset: 0, time: 0.44 } },
+    });
+    return { ...course, road: undefined, stages: stagedBenchmark, environments: undefined,
+      fenceClearance: ZONE_DEBUG_COURSE.fenceClearance,
+      advancedRamps: [tiltedRamp("alpine-left-tilt", 52, -1), tiltedRamp("snow-right-tilt", glacier.start + 27, 1)],
+      ramp: { ...POWER_UP_TEST_COURSE.ramp, fraction: (connectedRamp.start + 24) / layout.length } };
+  }
+  if (count === undefined || count === original || count > original + extraRows * 2) return ZONE_DEBUG_COURSE;
+  const rivals: RaceGrid["rivals"][number][] = grid.rivals.slice(0, count);
+  for (let index = original; index < count; index++) {
+    const extra = index - original;
+    const template = grid.rivals[extra % original];
+    rivals.push({
+      ...template,
+      id: `zones-rival-${index + 1}`,
+      start: [firstRow + Math.floor(extra / 2) * rowSpacing, extra % 2 === 0 ? -1.45 : 1.45],
+    });
+  }
+  return { ...ZONE_DEBUG_COURSE, raceGrid: { ...grid, rivals } };
+}

@@ -106,10 +106,22 @@ Phase 4F envisions physically disconnected roads at different elevations. A cine
 
 **Approved and implemented for Phase 4G** are automatic Ollies, Indy and Melon grabs, Kickflips and Heelflips on the existing connected ramps. Keep short flights simple. Longer flights must allow release, contact and preparation for landing. Rotate the deck independently during flips. The selection thresholds and poses still need rendered review.
 
-**Pending decisions** include missed-jump and off-road outcomes for disconnected roads, air-steering authority, safe trajectories and landing margins, and additional animation or audio assets. Changes to controls, physics, failure rules or rewards require approval. The obstacle collision contract continues to apply.
+**Approved for Phase 4F** are ordered continuous or airborne connections, bounded directional air control, physical touchdown on the destination surface, and checkpoint recovery after a genuine miss. Timer, pickups, consumed inventory and validated stage progression survive recovery. The obstacle collision contract continues to apply. [Staged authoring and acceptance](STAGED_RACING.md)
+
+**Approved for Phase 4F.1** are larger cinematic drops with approximately two to three seconds of genuine flight and per-connection trick eligibility. Major jumps use sustained Indy or Melon grabs, with a balancing free arm and release before landing. Suitable ordinary ramps retain kickflips and heelflips.
+
+**Approved for Phase 4F.2** are configurable connected straight and tilted ramps, automatic full-body left and right rolls when geometry and airtime permit, and safe use of existing poses for shorter flights. Stunt poses leave steering, camera heading, rewards and accepted cinematic grabs intact. [Advanced ramps](STAGED_RACING.md#phase-4f2-advanced-ramps)
 
 ### Collectibles and feedback
 
 The current layouts place 419 coins on production Alpine and 455 in the Phase 4G.1 benchmark, including 30 airborne coins on each. Typical collection and resulting coin payouts need manual tuning.
 
 Plan original voice reactions, pop, wind and landing sounds, coin and magnet feedback, and original roadside posters, signs and billboards. Confirm asset scope before authoring or generation.
+
+## 18. Updated race rating and rival requirements (approved)
+
+- Each level configures its rival lineup. Support solo races and races with more than three rivals. Rankings, AI navigation, collision detection, jumps, HUD and results use the configured field.
+- First place earns 3 stars, second earns 2, third earns 1, and fourth or lower earns 0 and counts as a loss. The same rule applies to every field size. Any podium finish completes the level.
+- The gameplay HUD shows live position, participant count and the rating associated with that position. The result shows the final place and stars. Finish time remains available for statistics, personal records and balance tuning.
+- Retries preserve the highest earned rating and track the fastest finish independently. Existing stars, records and other saved progress carry forward.
+- Keep level and chapter unlock requirements in content configuration. Use regression coverage for field sizes, final positions, scoring and retries.

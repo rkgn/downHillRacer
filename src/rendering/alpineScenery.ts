@@ -180,6 +180,7 @@ export function makeAlpineScenery(
     const bounds = partBounds(parts);
     const chunks = new Map<number, { matrices: THREE.Matrix4[]; colors: THREE.Color[] }>();
     for (let s = 11; s < course.length - 4; s += zoned ? spacing * ZONE_SCATTER_STEP : spacing) {
+      if (course.gapAt(s)) continue;
       const chunk = Math.floor(s / chunkLength);
       const zone = course.environmentAt(s);
       const art = zone ? blendScatter(zone, key) : undefined;
@@ -248,6 +249,7 @@ export function makeAlpineScenery(
   const signRoad = course.clearanceSpans(clearance.signSide);
   const signMatrices = fence.signs.flatMap(([fraction, side]) => {
     const sample = course.sample(course.length * fraction);
+    if (course.gapAt(sample.s)) return [];
     course.offsetPosition(sample, side * (course.fenceOffset(sample.s) + 0.56), -0.1, dummy.position);
     // The warning sign's front faces -X in the source file.
     dummy.rotation.set(0, Math.atan2(sample.tangent.x, sample.tangent.z) - Math.PI / 2, 0);

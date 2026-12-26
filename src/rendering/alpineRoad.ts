@@ -142,18 +142,27 @@ export function makeAlpineRoad(
     }
     return material;
   };
-  const geometry = ribbon(course, [{ ...wholeCourse, profile: deckProfile }], true);
+  const geometry = course.gaps.length ? undefined : ribbon(course, [{ ...wholeCourse, profile: deckProfile }], true);
   const surfaceIds = [...new Set(course.sections.map(section => section.surface))];
-  const procedural = new THREE.Mesh(geometry, surfaceIds.length ? surfaceIds.map(deckMaterial) : deckMaterial("alpine-asphalt"));
-  procedural.receiveShadow = shadows;
-  procedural.renderOrder = 1;
-  const deck = course.sections.length ? new THREE.Group().add(procedural) : procedural;
+  const procedural = geometry
+    ? new THREE.Mesh(geometry, surfaceIds.length ? surfaceIds.map(deckMaterial) : deckMaterial("alpine-asphalt")) : undefined;
+  if (procedural) {
+    procedural.receiveShadow = shadows;
+    procedural.renderOrder = 1;
+  }
+  const deck = !course.sections.length && procedural ? procedural : new THREE.Group();
+  if (procedural && deck !== procedural) deck.add(procedural);
   deck.name = "road";
   for (const section of course.sections) {
-    if (!section.asset?.replacesDeck) {
+    if (!section.asset?.replacesDeck && geometry) {
       const start = course.sampleIndex(section.start);
       const end = section.end === course.length ? course.samples.length - 1 : course.sampleIndex(section.end);
       geometry.addGroup(start * 6, (end - start) * 6, surfaceIds.indexOf(section.surface));
+    } else if (!section.asset?.replacesDeck) {
+      const strip = new THREE.Mesh(ribbon(course, [{ ...section, profile: deckProfile }], true), deckMaterial(section.surface));
+      strip.receiveShadow = shadows;
+      strip.renderOrder = 1;
+      deck.add(strip);
     }
     if (section.asset) deck.add(makeImportedRoad(course, section, assets, shadows, deckMaterial(section.surface)));
   }
@@ -162,20 +171,39 @@ export function makeAlpineRoad(
   const gravel = new THREE.Color(road.shoulderInner);
   const earth = new THREE.Color(road.shoulderOuter);
   const verge: NonNullable<RibbonPoint["zoneColor"]> = (profile, target) => target.setHex(profile.terrain.verge);
-  const shoulder = new THREE.Mesh(ribbon(course, [-1, 1].map((side) => {
+  const roadRuns = course.gaps.length ? course.layout!.spans : [wholeCourse];
+  const shoulder = new THREE.Mesh(ribbon(course, [-1, 1].flatMap((side) => {
     const profile = [
       { edge: side, lat: 0, getY: deckY, color: gravel, zoneColor: verge },
       { edge: side, lat: side * road.shoulderFlatWidth, getY: (p: THREE.Vector3, snow: number) => p.y - 0.09 + snow * 0.7, color: gravel, zoneColor: verge },
       ...(course.environments ? [{ edge: side, lat: side * 1.55, getY: (p: THREE.Vector3, snow: number) => p.y - 0.23 + snow * 1.3, zoneColor: verge }] : []),
       { edge: side, lat: side * road.shoulderWidth, getY: (p: THREE.Vector3) => Math.min(p.y - 0.45, terrainHeight(p.x, p.z) - 0.06), color: earth, zoneColor: verge },
     ];
-    return { ...wholeCourse, profile: side < 0 ? profile.reverse() : profile };
+    if (side < 0) profile.reverse();
+    return roadRuns.map(run => ({ ...run, profile }));
   })), new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: 0.98,
   }));
   shoulder.name = "gravel-shoulders";
   shoulder.receiveShadow = shadows;
   group.add(shoulder);
+  if (course.gaps.length) {
+    const positions: number[] = [];
+    for (const gap of course.gaps) for (const edge of [gap.takeoff, gap.destination]) {
+      const left = course.offsetPosition(edge, -edge.halfWidth, 0.06);
+      const right = course.offsetPosition(edge, edge.halfWidth, 0.06);
+      const base = (p: THREE.Vector3) => p.clone().setY(Math.min(p.y - 0.12, terrainHeight(p.x, p.z) - 0.08));
+      const lowerLeft = base(left), lowerRight = base(right);
+      for (const p of [left, lowerLeft, right, right, lowerLeft, lowerRight]) positions.push(p.x, p.y, p.z);
+    }
+    const cap = new THREE.BufferGeometry();
+    cap.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    cap.computeVertexNormals();
+    const faces = new THREE.Mesh(cap, new THREE.MeshStandardMaterial({ color: earth, roughness: 1, side: THREE.DoubleSide }));
+    faces.name = "stage-end-faces";
+    faces.receiveShadow = shadows;
+    group.add(faces);
+  }
 
   const stripe = (center: number, width: number, edge = 0) => [
     { lat: center - width / 2, edge, getY: paintY }, { lat: center + width / 2, edge, getY: paintY },
@@ -187,7 +215,7 @@ export function makeAlpineRoad(
   const center = stripe(0, road.dashWidth);
   for (let start = 6; start + road.dash < course.finishS - 0.5; start += road.dash + road.dashGap) {
     const end = start + road.dash;
-    if ((end < course.rampStart || start > course.rampEnd)
+    if (!course.ramps.some(ramp => end >= ramp.start && start <= ramp.end)
       && painted.some(span => start >= span.start && end <= span.end)) paintRuns.push({ start, end, profile: center });
   }
   if (!paintRuns.length) return group;
@@ -321,6 +349,7 @@ export function makeAlpineFences(course: RaceCourse, assets: AlpineAssets, shado
   for (let i = 0; i < course.fenceRows.length - 1; i++) {
     const { s, kit } = course.fenceRows[i];
     const end = course.fenceRows[i + 1].s;
+    if (course.gapAt((s + end) / 2)) continue;
     for (const side of [-1, 1]) {
       const kind = course.boundaryAt((s + end) / 2, side);
       if (!kit) {

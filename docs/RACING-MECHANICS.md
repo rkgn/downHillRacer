@@ -94,7 +94,7 @@ The takeoff estimate uses lip height, vertical impulse and fixed-step gravity. T
 
 ## Phase 4G.3 rival configuration and acceptance
 
-Set `CourseDefinition.raceGrid.rivals` to select the participants. Each entry uses a unique existing rival ID for placement and events, a `character` for the model, and a `board` for equipment. Supply `driving` per rival or reuse a preset such as `BENCHMARK_RIVALS.technical`. The entry's base `personality` supplies its look-ahead, clearance and launch defaults. A course with no race grid uses the original Alpine lineup. Debug autopilot is available for replay comparisons.
+Set `CourseDefinition.raceGrid.rivals` to select the participants. An empty list runs solo. Larger fields can reuse existing character models. Give each entry a distinct ID, a `character` for the model, a `board` for equipment and a `start` pair for longitudinal and lateral placement in metres. The ID `hero` belongs to the player. Supply `driving` per rival or reuse a preset such as `BENCHMARK_RIVALS.technical`. The entry's base `personality` supplies its look-ahead, clearance and launch defaults. A course with no race grid uses the original Alpine lineup. Debug autopilot is available for replay comparisons.
 
 Set optional `attributes` on a board selection to override the same six equipment attributes used by the player. `maxNormalSpeed` uses m/s and is capped at 35. Acceleration, handling, stability, recovery and landing control are multipliers relative to the starter board and are bounded from 0.75 to 1.5. For example, a test level can equip the existing `speed` board with `{ maxNormalSpeed: 35, acceleration: 1.35, recovery: 1.24 }`. Recovery helps positive drive during physical clearance and does not change the speed lost at impact. A course can also specify a default `raceGrid.player` board setup.
 
@@ -120,8 +120,22 @@ Mia targets 90% of board pace on straights. Frost targets 92% and plans earlier 
 
 For manual difficulty review, run the uncapped unified benchmark on the default board several times without using the five purchased boosters. Record finish times, places and the section where the lead opens or closes. On another run, use a purchased booster and compare. In the deterministic replay, ordinary steering input finished first at 53.13 s with pads available and 55.12 s in a test fixture with road pads disabled. Both runs had zero obstacle and boundary impacts for the player. Assess human race balance separately.
 
-## Planned gap jumps
+## Race ratings and retry acceptance
 
-- Validate a cinematic gap jump between physically disconnected roads at different elevations once missed-jump outcomes, air steering and safe trajectory rules are approved. Check crouch, takeoff, board alignment in flight, touchdown and knee compression using all four riders.
-- Reassess available airtime for any new landing elevation. Rival kicking remains deferred.
-- Check rapid width transitions for continuous geometry, board and rail clearance, responsive steering, camera framing and AI traversal. Exact production dimensions remain tuning decisions.
+| Final place | Stars | Result |
+| --- | ---: | --- |
+| 1st | 3 | Level complete |
+| 2nd | 2 | Level complete |
+| 3rd | 1 | Level complete |
+| 4th and below | 0 | Race lost |
+
+Live position uses progress along the course. Finished riders are ordered by the interpolated crossing time, with grid order breaking exact ties. Finish place and time lock at the line. The position pill shows place out of the total field and the stars that place would earn. The timer remains visible. Podium finishes earn the finish, star and pickup coin rewards. Any completed run can improve the fastest time, including a loss. The save retains the highest stars and fastest time across attempts, including values earned under the old rules.
+
+1. Run the [unified benchmark](http://127.0.0.1:4173/?debug=1&course=zones) and check that the position and star count update together during passes. Compare the HUD on a small portrait viewport.
+2. Start a fresh debug run for each result and call `window.__DL.finish(1)` through `window.__DL.finish(4)` from DevTools. Check the place, stars, outcome, finish time and Retry. For per-rider places and finish times inspect `window.__DL.state().racers`.
+3. Add `&rivals=0`, `&rivals=3`, `&rivals=5` or `&rivals=10` to the unified debug URL and select PLAY. Check the starting grid, AI passes and contact, ramp flight and landing, HUD field size and final rating. The default is three rivals. Blank, malformed or oversized counts use the default lineup. The largest grid fits 23 rivals in the first half of the opening straight. Debug runs leave production saves intact.
+
+## Cinematic gap jumps
+
+- In the Phase 4F debug variant, takeoff uses actual approach velocity. Limited air steering changes heading and momentum. A descending intersection inside the declared destination landing zone advances the stage. A genuine miss returns the rider to the same approach with time and claims retained.
+- Check takeoff, board alignment, touchdown, compression, landing stability and camera framing for the configured field. [Repeatable commands and manual checklist](STAGED_RACING.md)

@@ -21,6 +21,7 @@ type BoardRig = {
 
 export class RiderView {
   readonly root = new THREE.Group();
+  private readonly aerialAssembly = new THREE.Group();
   readonly boardRoot = new THREE.Group();
   private mixer: THREE.AnimationMixer | null = null;
   private actions = new Map<string, THREE.AnimationAction>();
@@ -106,7 +107,9 @@ export class RiderView {
     this.rollingBoard.add(...board.root.children.slice());
     board.root.add(this.rollingBoard, rider);
     this.boardRoot.add(board.root);
-    this.root.add(this.boardRoot);
+    this.aerialAssembly.name = "AerialAssembly";
+    this.aerialAssembly.add(this.boardRoot);
+    this.root.add(this.aerialAssembly);
 
     this.mixer = new THREE.AnimationMixer(rider);
     for (const clip of riderGltf.animations) {
@@ -141,6 +144,7 @@ export class RiderView {
   }
 
   update(dt: number, speed: number, heightAt?: (x: number, z: number) => number, finish?: { place: number; elapsed: number }): void {
+    this.aerialAssembly.rotation.z = (this.trick?.bodyRoll ?? 0) % (2 * Math.PI) || 0;
     const { contactLower, contactLean, celebrateLower, poseResponse } = RENDERING.rider;
     const contact = heightAt ? this.groundFoot.blend : 0;
     this.celebrationBlend = damp(this.celebrationBlend, this.currentName === "Celebrate" ? 1 : 0, poseResponse, dt);
@@ -159,7 +163,7 @@ export class RiderView {
     else this.steerGesture();
     this.rotateDeck();
     this.keepFeetOnDeck(heightAt);
-    if (this.trick?.grabWeight) this.grab(this.trick.name === "Indy" ? "R" : "L", this.trick.grabWeight);
+    if (this.trick?.grabWeight) this.grab(this.trick.name === "Indy" ? "R" : "L", this.trick.grabWeight, this.trick.cinematic);
     for (const wheel of this.wheels) wheel.rotation.x += speed * dt / wheel.scale.y;
     this.blinkTimer -= dt;
     if (this.blinkTimer <= 0) {
@@ -208,7 +212,7 @@ export class RiderView {
 
   private finishGesture(place: number, elapsed: number): void {
     const { nodAngle, bowAngle, response } = RENDERING.finishPose;
-    const bone = place === 3 ? this.neck : place === 4 ? this.chest : undefined;
+    const bone = place === 3 ? this.neck : place >= 4 ? this.chest : undefined;
     if (!bone) return;
     this.gesturingBone = bone;
     this.gestureBase.copy(bone.quaternion);
@@ -252,7 +256,7 @@ export class RiderView {
     this.rampCompression = dt > 0 ? damp(this.rampCompression, compression, rampPoseResponse, dt) : compression;
     const finish = racer.finished && !racer.air && racer.landTimer <= 0;
     this.setFace(clip === "Crash" ? "Surprised" : racer.remounting ? "Worried"
-      : finish ? racer.place === 1 ? "Excited" : racer.place === 4 ? "Disappointed" : "Neutral"
+      : finish ? racer.place === 1 ? "Excited" : racer.place >= 4 ? "Disappointed" : "Neutral"
       : "Determined");
 
     if (clip === "Push" && this.current) {
@@ -289,6 +293,7 @@ export class RiderView {
     this.fence = undefined;
     this.restorePose();
     this.trick = undefined;
+    this.aerialAssembly.rotation.z = 0;
     this.rotateDeck();
     this.rider?.quaternion.identity();
     this.boardRoot.rotation.set(0, 0, 0);
@@ -347,6 +352,7 @@ export class RiderView {
         clip: this.currentName,
         trick: this.trick?.name ?? "",
         deckRoll: this.rollingBoard.rotation.z,
+        bodyRoll: this.aerialAssembly.rotation.z,
         shoeVerts: this.shoeMeshes.reduce((sum, item) => sum + item.left.length + item.right.length, 0),
       },
     };
@@ -698,7 +704,8 @@ export class RiderView {
     let shift = Number.isFinite(lift) ? -lift : 0;
     if (this.trick) {
       const { grabWeight, tuck, release } = this.trick;
-      shift += TRICKS.flip.bodyLift * release - TRICKS.grab.compress * grabWeight - TRICKS.ollie.compress * tuck;
+      shift += TRICKS.flip.bodyLift * release - TRICKS.grab.compress * grabWeight - TRICKS.ollie.compress * tuck
+        - TRICKS.bodyRoll.crouch * this.trick.bodyCrouch;
     }
     if (shift !== 0) {
       rider.position.y += shift;
@@ -787,7 +794,7 @@ export class RiderView {
     this.poseBases.clear();
   }
 
-  private grab(side: "L" | "R", weight: number): void {
+  private grab(side: "L" | "R", weight: number, cinematic: boolean): void {
     const spine = this.spine!;
     const { upper, elbow, wrist, finger } = this.arms.get(side)!;
     const board = this.rider!.parent!;
@@ -826,6 +833,13 @@ export class RiderView {
     const bend = new THREE.Vector3(sign, 0, -sign * settings.elbowSweep).applyQuaternion(boardRotation);
     this.solveLimb(upper, elbow, wrist, target, bend);
     this.aimChild(wrist, finger, contact);
+    if (cinematic) {
+      const free = this.arms.get(side === "R" ? "L" : "R")!;
+      const { balanceOut, balanceUp } = TRICKS.cinematicGrab;
+      const offset = new THREE.Vector3(-sign * balanceOut, balanceUp, 0).applyQuaternion(boardRotation);
+      this.poseBases.set(free.upper, free.upper.quaternion.clone());
+      this.aimChild(free.upper, free.elbow, world(free.elbow).add(offset));
+    }
     for (const [bone, base] of this.poseBases) bone.quaternion.slerp(base, 1 - weight);
     spine.updateMatrixWorld(true);
   }

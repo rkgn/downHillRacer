@@ -13,20 +13,23 @@ after(() => vite.close());
 const { BENCHMARK_RIVALS, COLLECTIBLES, PHYSICS, POWER_UPS, RACE_RULES } = await vite.ssrLoadModule("/src/config/gameplay.ts");
 const { ALPINE_ART } = await vite.ssrLoadModule("/src/config/rendering.ts");
 const { PLAYABLE_LEVEL } = await vite.ssrLoadModule("/src/content/levels.ts");
-const { ROAD_DEBUG_COURSE, ZONE_DEBUG_COURSE } = await vite.ssrLoadModule("/src/content/roadDebug.ts");
+const { ROAD_DEBUG_COURSE, ZONE_DEBUG_COURSE, zoneDebugCourse } = await vite.ssrLoadModule("/src/content/roadDebug.ts");
+const { referenceFlight, inspectGap, landingFrame } = await vite.ssrLoadModule("/src/race/stages.ts");
 const { compileEnvironmentZones } = await vite.ssrLoadModule("/src/content/environments.ts");
 const { RaceCourse } = await vite.ssrLoadModule("/src/race/course.ts");
 const { RaceSim } = await vite.ssrLoadModule("/src/race/race.ts");
 const { RaceHud } = await vite.ssrLoadModule("/src/race/hud.ts");
+const { starsForPlace } = await vite.ssrLoadModule("/src/race/scoring.ts");
 const { makeObstacle, sweepObstacle, withinObstacle } = await vite.ssrLoadModule("/src/race/obstacles.ts");
 const { debugPlayerBoard, debugRaceSpeedLimit } = await vite.ssrLoadModule("/src/app/debug.ts");
 const { Game } = await vite.ssrLoadModule("/src/app/game.ts");
+const { homeStateFromSave } = await vite.ssrLoadModule("/src/home/home.ts");
 const { changeSpeedBoosterQuantity, loadSave } = await vite.ssrLoadModule("/src/persistence/save.ts");
 const { poseAttractedCoin } = await vite.ssrLoadModule("/src/rendering/effects.ts");
 const { makeAlpineRoad, makeAlpineFences } = await vite.ssrLoadModule("/src/rendering/alpineRoad.ts");
 const { makeAlpineTerrain, makeAlpineScenery, makeAlpineMountains } = await vite.ssrLoadModule("/src/rendering/alpineScenery.ts");
 const { RiderView } = await vite.ssrLoadModule("/src/rendering/rider.ts");
-const { RIDER_CLIPS, selectRiderClip, trickPose } = await vite.ssrLoadModule("/src/rendering/riderAnimation.ts");
+const { RIDER_CLIPS, selectRiderClip, selectTrick, trickPose } = await vite.ssrLoadModule("/src/rendering/riderAnimation.ts");
 const { loadGltf, cloneScene } = await vite.ssrLoadModule("/src/rendering/assets.ts");
 const { RaceWorld } = await vite.ssrLoadModule("/src/rendering/world.ts");
 const { RaceCamera } = await vite.ssrLoadModule("/src/rendering/camera.ts");
@@ -506,6 +509,61 @@ test("the race grid resolves character, equipment and intelligence independently
   assert.notEqual(tuned.rival.steeringCommand, technical.rival.steeringCommand);
 });
 
+test("a grid allows repeat character models and requires distinct participant IDs", () => {
+  const [mia] = DEFAULT_RIVALS;
+  const runnerUp = { ...mia, id: "mia-2", start: [10, 1] };
+  const sim = new RaceSim(cleanCourse({ raceGrid: { rivals: [mia, runnerUp] } }));
+  assert.deepEqual(sim.racers.map(racer => racer.id), ["hero", "girl", "mia-2"]);
+  assert.equal(sim.racers[1].character, sim.racers[2].character);
+  assert.equal(sim.placeOf("mia-2"), 1);
+  for (const id of [mia.id, PLAYER_ENTRY.id, ""]) {
+    const course = cleanCourse({ raceGrid: { rivals: [mia, { ...runnerUp, id }] } });
+    assert.throws(() => new RaceSim(course), /Invalid or duplicate race grid ID/);
+  }
+});
+
+test("six configured rivals use AI, collide with extra racers and finish after a ramp jump", () => {
+  const rivals = Array.from({ length: 6 }, (_, index) => {
+    const entry = DEFAULT_RIVALS[index % DEFAULT_RIVALS.length];
+    return {
+      ...entry,
+      id: `rival-${index + 1}`,
+      start: [7 + index * 3, 0],
+      driving: BENCHMARK_RIVALS[entry.personality],
+    };
+  });
+  const course = cleanCourse({ spline: { ...alpine.spline, segments: 5, stride: 26, descent: 0 }, magnets: [],
+    raceGrid: { rivals, commonLaunch: true } });
+  const sim = start(course, false);
+  const [fifth, sixth] = sim.racers.slice(-2);
+  arrangeRider(sim, fifth, 30, 0, 12);
+  arrangeRider(sim, sixth, 30, 0.4, 12);
+  sim.update(PHYSICS.step, neutral, false);
+  for (const rider of [fifth, sixth]) {
+    assert.ok(sim.events.some(event => event.id === rider.id && event.type === "bump" && event.source === "rider"));
+  }
+  sim.reset();
+  assert.equal(sim.racers.length, 7);
+  assert.equal(sim.racers[5], fifth);
+  assert.equal(fifth.riderContacts.size, 0);
+  sim.start();
+  const phases = new Map(sim.racers.map(racer => [racer.id, new Set()]));
+  for (let i = 0; i < 25 * 60 && !sim.racers.every(racer => racer.finished); i++) {
+    sim.update(1 / 60, neutral, false);
+    for (const racer of sim.racers) {
+      if (racer.air || racer.landTimer > 0) {
+        phases.get(racer.id).add(selectRiderClip(racer, sim.pushPhase(racer), null, ""));
+      }
+    }
+  }
+  for (const racer of sim.racers) {
+    assert.deepEqual([...phases.get(racer.id)], ["Jump", "Air", "Land"], racer.id);
+    assert.ok(racer.finished && racer.finishLocked, racer.id);
+  }
+  assert.ok(sim.racers.slice(1).every(racer => racer.nextPlan > 0));
+  assert.deepEqual(sim.rank().map(racer => racer.place), [1, 2, 3, 4, 5, 6, 7]);
+});
+
 test("seeded rival replays log individual physical contacts, finishes and equipment", () => {
   const grid = ZONE_DEBUG_COURSE.raceGrid;
   function replay(seed, advanced = false) {
@@ -700,6 +758,325 @@ test("the unified debug race reaches the finish with all features, optional spee
   assert.equal(new Game({}).course.definition, alpine);
 });
 
+test("the unified debug rival query configures spaced independent riders and isolates results", t => {
+  const location = { search: "" };
+  const stored = '{"coins":700,"inventory":{"speedBoosters":2}}';
+  const writes = [];
+  for (const [key, value] of Object.entries({
+    location,
+    window: { setTimeout() {} },
+    localStorage: { getItem: () => stored, setItem: (...args) => writes.push(args) },
+  })) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => previous ? Object.defineProperty(globalThis, key, previous) : delete globalThis[key]);
+  }
+  for (const count of [0, 3, 5, 10]) {
+    location.search = `?debug=1&course=zones&rivals=${count}&maxSpeed=40`;
+    const game = new Game({});
+    const { sim, course } = game;
+    assert.equal(sim.racers.length, count + 1);
+    assert.equal(sim.maxRaceSpeed, 40 / 3.6);
+    assert.equal(new Set(sim.racers.map(racer => racer.id)).size, count + 1);
+    assert.equal(new Set(sim.racers.map(racer => racer.riderContacts)).size, count + 1);
+    if (count > 3) assert.ok(new Set(sim.racers.map(racer => racer.character)).size < sim.racers.length);
+    for (const [index, racer] of sim.racers.entries()) {
+      assert.ok(Math.abs(racer.lat) < course.fenceLimitAt(racer.s));
+      for (const other of sim.racers.slice(index + 1)) {
+        assert.ok(Math.hypot(racer.s - other.s, racer.lat - other.lat) > 2 * PHYSICS.collision.riderRadius);
+      }
+    }
+    sim.start();
+    assert.ok(!advance(sim, 1).some(event => event.type === "bump"));
+    Object.assign(sim.player, { finished: true, place: 1, finishTime: 75, finishElapsed: PHYSICS.finish.sequenceSeconds });
+    sim.coins = 2;
+    game.checkEnd();
+    assert.equal(game.mode, "win");
+    assert.equal(game.save.coins, 700);
+    assert.equal(game.save.inventory.speedBoosters, 2);
+  }
+  assert.deepEqual(writes, []);
+  for (const suffix of ["", "&rivals=", "&rivals=-1", "&rivals=3.5", "&rivals=abc", "&rivals=999999999"]) {
+    location.search = `?debug=1&course=zones${suffix}`;
+    assert.equal(new Game({}).course.definition, ZONE_DEBUG_COURSE);
+  }
+  location.search = "?course=zones&rivals=10";
+  assert.equal(new Game({}).course.definition, alpine);
+  location.search = "?debug=1&course=road&rivals=10";
+  assert.equal(new Game({}).course.definition, ROAD_DEBUG_COURSE);
+});
+
+test("cinematic stage definitions validate ordered joins, landing geometry and clearance", () => {
+  const definition = zoneDebugCourse(0, true);
+  const course = new RaceCourse(definition);
+  assert.deepEqual(course.layout.spans.map(stage => stage.id), ["alpine", "snow", "desert", "countryside"]);
+  assert.equal(course.gaps.length, 2);
+  const [desert, farm] = course.layout.spans.slice(2);
+  assert.equal(desert.end, farm.start);
+  assert.ok(course.sample(farm.start - 0.01).position.distanceTo(course.sample(farm.start + 0.01).position) < 0.03);
+  assert.equal(course.layout.spans.reduce((total, s) => total + s.end - s.start, 0)
+    + course.gaps.reduce((total, gap) => total + gap.end - gap.start, 0), course.length);
+  const terrain = makeAlpineTerrain(course, 140, false);
+  const bridge = course.sections.find(section => section.asset).asset;
+  const assets = { colorMap: null, roughnessMap: null, roadModels: new Map([[bridge.url, new Group()]]) };
+  const deck = makeAlpineRoad(course, assets, false, terrain.height).getObjectByName("road");
+  deck.updateMatrixWorld(true);
+  for (const gap of course.gaps) {
+    assert.equal(course.sample(gap.start).position.distanceTo(gap.takeoff.position), 0);
+    assert.ok(gap.takeoff.position.y > gap.destination.position.y);
+    const mid = course.worldPosition((gap.start + gap.end) / 2, 0, 12);
+    assert.equal(new Raycaster(mid, new Vector3(0, -1, 0)).intersectObject(deck, true).length, 0);
+    const report = inspectGap(gap);
+    for (const speed of [20, 26, 35]) {
+      const flight = referenceFlight(gap, speed);
+      assert.ok(flight.viable && flight.clearance > 0.5);
+      assert.ok(flight.duration >= 2 && flight.duration <= 3);
+      for (let t = 0; t <= flight.duration; t += 0.015) {
+        const p = flight.at(t);
+        assert.ok(terrain.height(p.x, p.z) < p.y - 0.2);
+      }
+    }
+    assert.ok(report.minimum > 0 && report.minimum <= 20);
+    assert.equal(referenceFlight(gap, 5).viable, false);
+  }
+  for (const change of [{ to: "desert" }, { forward: 140 }, { landing: { length: 2.1, halfWidth: 0.7 } },
+    { gravity: -1 }, { checkpoint: { back: 13, delay: 0.4 } }]) {
+    const [first, ...remaining] = definition.stages.connections;
+    assert.throws(() => new RaceCourse({ ...definition,
+      stages: { ...definition.stages, connections: [{ ...first, ...change }, ...remaining] } }), /connection order|Invalid jump|Unsupported approach/);
+  }
+  const [original, ...rest] = definition.stages.connections;
+  const edited = new RaceCourse({ ...definition, stages: { ...definition.stages, connections: [{
+    ...original, ramp: { ...original.ramp, halfWidth: 4.8, height: 0.4, bank: 4, direction: 0.025 },
+  }, ...rest] } });
+  const gap = edited.gaps[0];
+  assert.equal(gap.takeoff.halfWidth, 4.8);
+  assert.ok(Math.abs(gap.takeoff.crossfall - Math.tan(Math.PI / 45)) < 1e-6);
+  assert.ok(Math.abs(gap.takeoff.position.y - edited.sample(gap.rampStart).position.y - 0.4) < 1e-6);
+  assert.ok(Math.abs(gap.forward.angleTo(course.gaps[0].forward) - 0.025) < 1e-6);
+});
+
+test("cinematic jumps integrate world momentum, air control, landing surface and checkpoint retry", () => {
+  const sim = start(new RaceCourse(zoneDebugCourse(0, true)), false);
+  const { player, course } = sim;
+  const [gap] = course.gaps;
+  for (const magnet of course.magnets) magnet.taken = true;
+  const center = course.coins.filter(coin => coin.airborne && coin.lat === 0 && coin.s > gap.start && coin.s < gap.end);
+  assert.equal(center.length, 8);
+  placeRider(sim, gap.start - 0.02, 0, 26);
+  sim.update(PHYSICS.step, neutral, false);
+  assert.ok(player.gapFlight);
+  assert.equal(player.nextGap, 0);
+  const previous = sim.worldOf(player).position;
+  const before = player.s;
+  advance(sim, 0.3);
+  assert.ok(player.s > before && player.s < gap.end && player.y > previous.y);
+  assert.ok(sim.worldOf(player).position.distanceTo(previous) < 8);
+  while (player.gapFlight) sim.update(PHYSICS.step, neutral, false);
+  assert.equal(player.nextGap, 1);
+  assert.ok(player.landTimer > 0 && player.landingImpact > 0);
+  assert.ok(Math.abs(landingFrame(gap, sim.worldOf(player).position).height) < 1e-5);
+  assert.ok(center.every(coin => coin.taken));
+  const coins = sim.coins;
+  const time = sim.time;
+  const next = course.gaps[1];
+  placeRider(sim, next.start - 0.015, 0, 5);
+  sim.update(PHYSICS.step, neutral, false);
+  const yaw = player.heading;
+  advance(sim, 0.25, { steer: 1 });
+  assert.ok(player.gapFlight && player.heading !== yaw && Math.abs(player.heading - yaw) < 0.1);
+  while (player.gapFlight) sim.update(PHYSICS.step, neutral, false);
+  assert.ok(player.crashed && player.s === next.checkpoint && player.nextGap === 1);
+  assert.ok(sim.time > time && sim.coins >= coins && center.every(coin => coin.taken));
+  for (let i = 0; i < 12 / PHYSICS.step && player.nextGap < 2; i++) sim.update(PHYSICS.step, neutral, false);
+  assert.equal(player.nextGap, 2, "the checkpoint supports a fresh neutral starter-board attempt");
+  assert.equal(player.finished, false);
+});
+
+test("cinematic landing accepts the configured range edges and retry cannot reclaim airborne coins", () => {
+  for (const speed of [20, 35]) {
+    const definition = zoneDebugCourse(0, true);
+    const sim = start(new RaceCourse({ ...definition, raceGrid: {
+      ...definition.raceGrid, player: { board: "longboard", attributes: { maxNormalSpeed: 35 } },
+    } }), false);
+    for (const [index, gap] of sim.course.gaps.entries()) {
+      placeRider(sim, gap.start - 0.01, 0, speed);
+      sim.update(PHYSICS.step, neutral, false);
+      assert.ok(sim.player.gapFlight);
+      advance(sim, 3.2);
+      assert.equal(sim.player.nextGap, index + 1, `entry ${speed} m/s at ${gap.definition.from}`);
+    }
+  }
+  const sim = start(new RaceCourse(zoneDebugCourse(0, true)), false);
+  const gap = sim.course.gaps[0];
+  const openingCoin = sim.course.coins.find(coin => coin.airborne && coin.lat === 0 && coin.s === gap.start + 6);
+  const claims = [];
+  const claim = sim.claimCoin.bind(sim);
+  sim.claimCoin = (racer, coin, ...args) => {
+    claims.push(coin);
+    return claim(racer, coin, ...args);
+  };
+  for (const magnet of sim.course.magnets) magnet.taken = true;
+  placeRider(sim, gap.start - 0.02, 0, 26);
+  for (let i = 0; i < 4 / PHYSICS.step && !sim.player.crashed; i++) sim.update(PHYSICS.step, { steer: 1 }, false);
+  assert.ok(sim.player.crashed && openingCoin.taken && sim.player.nextGap === 0);
+  for (let i = 0; i < 12 / PHYSICS.step && sim.player.nextGap === 0; i++) sim.update(PHYSICS.step, neutral, false);
+  assert.equal(sim.player.nextGap, 1);
+  assert.equal(claims.filter(coin => coin === openingCoin).length, 1);
+});
+
+test("cinematic benchmark completes both jumps for the full seeded field", () => {
+  for (const count of [3, 10]) {
+    const sim = start(new RaceCourse(zoneDebugCourse(count, true)), false);
+    const trials = new Map(sim.racers.map(racer => [racer.id, { starts: [], liftoff: null, flights: [], misses: 0 }]));
+    for (let i = 0; i < 150 * 60 && !sim.racers.every(racer => racer.finished); i++) {
+      sim.update(1 / 60, neutral, true);
+      for (const event of sim.events) {
+        const trial = trials.get(event.id);
+        if (event.type === "gapTakeoff") {
+          trial.liftoff = sim.time;
+          trial.starts.push(+sim.racers.find(r => r.id === event.id).speed.toFixed(2));
+        } else if (event.type === "land" && trial.liftoff !== null) {
+          trial.flights.push(+(sim.time - trial.liftoff).toFixed(2));
+          trial.liftoff = null;
+        } else if (event.type === "gapMiss") {
+          trial.misses++;
+          trial.liftoff = null;
+        }
+      }
+      if (sim.racers.some(racer => racer.gapFlight)) {
+        assert.deepEqual(sim.rank().map(racer => racer.place), sim.racers.map((_, index) => index + 1));
+      }
+    }
+    const results = sim.racers.map(racer => ({ id: racer.id, time: +racer.finishTime.toFixed(2),
+      completed: racer.nextGap, s: +racer.s.toFixed(1), ...trials.get(racer.id) }));
+    console.log("Cinematic benchmark", count, JSON.stringify(results));
+    assert.ok(sim.racers.every(racer => racer.finished && racer.nextGap === 2), JSON.stringify(results));
+  }
+});
+
+test("advanced ramp meshes and collision heights share tilt, direction and boundaries", () => {
+  const definition = zoneDebugCourse(0, true);
+  const course = new RaceCourse(definition);
+  const mesh = RaceWorld.prototype.makeRamp.call({ course, quality: { low: true } });
+  mesh.updateMatrixWorld(true);
+  for (const ramp of course.ramps.filter(r => r.advanced)) {
+    const { advanced } = ramp;
+    const deck = mesh.getObjectByName(advanced.id);
+    const s = ramp.end - 0.2;
+    const center = course.rampCenter(ramp, s);
+    assert.equal(Math.sign(center - advanced.lateral), Math.sign(advanced.direction));
+    const sides = [-1, 1].map(offset => {
+      const lat = center + offset;
+      const point = course.worldPosition(s, lat, 6);
+      const hit = new Raycaster(point, new Vector3(0, -1, 0)).intersectObject(deck)[0];
+      assert.ok(hit);
+      assert.ok(Math.abs(hit.point.y - course.groundHeight(s, lat) - (ALPINE_ART.road.height + 0.002 - 0.07)) < 0.012);
+      return hit.point.y - course.roadHeight(s, lat);
+    });
+    assert.equal(Math.sign(sides[1] - sides[0]), Math.sign(advanced.tilt));
+    assert.equal(course.rampLift(s, center + advanced.halfWidth + 0.1), 0);
+  }
+  assert.throws(() => new RaceCourse({ ...definition, advancedRamps: [
+    { ...definition.advancedRamps[0], launchAngle: 1.2 },
+  ] }), /Invalid advanced ramp/);
+});
+
+test("advanced ramps choose directional stunts for players and rivals, with an airtime fallback", () => {
+  const results = [];
+  for (const [index, expected] of [[0, "BodyRollLeft"], [1, "BodyRollRight"]]) {
+    for (const [speed, rival] of [[25, false], [25, true], [10, false]]) {
+      const course = new RaceCourse(zoneDebugCourse(rival ? 1 : 0, true));
+      const sim = start(course, false);
+      const racer = sim.racers[rival ? 1 : 0];
+      const ramp = course.ramps.filter(r => r.advanced)[index];
+      racer.nextGap = course.gaps.filter(g => g.end < ramp.start).length;
+      const manualApproach = speed === 25 && !rival;
+      const approach = ramp.end - (manualApproach ? 5 : 0.12);
+      arrangeRider(sim, racer, approach, manualApproach ? 0 : course.rampCenter(ramp, approach), speed);
+      if (rival) {
+        racer.nextPlan = 0;
+        racer.lineBias = 0;
+      }
+      sim.alignForStart(racer);
+      const initialHeading = racer.heading;
+      for (let i = 0; i < 60 && !racer.air; i++) sim.update(PHYSICS.step, neutral, false);
+      assert.ok(racer.air && racer.connectedRamp === ramp);
+      const stunt = trickPose(racer);
+      if (speed > 10) {
+        assert.equal(stunt.name, expected, JSON.stringify({ ramp: ramp.advanced.id, rival, speed, budget: racer.stuntBudget }));
+        assert.ok(Math.abs(racer.heading - initialHeading) < 0.04);
+      } else {
+        assert.equal(stunt.bodyRoll, 0);
+        assert.ok(racer.stuntBudget < ramp.advanced.minAirtime);
+      }
+      let peaked = 0;
+      while (racer.air && racer.flightTime < 3) {
+        const pose = trickPose(racer);
+        peaked = Math.max(peaked, Math.abs(pose.bodyRoll));
+        if (pose.bodyRoll && Math.abs(pose.bodyRoll) < 2 * Math.PI - 0.01) {
+          assert.ok(racer.y - course.groundHeight(racer.s, racer.lat) > 0.58);
+        }
+        sim.update(PHYSICS.step, neutral, false);
+      }
+      if (speed > 10) assert.equal(peaked, 2 * Math.PI);
+      assert.ok(!racer.air && racer.landTimer > 0 && racer.speed > 0 && !racer.crashed);
+      assert.ok(Math.abs(racer.y - course.groundHeight(racer.s, racer.lat)) < 1e-6);
+      if (!rival && speed > 10) {
+        const rampCoins = course.coins.filter(coin => coin.airborne && coin.s > ramp.end && coin.s < ramp.end + ramp.advanced.landing.length);
+        assert.ok(rampCoins.length >= 8 && rampCoins.some(coin => coin.taken));
+        assert.ok(course.magnets.some(pickup => pickup.airborne && pickup.s > ramp.end && pickup.s < ramp.end + 20 && pickup.taken));
+      }
+      results.push({ ramp: ramp.advanced.id, rider: rival ? "rival" : "player", speed, trick: stunt.name,
+        seconds: +racer.flightTime.toFixed(3) });
+    }
+  }
+  console.log("Advanced ramp replay", JSON.stringify(results));
+});
+
+test("cinematic flight contacts use world separation and charge one encounter loss", () => {
+  const sim = start(new RaceCourse(zoneDebugCourse(1, true)), false);
+  const [a, b] = sim.racers;
+  const [gap] = sim.course.gaps;
+  for (const [i, racer] of sim.racers.entries()) {
+    arrangeRider(sim, racer, gap.start - 0.05, i === 0 ? -1 : 1, 26);
+    sim.alignForStart(racer);
+  }
+  advance(sim, 0.15, neutral, 120);
+  assert.ok(a.gapFlight && b.gapFlight);
+  b.gapFlight.position.copy(a.gapFlight.position).addScaledVector(gap.takeoff.normal, 0.6);
+  sim.update(PHYSICS.step, neutral, false);
+  assert.equal(sim.events.filter(event => event.type === "bump").length, 2);
+  assert.ok(a.gapFlight.position.distanceTo(b.gapFlight.position) >= 2 * PHYSICS.collision.riderRadius - 1e-6);
+  sim.update(PHYSICS.step, neutral, false);
+  assert.equal(sim.events.filter(event => event.type === "bump").length, 0);
+});
+
+test("cinematic trick eligibility chooses a permitted grab without changing ordinary ramp flips", () => {
+  assert.equal(selectTrick(2.5, 0, ["Indy", "Melon"]), "Indy");
+  assert.equal(selectTrick(2.5, -0.2, ["Indy", "Melon"]), "Melon");
+  assert.equal(selectTrick(2.5, 0.2, ["Melon"]), "Melon");
+  assert.equal(selectTrick(2.5, -0.2, ["Ollie"]), "Ollie");
+  assert.equal(selectTrick(0.7, 0, ["Indy"]), "Ollie");
+  assert.equal(selectTrick(1.14, 0.2), "Kickflip");
+  assert.equal(selectTrick(1.14, -0.2), "Heelflip");
+});
+
+test("cinematic route is opt-in and guards speed caps below its approach range", t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "location");
+  const location = { search: "?debug=1&course=zones&stages=1&rivals=5&maxSpeed=40" };
+  Object.defineProperty(globalThis, "location", { configurable: true, value: location });
+  t.after(() => previous ? Object.defineProperty(globalThis, "location", previous) : delete globalThis.location);
+  const staged = new Game({});
+  assert.equal(staged.sim.racers.length, 6);
+  assert.equal(staged.course.gaps.length, 2);
+  assert.equal(staged.sim.maxRaceSpeed, undefined);
+  location.search = "?debug=1&course=zones&stages=1&maxSpeed=90";
+  assert.equal(new Game({}).sim.maxRaceSpeed, 25);
+  location.search = "?course=zones&stages=1";
+  assert.equal(new Game({}).course.definition, alpine);
+});
+
 test("the debug 40 km/h URL runs the complete Alpine race with a cap for all four riders", t => {
   const location = { search: "?debug=1&maxSpeed=40" };
   const previous = Object.getOwnPropertyDescriptor(globalThis, "location");
@@ -884,6 +1261,8 @@ test("a real ramp crossing locks a suitable trick and leaves time for touchdown"
 });
 
 test("all four production rider GLBs bind, animate and maintain deck and road contact", async t => {
+  const stagedCourse = new RaceCourse(zoneDebugCourse(0, true));
+  const [cinematicGap] = stagedCourse.gaps;
   // Texture pixels are irrelevant here. The production loader still decodes the mesh and animation data.
   function mockGlobal(name, value) {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -1029,6 +1408,63 @@ test("all four production rider GLBs bind, animate and maintain deck and road co
       assert.equal(view.trick, undefined);
       assert.ok(Math.abs(view.footGaps().leftGap) < 0.018);
     }
+    for (const [offset, expected] of [[0.4, "Indy"], [-0.4, "Melon"]]) {
+      view.resetPose();
+      const flight = referenceFlight(cinematicGap, 26, offset);
+      const board = view.root.getObjectByName("Skateboard");
+      const hand = view.root.getObjectByName(expected === "Indy" ? "Middle2R" : "Middle2L");
+      const free = view.root.getObjectByName(expected === "Indy" ? "Middle2L" : "Middle2R");
+      Object.assign(player, { flightBudget: flight.duration, takeoffLat: offset, air: true, rampAir: true, landTimer: 0, speed: 26 });
+      for (const t of [0.1, 0.4, 0.75, 1.1, 1.5, flight.duration - 0.35, flight.duration - 0.2]) {
+        const position = flight.at(t);
+        const velocity = flight.at(t + 0.001).sub(position).multiplyScalar(1000);
+        Object.assign(player, { flightTime: t, jumpTimer: Math.max(0, PHYSICS.jump.animationSeconds - t),
+          gapFlight: { gap: cinematicGap, position, velocity } });
+        frame();
+        const label = `${id} cinematic ${expected} at ${t}`;
+        assert.equal(view.trick.name, expected, label);
+        assert.equal(board.rotation.z, 0, label);
+        if (t >= 0.75 && t <= 1.5) {
+          const gaps = view.footGaps();
+          const contact = new Vector3(expected === "Indy" ? -0.125 : 0.125, gaps.deck, 0);
+          assert.equal(view.trick.grabWeight, 1, label);
+          assert.ok(board.worldToLocal(hand.getWorldPosition(new Vector3())).distanceTo(contact) < 0.012, label);
+          assert.ok(board.worldToLocal(free.getWorldPosition(new Vector3())).distanceTo(contact) > 0.15, label);
+          assert.ok(Math.max(Math.abs(gaps.leftGap), Math.abs(gaps.rightGap)) < 0.018, label);
+        }
+        if (t > flight.duration - 0.25) assert.equal(view.trick.grabWeight, 0, label);
+      }
+      Object.assign(player, { gapFlight: undefined, air: false, rampAir: false, landTimer: PHYSICS.jump.landSeconds, landingImpact: 0.95 });
+      frame();
+      assert.equal(view.stance().local.clip, "Land");
+      assert.ok(Math.abs(view.footGaps().leftGap) < 0.018);
+    }
+    for (const ramp of stagedCourse.ramps.filter(r => r.advanced)) {
+      const expected = ramp.advanced.tricks[0];
+      view.resetPose();
+      const assembly = view.root.getObjectByName("AerialAssembly");
+      const deck = view.root.getObjectByName("Skateboard");
+      assert.equal(view.boardRoot.parent, assembly);
+      assert.equal(deck.parent, view.rider.parent);
+      Object.assign(player, { flightBudget: 1.45, stuntBudget: 1.45, connectedRamp: ramp,
+        speed: 25, air: true, rampAir: true, landTimer: 0, steer: 0 });
+      const yaw = view.root.rotation.y;
+      for (const progress of [0.05, 0.25, 0.43, 0.6, 0.8, 0.99]) {
+        player.flightTime = progress * player.flightBudget;
+        player.jumpTimer = Math.max(0, PHYSICS.jump.animationSeconds - player.flightTime);
+        frame();
+        assert.equal(view.trick.name, expected);
+        assert.equal(view.root.rotation.y, yaw);
+        assert.equal(deck.rotation.z, 0);
+        assert.ok(Math.abs(view.footGaps().leftGap) < 0.018 && Math.abs(view.footGaps().rightGap) < 0.018);
+        if (progress === 0.43) assert.ok(Math.abs(Math.abs(assembly.rotation.z) - Math.PI) < 1e-6);
+        if (progress >= 0.8) assert.equal(assembly.rotation.z, 0);
+      }
+      Object.assign(player, { air: false, rampAir: false, connectedRamp: undefined, landTimer: PHYSICS.jump.landSeconds });
+      frame();
+      assert.equal(assembly.rotation.z, 0);
+      assert.equal(view.stance().local.clip, "Land");
+    }
     Object.assign(player, { landTimer: 0, speed: 20 });
 
     // Inspect posed skin at rail height, including the extended hands in Tuck.
@@ -1154,6 +1590,43 @@ test("the road-only HUD shows the live width, signed centreline grade and bank a
   const turnAt = (s) => headingAt(s + 3) - headingAt(s - 3);
   assert.ok(turnAt(195.3) > 0.025 && turnAt(296.8) < -0.025);
   assert.ok(Math.abs(turnAt(195.3)) > 2 * Math.abs(turnAt(35)));
+});
+
+test("the HUD shows position, participant count and positional stars in the race and results", () => {
+  const controls = { addEventListener() {} };
+  const fields = new Map();
+  const root = {
+    innerHTML: "",
+    querySelector(selector) {
+      if (selector === ".road-readout") return null;
+      if (!fields.has(selector)) fields.set(selector, { ...controls, innerHTML: "", textContent: "" });
+      const field = fields.get(selector);
+      field.querySelector = () => controls;
+      return field;
+    },
+  };
+  const hud = new RaceHud(root, { onPause() {}, onSpeedBooster() {} }, 24);
+  const racer = new RaceSim(cleanCourse()).player;
+  for (const [place, suffix, stars] of [
+    [1, "st", 3], [2, "nd", 2], [3, "rd", 1], [4, "th", 0], [5, "th", 0],
+    [11, "th", 0], [12, "th", 0], [13, "th", 0], [21, "st", 0], [22, "nd", 0], [23, "rd", 0],
+  ]) {
+    hud.update(62.5, place, 7, racer);
+    assert.equal(fields.get("#race-place").textContent, `${place}${suffix}/24`);
+    assert.equal(fields.get("#position-rating").textContent, `${stars}★`);
+  }
+  assert.equal(fields.get("#race-timer").textContent, "1:02.50");
+  assert.doesNotMatch(root.innerHTML, /star-pill|0:52|1:00|1:30/);
+  const overlay = fields.get("#race-overlay");
+  hud.showWin(9, 3, 62.5, 1, 110, false);
+  assert.match(overlay.innerHTML, /3rd PLACE/);
+  assert.match(overlay.innerHTML, /1 of 3 stars/);
+  assert.doesNotMatch(overlay.innerHTML, /UNDER|NEW BEST TIME/);
+  hud.showLost(21, 59.5, true);
+  assert.match(overlay.innerHTML, /21st PLACE/);
+  assert.match(overlay.innerHTML, /0 stars\. Finish in the top 3/);
+  assert.match(overlay.innerHTML, /0:59\.50/);
+  assert.match(overlay.innerHTML, /NEW BEST TIME/);
 });
 
 test("manual heading stays independent of a banked turn and rivals complete the debug course", () => {
@@ -1481,7 +1954,64 @@ test("legacy progress and unused boosters survive save reloads", (context) => {
   const reloaded = loadSave();
   assert.equal(reloaded.inventory.speedBoosters, 2);
   assert.equal(reloaded.coins, 4321);
-  assert.equal(reloaded.levels[9].bestTime, 44);
+  assert.deepEqual(reloaded.levels[9], { stars: 3, bestTime: 44, status: "completed" });
+});
+
+test("production retries keep the highest rating and the fastest finish independently across reloads", async t => {
+  const key = "downhill-legends-race-v1";
+  const level = String(PLAYABLE_LEVEL.id);
+  const saved = new Map([[key, JSON.stringify({
+    coins: 4321, levels: { [level]: { stars: 0, bestTime: null, status: "current" } },
+    inventory: { speedBoosters: 2 },
+  })]]);
+  for (const [name, value] of Object.entries({
+    location: { search: "" },
+    window: { setTimeout() {} },
+    document: { body: { classList: { add() {} } }, getElementById: () => null },
+    localStorage: { getItem: name => saved.get(name), setItem: (name, value) => saved.set(name, value) },
+  })) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+    t.after(() => previous ? Object.defineProperty(globalThis, name, previous) : delete globalThis[name]);
+  }
+  assert.equal(homeStateFromSave(loadSave()).levels.find(entry => entry.isBoss).starsNeeded, 3);
+  const game = new Game({});
+  game.resize = () => {};
+  let finish;
+  game.hud = {
+    hideOverlay() {}, setHudVisible() {}, showCountdown() {}, updatePowerUps() {},
+    showWin: (...args) => { finish = { mode: "win", args }; },
+    showLost: (...args) => { finish = { mode: "lost", args }; },
+  };
+  const { finish: base, perStar, perPickup } = RACE_RULES.reward;
+  let coins = 4321;
+  let status = "current";
+  for (const [place, time, stars, best, savedStars, savedTime] of [
+    [4, 70, 0, true, 0, 70],
+    [2, 79, 2, false, 2, 70],
+    [1, 95, 3, false, 3, 70],
+    [3, 61, 1, true, 3, 61],
+    [4, 65, 0, false, 3, 61],
+  ]) {
+    await game.beginRace();
+    assert.equal(game.sim.player.finished, false);
+    Object.assign(game.sim.player, { finished: true, place, finishTime: time, finishElapsed: PHYSICS.finish.sequenceSeconds });
+    game.sim.coins = 2;
+    game.checkEnd();
+    const gained = stars ? base + stars * perStar + 2 * perPickup : 0;
+    const result = stars ? { mode: "win", args: [PLAYABLE_LEVEL.id, place, time, stars, gained, best] }
+      : { mode: "lost", args: [place, time, best] };
+    assert.deepEqual(finish, result);
+    assert.equal(game.mode, result.mode);
+    game.checkEnd();
+    if (stars) status = "completed";
+    coins += gained;
+    const progress = loadSave();
+    assert.deepEqual(progress.levels[level], { stars: savedStars, bestTime: savedTime, status });
+    assert.equal(progress.coins, coins);
+    assert.equal(progress.inventory.speedBoosters, 2);
+  }
+  assert.equal(homeStateFromSave(loadSave()).levels.find(entry => entry.isBoss).starsNeeded, 0);
 });
 
 test("magnet moves coins during a speed boost and stops acquiring targets on expiry", () => {
@@ -2058,6 +2588,36 @@ test("finish order uses substep crossings and remains locked while riders coast"
   assert.equal(sim.player.nearMisses.size, 0);
 });
 
+test("substep finish position gives the same rating across different field sizes", () => {
+  for (const [count, playerPlace, expectedStars] of [
+    [1, 1, 3], [2, 2, 2], [3, 3, 1], [4, 4, 0],
+    [7, 1, 3], [7, 2, 2], [7, 3, 1], [7, 5, 0], [7, 7, 0],
+  ]) {
+    const rivals = Array.from({ length: count - 1 }, (_, index) => ({
+      ...DEFAULT_RIVALS[0], id: `rival-${index + 1}`, start: [6 + index * 2, 0],
+    }));
+    const course = cleanCourse({ roadHalf: 8, fenceOffset: 8.4, raceGrid: { rivals } });
+    const sim = start(course, false);
+    const expected = sim.racers.slice(1).reverse();
+    expected.splice(playerPlace - 1, 0, sim.player);
+    const initialOrder = sim.rank();
+    expected.forEach((racer, index) => {
+      arrangeRider(sim, racer, course.finishS - (index + 1) * 0.02, (racer.grid - count / 2) * 1.6, 24);
+    });
+    sim.update(PHYSICS.step, neutral, false);
+    const field = `place ${playerPlace} of ${count}`;
+    assert.deepEqual(sim.rank(), expected, field);
+    assert.equal(sim.player.place, playerPlace, field);
+    assert.equal(starsForPlace(sim.player.place), expectedStars, field);
+    assert.ok(sim.racers.every(racer => racer.finishLocked), field);
+    advance(sim, 0.2);
+    assert.deepEqual(sim.rank(), expected, field);
+    sim.reset();
+    assert.deepEqual(sim.rank(), initialOrder, field);
+    assert.ok(sim.racers.every(racer => !racer.finished && !racer.finishLocked), field);
+  }
+});
+
 test("rivals exchange positions and all finish an Alpine run", () => {
   const sim = start(new RaceCourse(alpine), false);
   const places = new Set();
@@ -2089,6 +2649,7 @@ test("Alpine obstacle avoidance allows a clean steering-only run through all six
     assert.ok(!sim.events.some((e) => e.type === "crash" || e.type === "bump"));
   }
   assert.equal(pads, 6);
-  assert.ok(sim.player.finished && sim.player.finishTime <= RACE_RULES.stars.threeSeconds,
+  // Keep the clean replay's timing benchmark independent of the race rating.
+  assert.ok(sim.player.finished && sim.player.finishTime <= 52,
     "finish time: " + sim.player.finishTime.toFixed(3));
 });

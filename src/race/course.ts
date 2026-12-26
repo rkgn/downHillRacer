@@ -2,13 +2,15 @@ import * as THREE from "three";
 import { clamp, mulberry32 } from "../shared/math";
 import { COLLECTIBLES, PHYSICS, POWER_UPS } from "../config/gameplay";
 import { ALPINE_ART, FENCE_POST_WIDTH } from "../config/rendering";
-import type { CourseDefinition } from "../content/levels";
+import type { AdvancedRampDefinition, CourseDefinition, RampDefinition } from "../content/levels";
 import { makeObstacle, withinObstacle, type Obstacle } from "./obstacles";
 import { compileRoad, type TrackSample } from "./road";
+import { compileStages, JUMP_TRICKS, referenceFlight, type Gap } from "./stages";
 import { compileEnvironmentZones, environmentBlendAt } from "../content/environments";
 export type { TrackSample } from "./road";
 
 export type BoostPad = { s: number; lat: number; halfWidth: number; halfLength: number };
+export type ConnectedRamp = Readonly<{ start: number; end: number; shape: RampDefinition; advanced?: AdvancedRampDefinition }>;
 type Pickup = { s: number; lat: number; position: THREE.Vector3; airborne: boolean; taken: boolean };
 export type CoinAttraction = {
   origin: THREE.Vector3;
@@ -25,6 +27,8 @@ export type PickupCell = { coins: CoinPickup[]; magnets: Pickup[] };
 export class RaceCourse {
   private readonly curve?: THREE.CatmullRomCurve3;
   readonly sections: ReturnType<typeof compileRoad>;
+  readonly layout?: ReturnType<typeof compileStages>;
+  readonly gaps: readonly Gap[];
   readonly length: number;
   readonly environments?: ReturnType<typeof compileEnvironmentZones>;
   readonly samples: TrackSample[] = [];
@@ -38,6 +42,7 @@ export class RaceCourse {
   readonly rampStart: number;
   readonly rampEnd: number;
   readonly rampHeight: number;
+  readonly ramps: readonly ConnectedRamp[];
   readonly finishS: number;
   private readonly baselineHalfWidth: number;
   private readonly fenceClearance: number;
@@ -45,9 +50,11 @@ export class RaceCourse {
   constructor(readonly definition: CourseDefinition) {
     const { sampleStep, finishInset, ramp } = definition;
     if (!Number.isFinite(sampleStep) || sampleStep <= 0) throw new Error("Invalid road sample step");
-    this.sections = definition.road ? compileRoad(definition.road) : [];
-    if (definition.road) {
-      this.baselineHalfWidth = definition.road.initial.halfWidth;
+    this.layout = definition.stages && compileStages(definition.stages);
+    this.gaps = this.layout?.gaps ?? [];
+    this.sections = this.layout?.sections ?? (definition.road ? compileRoad(definition.road) : []);
+    if (definition.road || definition.stages) {
+      this.baselineHalfWidth = (definition.road ?? definition.stages).initial.halfWidth;
       this.fenceClearance = definition.fenceClearance;
       this.length = this.sections[this.sections.length - 1].end;
     } else {
@@ -66,20 +73,36 @@ export class RaceCourse {
       this.curve = new THREE.CatmullRomCurve3(points, false, "catmullrom", spline.tension);
       this.length = this.curve.getLength();
     }
-    if (definition.environments) this.environments = compileEnvironmentZones(definition.environments, this.length);
+    const zones = this.layout?.environments ?? definition.environments;
+    if (zones) this.environments = compileEnvironmentZones(zones, this.length);
     this.finishS = this.length - finishInset;
     this.rampStart = ramp ? this.length * ramp.fraction : Infinity;
     this.rampEnd = this.rampStart + (ramp?.length ?? 0);
     this.rampHeight = ramp?.height ?? 0;
+    const advanced = (definition.advancedRamps ?? []).map(shape => {
+      const start = shape.fraction * this.length;
+      return { start, end: start + shape.length, shape, advanced: shape };
+    });
+    this.ramps = [...(ramp ? [{ start: this.rampStart, end: this.rampEnd, shape: ramp }] : []), ...advanced]
+      .sort((a, b) => a.start - b.start);
+    if (this.layout && (!(this.finishS > this.layout.spans.at(-1)!.start && this.finishS < this.length)
+      || (ramp && this.gaps.some(gap => this.rampEnd >= gap.checkpoint && this.rampStart <= gap.end + gap.definition.landing.length)))) {
+      throw new Error("Finish or connected ramp overlaps a stage connection");
+    }
+    if (this.gaps.some(gap => this.finishS <= gap.end + gap.definition.landing.length)) {
+      throw new Error("Finish must follow the final landing zone");
+    }
 
     const count = Math.ceil(this.length / sampleStep);
     const stations = Array.from({ length: count + 1 }, (_, i) => Math.min(this.length, i * sampleStep));
     stations.push(...this.sections.flatMap(section => section.stations));
     for (const { start, end, to } of this.environments?.transitions ?? []) stations.push(start, to.start, end);
     for (const s of [...new Set(stations)].sort((a, b) => a - b)) this.samples.push(this.sampleAt(s));
+    this.validateAdvancedRamps();
     this.buildFenceRows();
 
     this.placeFeatures();
+    for (const gap of this.gaps) this.placeGapPickups(gap);
     for (const coin of this.coins) this.pickupCell(coin.position).coins.push(coin);
     for (const magnet of this.magnets) this.pickupCell(magnet.position).magnets.push(magnet);
   }
@@ -114,11 +137,31 @@ export class RaceCourse {
     return this.sections.find(section => s < section.end) ?? this.sections[this.sections.length - 1];
   }
 
+  gapAt(s: number): Gap | undefined {
+    return this.gaps.find(gap => s > gap.start && s < gap.end);
+  }
+
+  sameRoadStation(anchor: number, target: number): number {
+    for (const gap of this.gaps) {
+      if (anchor <= gap.start && target > gap.start) return gap.start;
+      if (anchor >= gap.end && target < gap.end) target = gap.end;
+    }
+    return clamp(target, 0, this.length);
+  }
+
   environmentAt(s: number) {
     if (this.environments) return environmentBlendAt(this.environments, s);
   }
 
   private sampleAt(s: number): TrackSample {
+    const gap = this.gaps.find(g => s >= g.start && s < g.end);
+    if (gap) {
+      const { takeoff, destination } = gap;
+      const t = (s - gap.start) / (gap.end - gap.start);
+      // A reference frame for progress, environment blending and clearance only.
+      return { ...takeoff, s, position: takeoff.position.clone().lerp(destination.position, t),
+        halfWidth: THREE.MathUtils.lerp(takeoff.halfWidth, destination.halfWidth, t) };
+    }
     if (!this.curve) return this.sectionAt(s)!.sampleAt(s);
     const u = clamp(s / this.length, 0, 1);
     const position = this.curve.getPointAt(u);
@@ -206,10 +249,19 @@ export class RaceCourse {
     };
     const spans: THREE.Box3[] = [];
     let previous = sectionBounds(stations[0]);
+    let previousS = stations[0];
     for (const s of stations.slice(1)) {
       const next = sectionBounds(s);
-      spans.push(previous.union(next));
+      const gap = this.gapAt((previousS + s) / 2);
+      const span = previous.union(next);
+      if (gap) {
+        // Clear the full flight corridor and cut a visible ravine beneath it.
+        span.expandByScalar(margin + gap.definition.landing.halfWidth);
+        span.min.y = Math.min(span.min.y, gap.destination.position.y - 4);
+      }
+      spans.push(span);
       previous = next;
+      previousS = s;
     }
     return spans;
   }
@@ -273,6 +325,7 @@ export class RaceCourse {
     let best = range ** 2;
     let result: THREE.Vector3 | undefined;
     for (let i = this.fenceIndex(s - range * 2); i <= last; i++) {
+      if (this.gapAt((this.fenceRows[i].s + this.fenceRows[i + 1].s) / 2)) continue;
       const a = this.fenceRows[i][key], b = this.fenceRows[i + 1][key];
       const dx = b.x - a.x, dz = b.z - a.z;
       const t = clamp(((origin.x - a.x) * dx + (origin.z - a.z) * dz) / (dx * dx + dz * dz), 0, 1);
@@ -315,6 +368,7 @@ export class RaceCourse {
       return enter <= exit;
     };
     for (let i = first; i <= last; i++) {
+      if (this.gapAt((this.fenceRows[i].s + this.fenceRows[i + 1].s) / 2)) continue;
       const a = this.fenceRows[i][key], b = this.fenceRows[i + 1][key];
       const ax = a.x - origin.x, az = a.z - origin.z, bx = b.x - origin.x, bz = b.z - origin.z;
       enter = 0;
@@ -358,9 +412,10 @@ export class RaceCourse {
   }
 
   surfaceSlopes(s: number, lat: number, heading: number, sample = this.sample(s)) {
-    const before = this.worldPosition(s - 0.37, lat);
-    const after = this.worldPosition(s + 0.37, lat);
-    const along = (after.y - before.y) / Math.hypot(after.x - before.x, after.z - before.z) + this.rampGrade(s, lat);
+    const before = this.worldPosition(this.sameRoadStation(s, s - 0.37), lat);
+    const after = this.worldPosition(this.sameRoadStation(s, s + 0.37), lat);
+    const length = Math.hypot(after.x - before.x, after.z - before.z);
+    const along = (length > 1e-8 ? (after.y - before.y) / length : sample.tangent.y) + this.rampGrade(s, lat);
     const rampSide = this.rampLift(s, lat) > 0 ? (this.rampLift(s, lat + 0.01) - this.rampLift(s, lat - 0.01)) / 0.02 : 0;
     const crossfall = sample.crossfall + rampSide;
     const yaw = heading - Math.atan2(-sample.normal.z, sample.normal.x);
@@ -402,26 +457,98 @@ export class RaceCourse {
   }
 
   rampLift(s: number, lat: number): number {
-    const ramp = this.definition.ramp;
-    if (!ramp || s < this.rampStart || s > this.rampEnd || Math.abs(lat) > ramp.halfWidth) return 0;
-    const t = (s - this.rampStart) / (this.rampEnd - this.rampStart);
-    const edge = 1 - Math.max(0, (Math.abs(lat) - ramp.flatHalfWidth) / ramp.edgeWidth);
-    return this.rampHeight * t * t * edge;
+    const ramp = this.ramps.find(candidate => s >= candidate.start && s <= candidate.end);
+    return ramp ? this.rampSurface(ramp, s, lat) : 0;
+  }
+
+  rampCenter(ramp: ConnectedRamp, s: number): number {
+    return ramp.advanced ? ramp.advanced.lateral + (s - ramp.start) * Math.tan(ramp.advanced.direction) : 0;
+  }
+
+  rampSurface(ramp: ConnectedRamp, s: number, lat: number): number {
+    const { shape, advanced } = ramp;
+    const x = lat - this.rampCenter(ramp, s);
+    if (Math.abs(x) > shape.halfWidth + 1e-9) return 0;
+    const t = (s - ramp.start) / shape.length;
+    const lip = shape.height + x * Math.tan(advanced?.tilt ?? 0);
+    const tangent = advanced ? shape.length * Math.tan(advanced.launchAngle) : 2 * lip;
+    const edge = Math.max(0, 1 - Math.max(0, (Math.abs(x) - shape.flatHalfWidth) / shape.edgeWidth));
+    return t ** 2 * (lip * (3 - 2 * t) + tangent * (t - 1)) * edge;
   }
 
   rampGrade(s: number, lat: number): number {
-    if (s <= this.rampStart || s > this.rampEnd) return 0;
-    return 2 * this.rampLift(s, lat) / (s - this.rampStart);
+    const ramp = this.ramps.find(candidate => s > candidate.start && s <= candidate.end);
+    if (!ramp) return 0;
+    if (!ramp.advanced) return 2 * this.rampSurface(ramp, s, lat) / (s - ramp.start);
+    const before = Math.max(ramp.start, s - 0.01);
+    const after = Math.min(ramp.end, s + 0.01);
+    return (this.rampSurface(ramp, after, lat) - this.rampSurface(ramp, before, lat)) / (after - before);
   }
 
   rampImpulse(lip: number, speed: number): number {
     return Math.min(PHYSICS.ramp.maxImpulse, 2 * lip / (this.rampEnd - this.rampStart) * speed * PHYSICS.ramp.slopeGain);
   }
 
+  launchImpulse(ramp: ConnectedRamp, lat: number, speed: number): number {
+    if (!ramp.advanced) return this.rampImpulse(this.rampSurface(ramp, ramp.end, lat), speed);
+    const x = lat - this.rampCenter(ramp, ramp.end);
+    const grade = Math.tan(ramp.advanced.launchAngle);
+    const edge = Math.max(0, 1 - Math.max(0, (Math.abs(x) - ramp.shape.flatHalfWidth) / ramp.shape.edgeWidth));
+    if (Math.abs(x) > ramp.shape.halfWidth) return 0;
+    return Math.min(PHYSICS.ramp.maxImpulse, grade * edge * speed * PHYSICS.ramp.slopeGain);
+  }
+
+  stuntAirtime(ramp: ConnectedRamp, lat: number, heading: number, speed: number, impulse: number): number {
+    const landing = ramp.advanced!.landing;
+    const origin = this.worldPosition(ramp.end, lat);
+    const y = this.groundHeight(ramp.end, lat);
+    const dx = Math.sin(heading) * speed, dz = Math.cos(heading) * speed;
+    const point = origin.clone();
+    for (let t = 0.04; t <= 3; t += 0.04) {
+      point.set(origin.x + dx * t, y + impulse * t - PHYSICS.gravity * t * (t + PHYSICS.step) / 2, origin.z + dz * t);
+      const at = this.projectPosition(ramp.end + speed * t, point);
+      if (at.s > ramp.end + landing.length) break;
+      if (point.y <= this.groundHeight(at.s, at.lat)) {
+        const clearance = PHYSICS.collision.riderHalfWidth;
+        return at.s > ramp.end && Math.abs(at.lat) <= landing.halfWidth - clearance ? t - 0.04 : 0;
+      }
+    }
+    return 0;
+  }
+
+  private validateAdvancedRamps(): void {
+    const ids = new Set<string>();
+    for (const [index, ramp] of this.ramps.entries()) {
+      const a = ramp.advanced;
+      if (!a) continue;
+      const landingEnd = ramp.end + a.landing.length;
+      const lowestLip = a.height - Math.abs(Math.tan(a.tilt)) * a.halfWidth;
+      if (!a.id.trim() || ids.has(a.id) || a.tricks.some(trick => !JUMP_TRICKS.includes(trick))
+        || ![a.lateral, a.tilt, a.direction, a.minAirtime, a.height, a.length, a.halfWidth, a.launchAngle,
+          a.landing.length, a.landing.halfWidth, a.flatHalfWidth, a.edgeWidth].every(Number.isFinite)
+        || !(ramp.start > 0 && landingEnd < this.finishS && a.length > 0 && a.flatHalfWidth > 0
+          && Math.abs(a.tilt) < 0.5 && Math.abs(a.direction) < 0.35 && a.launchAngle > 0 && a.launchAngle < Math.PI / 4
+          && Math.abs(a.halfWidth - a.flatHalfWidth - a.edgeWidth) < 1e-6 && a.edgeWidth > 0
+          && a.landing.length > 0 && a.landing.halfWidth > 0 && a.minAirtime >= 0
+          && a.length * Math.tan(a.launchAngle) <= 3 * lowestLip)
+        || this.ramps.some(other => other !== ramp && ramp.start < other.end && landingEnd > other.start)
+        || this.gaps.some(gap => ramp.start < gap.end + gap.definition.landing.length && landingEnd > gap.checkpoint)
+        || [this.sample(ramp.start), ...this.samples.filter(row => row.s > ramp.start && row.s < landingEnd), this.sample(landingEnd)]
+          .some(row => row.s <= ramp.end
+            ? Math.abs(this.rampCenter(ramp, row.s)) + a.halfWidth >= row.halfWidth
+            : a.landing.halfWidth > row.halfWidth)) {
+        throw new Error(`Invalid advanced ramp ${a.id} at index ${index}`);
+      }
+      ids.add(a.id);
+    }
+  }
+
   private placeFeatures(): void {
     const { obstacles, boosts, boostHalfWidth, boostHalfLength, coins } = this.definition;
     for (const [kind, fraction, lat] of obstacles) {
       const s = this.length * fraction;
+      if (this.gaps.some(gap => s >= gap.checkpoint - 2 && s <= gap.end + gap.definition.landing.length + 2)) continue;
+      if (this.ramps.some(ramp => ramp.advanced && s >= ramp.start - 3 && s <= ramp.end + ramp.advanced.landing.length)) continue;
       const sample = this.sample(s);
       const yaw = Math.atan2(-sample.normal.z, sample.normal.x);
       const rotation = this.sections.length ? this.surfaceRotation(s, lat, yaw) : undefined;
@@ -429,6 +556,7 @@ export class RaceCourse {
       this.obstacles.push(makeObstacle(kind, s, lat, this.offsetPosition(sample, lat, height), sample.normal, rotation));
     }
     for (const [fraction, lat] of boosts) {
+      if (this.gaps.some(gap => fraction * this.length >= gap.checkpoint && fraction * this.length <= gap.end)) continue;
       this.boosts.push({ s: this.length * fraction, lat, halfWidth: boostHalfWidth, halfLength: boostHalfLength });
     }
     for (const [fraction, lat] of this.definition.magnets ?? []) {
@@ -470,7 +598,10 @@ export class RaceCourse {
         }
       }
     }
-    this.placeRampPickups();
+    for (const ramp of this.ramps) {
+      const trail = ramp.advanced ? ramp.advanced.trails : this.definition.rampCoinTrails;
+      if (trail) this.placeRampPickups(ramp, trail);
+    }
   }
 
   private pickupHalfWidth(s: number): number {
@@ -481,7 +612,7 @@ export class RaceCourse {
   }
 
   private placeGroundPickup(list: Pickup[], s: number, lat: number, height: number): void {
-    if (!(s >= 0 && s < this.finishS && Math.abs(lat) <= this.pickupHalfWidth(s))) return;
+    if (!(s >= 0 && s < this.finishS && Math.abs(lat) <= this.pickupHalfWidth(s)) || this.gapAt(s)) return;
     const position = this.worldPosition(s, lat);
     position.y = this.groundHeight(s, lat) + height;
     this.placePickup(list, s, lat, position, false);
@@ -493,27 +624,27 @@ export class RaceCourse {
     list.push({ s, lat, position, airborne, taken: false });
   }
 
-  private placeRampPickups(): void {
-    const trail = this.definition.rampCoinTrails;
-    if (!trail || !this.definition.ramp) return;
+  private placeRampPickups(ramp: ConnectedRamp, trail: NonNullable<CourseDefinition["rampCoinTrails"]>): void {
     if (!(trail.speed > PHYSICS.ramp.minSpeed && trail.speed <= PHYSICS.speed.maximum
       && trail.start > 0 && trail.interval > 0 && Number.isSafeInteger(trail.count) && trail.count > 0)) {
       throw new Error("Invalid ramp coin trail");
     }
-    const sample = this.sample(this.rampEnd);
+    const sample = this.sample(ramp.end);
     const direction = new THREE.Vector3(-sample.normal.z, 0, sample.normal.x);
+    if (ramp.advanced) direction.applyAxisAngle(new THREE.Vector3(0, 1, 0), ramp.advanced.direction);
     const place = (list: Pickup[], offset: number, time: number) => {
       if (!(time > 0 && Number.isFinite(time))) return;
-      const lip = this.rampLift(this.rampEnd, offset);
-      if (lip <= 0) return;
+      const takeoff = this.rampCenter(ramp, ramp.end) + offset;
+      const impulse = this.launchImpulse(ramp, takeoff, trail.speed);
+      if (impulse <= 0) return;
       const distance = trail.speed * time;
-      const position = this.offsetPosition(sample, offset).addScaledVector(direction, distance);
-      const { s, lat } = this.projectPosition(this.rampEnd + distance, position);
+      const position = this.offsetPosition(sample, takeoff).addScaledVector(direction, distance);
+      const { s, lat } = this.projectPosition(ramp.end + distance, position);
       // Reference flight follows the neutral heading at a constant approach speed.
       // Include the fixed-step gravity correction used by the live semi-implicit integration.
-      const y = this.groundHeight(this.rampEnd, offset) + this.rampImpulse(lip, trail.speed) * time
+      const y = this.groundHeight(ramp.end, takeoff) + impulse * time
         - PHYSICS.gravity * time * (time + PHYSICS.step) / 2;
-      if (s <= this.rampEnd || s >= this.finishS || Math.abs(lat) > this.pickupHalfWidth(s)
+      if (s <= ramp.end || s >= this.finishS || Math.abs(lat) > this.pickupHalfWidth(s)
         || y < this.groundHeight(s, lat) + COLLECTIBLES.rampLandingClearance) return;
       position.y = y + COLLECTIBLES.pickupTargetHeight;
       this.placePickup(list, s, lat, position, true);
@@ -522,5 +653,32 @@ export class RaceCourse {
       for (let i = 0; i < trail.count; i++) place(this.coins, offset, trail.start + i * trail.interval);
     }
     if (trail.magnet) place(this.magnets, trail.magnet.offset, trail.magnet.time);
+  }
+
+  private placeGapPickups(gap: Gap): void {
+    const p = gap.definition.pickups;
+    if (!p) return;
+    const ref = referenceFlight(gap, p.referenceSpeed);
+    if (!(p.referenceSpeed >= gap.definition.speed[0] && p.referenceSpeed <= gap.definition.speed[1]
+      && p.offsets.length >= 1 && p.offsets.length <= 3 && p.offsets.includes(0) && new Set(p.offsets).size === p.offsets.length
+      && Number.isSafeInteger(p.count) && p.count > 0 && p.first > 0 && p.spacing > 0
+      && (p.first + (p.count - 1) * p.spacing) / p.referenceSpeed < ref.duration
+      && p.offsets.every(offset => Math.abs(offset) < gap.takeoff.halfWidth && referenceFlight(gap, p.referenceSpeed, offset).viable))) {
+      throw new Error(`Unreachable airborne coin trail: ${gap.definition.from}`);
+    }
+    const place = (list: Pickup[], offset: number, distance: number) => {
+      if (!(distance > 0 && distance / p.referenceSpeed < ref.duration)) throw new Error("Invalid airborne pickup distance");
+      const position = referenceFlight(gap, p.referenceSpeed, offset).at(distance / p.referenceSpeed);
+      position.y += COLLECTIBLES.pickupTargetHeight;
+      this.placePickup(list, Math.min(gap.end, gap.start + distance), offset, position, true);
+    };
+    for (const offset of p.offsets) {
+      for (let i = 0; i < p.count; i++) place(this.coins, offset, p.first + i * p.spacing);
+    }
+    if (p.airMagnet !== undefined) place(this.magnets, 0, p.airMagnet);
+    if (p.approachMagnet !== undefined) {
+      if (!(p.approachMagnet > 0 && p.approachMagnet < gap.definition.checkpoint.back)) throw new Error("Invalid takeoff magnet distance");
+      this.placeGroundPickup(this.magnets, gap.start - p.approachMagnet, 0, POWER_UPS.magnet.height);
+    }
   }
 }

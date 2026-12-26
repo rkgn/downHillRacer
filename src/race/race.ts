@@ -1,19 +1,21 @@
 import * as THREE from "three";
 import { clamp, damp, lerp, mulberry32 } from "../shared/math";
-import type { CoinPickup, PickupCell, RaceCourse } from "./course";
+import type { CoinPickup, ConnectedRamp, PickupCell, RaceCourse } from "./course";
 import { sweepObstacle, withinObstacle, type Obstacle, type ObstacleHit } from "./obstacles";
 import type { InputState } from "./input";
 import { DEFAULT_RIVALS, PLAYER_ENTRY, type RacerEntry, type RacerId } from "../content/roster";
 import { SKATEBOARDS, type SkateboardId } from "../content/equipment";
 import { COLLECTIBLES, PHYSICS, POWER_UPS, RIVAL_PROFILES, type RivalDrivingProfile } from "../config/gameplay";
+import { departure, flightPoint, inLandingZone, intersectionTime, landingFrame, type Gap } from "./stages";
 
 export type Racer = ReturnType<typeof makeRacer>;
 type Braking = "none" | "foot" | "slide";
 type Deflection = { s: number; lat: number; lateralSpeed: number; retreating: boolean };
-type RiderStation = Pick<Racer, "s" | "lat" | "y">;
+type RiderStation = Pick<Racer, "s" | "lat" | "y"> & { airPosition?: THREE.Vector3 };
+type GapFlight = { gap: Gap; position: THREE.Vector3; velocity: THREE.Vector3; progressLength: number };
 
 export type RaceEvent =
-  | { type: "boost" | "magnet" | "land" | "crash" | "finish" | "nearMiss"; id: RacerId }
+  | { type: "boost" | "magnet" | "land" | "crash" | "finish" | "nearMiss" | "gapTakeoff" | "gapMiss"; id: RacerId }
   | { type: "coin"; id: RacerId; position: THREE.Vector3; attracted: boolean; airborne: boolean }
   | { type: "bump"; id: RacerId; source: "obstacle" | "boundary" | "rider" };
 
@@ -41,7 +43,16 @@ export class RaceSim {
       { ...PLAYER_ENTRY, ...playerSetup },
       ...(grid?.rivals ?? DEFAULT_RIVALS).map(entry => ({ ...entry, isPlayer: false })),
     ];
-    this.racers = this.entries.map((entry, i) => makeRacer(entry, i, grid?.seed, grid?.commonLaunch));
+    const ids = new Set<RacerId>();
+    for (const { id, start: [station, lat] } of this.entries) {
+      if (!id.trim() || ids.has(id)) throw new Error(`Invalid or duplicate race grid ID: "${id}"`);
+      if (course.layout && !(station >= 0 && station < (course.gaps[0]?.checkpoint ?? course.finishS)
+        && Math.abs(lat) + PHYSICS.collision.riderHalfWidth < course.halfWidth(station))) {
+        throw new Error(`Staged race grid starts outside the opening road: "${id}"`);
+      }
+      ids.add(id);
+    }
+    this.racers = this.entries.map((entry, i) => makeRacer(entry, i, grid?.seed ?? course.definition.stages?.seed, grid?.commonLaunch));
     this.stepStart = this.racers.map(() => ({ s: 0, lat: 0, y: 0 }));
     this.reset();
   }
@@ -58,7 +69,7 @@ export class RaceSim {
     for (const magnet of this.course.magnets) magnet.taken = false;
     const grid = this.course.definition.raceGrid;
     this.racers.forEach((racer) => {
-      Object.assign(racer, makeRacer(this.entries[racer.grid], racer.grid, grid?.seed, grid?.commonLaunch));
+      Object.assign(racer, makeRacer(this.entries[racer.grid], racer.grid, grid?.seed ?? this.course.definition.stages?.seed, grid?.commonLaunch));
       racer.y = this.course.groundHeight(racer.s, racer.lat);
       this.alignForStart(racer);
     });
@@ -94,14 +105,11 @@ export class RaceSim {
   }
 
   private updatePlaces(): void {
-    for (const racer of this.racers) {
-      if (racer.finished && racer.finishLocked) continue;
-      racer.place = 1;
-      for (const other of this.racers) {
-        if (compareRacers(other, racer) < 0) racer.place++;
-      }
-    }
-    for (const racer of this.racers) racer.finishLocked = racer.finished;
+    this.rank().forEach((racer, index) => {
+      if (racer.finished && racer.finishLocked) return;
+      racer.place = index + 1;
+      racer.finishLocked = racer.finished;
+    });
   }
 
   update(dt: number, input: InputState, autopilot: boolean): void {
@@ -117,6 +125,7 @@ export class RaceSim {
         start.s = racer.s;
         start.lat = racer.lat;
         start.y = racer.y;
+        start.airPosition = racer.gapFlight?.position.clone();
         this.advance(racer, step, input, autopilot);
       });
       this.resolveRiderCollisions(step);
@@ -132,13 +141,14 @@ export class RaceSim {
 
   worldOf(racer: Racer) {
     const sample = this.course.sample(racer.s);
-    const position = this.course.offsetPosition(sample, racer.lat);
+    const position = racer.gapFlight?.position.clone() ?? this.course.offsetPosition(sample, racer.lat);
     position.y = racer.y;
     const tangent = new THREE.Vector3(Math.sin(racer.heading), 0, Math.cos(racer.heading));
     const normal = new THREE.Vector3(tangent.z, 0, -tangent.x);
     // Pitch the camera with the grade along the rider's direction of travel.
-    tangent.y = sample.tangent.y * tangent.dot(sample.tangent) / (1 - sample.tangent.y ** 2);
-    const surface = this.course.sections.length ? this.course.surfaceSlopes(racer.s, racer.lat, racer.heading, sample) : undefined;
+    tangent.y = racer.gapFlight ? racer.vy / Math.max(1, racer.speed)
+      : sample.tangent.y * tangent.dot(sample.tangent) / (1 - sample.tangent.y ** 2);
+    const surface = this.course.sections.length && !racer.gapFlight ? this.course.surfaceSlopes(racer.s, racer.lat, racer.heading, sample) : undefined;
     if (surface) tangent.y = surface.forward;
     tangent.normalize();
     return { position, tangent, normal, bank: Math.atan(surface?.side ?? 0), yaw: racer.heading, surface };
@@ -187,21 +197,54 @@ export class RaceSim {
     racer.pushCooldown = Math.max(0, racer.pushCooldown - dt);
     racer.nearMiss = Math.max(0, racer.nearMiss - dt);
 
+    const controlled = !racer.isPlayer || autopilot;
+    if (racer.gapFlight) {
+      const { gap, position } = racer.gapFlight;
+      const target = gap.destination.position.clone().addScaledVector(gap.landingForward, gap.definition.landing.length * 0.45);
+      const steer = controlled ? this.steerToward(racer, position, target) : -input.steer;
+      this.flyGap(racer, dt, steer);
+      return;
+    }
     const previous = racer.s;
     const lateral = racer.lat;
     const previousHeading = racer.heading;
-    const controlled = !racer.isPlayer || autopilot;
-    const steer = !controlled ? -input.steer : this.aiSteer(racer);
+    const gap = this.course.gaps[racer.nextGap];
+    const approaching = gap && previous >= gap.checkpoint && previous <= gap.start;
+    let steer = controlled ? this.aiSteer(racer) : -input.steer;
+    let pace = controlled ? racer.paceTarget : Infinity;
+    if (controlled && approaching) {
+      const look = Math.max(7, racer.speed * 0.6);
+      const target = this.course.worldPosition(Math.min(gap.start, previous + look), racer.lineBias + racer.aimBias * 0.15);
+      if (gap.start - previous < look) target.addScaledVector(gap.forward, look - (gap.start - previous));
+      steer = this.steerToward(racer, this.course.worldPosition(previous, lateral), target);
+      pace = clamp(racer.performance.maxNormalSpeed, ...gap.definition.speed);
+    }
     racer.steer = damp(racer.steer, steer, PHYSICS.steeringResponse, dt);
-    this.integrateSpeed(racer, dt, steer, controlled ? racer.paceTarget : Infinity);
+    this.integrateSpeed(racer, dt, steer, pace);
     const from = this.course.worldPosition(previous, lateral);
     from.y = racer.y;
     const movement = this.travelVelocity(racer).multiplyScalar(dt);
     if (racer.deflection) racer.heading = previousHeading;
     const to = racer.deflection
       ? this.deflectedPosition(racer, racer.deflection, movement, dt) : from.clone().add(movement);
+    racer.gapStep = undefined;
+    if (gap) {
+      const before = from.clone().sub(gap.takeoff.position).dot(gap.forward);
+      const after = to.clone().sub(gap.takeoff.position).dot(gap.forward);
+      if (approaching && before <= 1e-7 && after > 0) {
+        const fraction = clamp(-before / (after - before), 0, 1);
+        to.lerp(from, 1 - fraction);
+        racer.gapStep = dt * (1 - fraction);
+      }
+    }
     this.projectPosition(racer, to);
+    if (gap && (racer.gapStep !== undefined || racer.s > gap.start)) racer.s = gap.start;
     this.checkHazards(racer, previous, lateral, previousHeading, from, to, dt);
+    const lastGap = this.course.gaps[racer.nextGap - 1];
+    if (lastGap && racer.s < lastGap.end) {
+      racer.s = lastGap.end;
+      racer.speed = 0;
+    }
     if (racer.crashed) {
       // A fall before the line still requires a crossing after recovery.
       racer.s = Math.min(racer.s, this.course.finishS - 0.01);
@@ -210,6 +253,12 @@ export class RaceSim {
   }
 
   private completeStep(racer: Racer, start: RiderStation, dt: number): void {
+    if (start.airPosition) return;
+    const gap = this.course.gaps[racer.nextGap];
+    if (gap && racer.gapStep !== undefined && racer.s >= gap.start - 1e-6) {
+      this.launchGap(racer, gap, racer.gapStep);
+      return;
+    }
     const { s: previous, lat } = start;
     this.updateElevation(racer, previous, lat, dt, !racer.air);
     this.checkPickups(racer, dt);
@@ -224,6 +273,86 @@ export class RaceSim {
       racer.braking = "none";
       this.events.push({ type: "finish", id: racer.id });
     }
+  }
+
+  private steerToward(racer: Racer, position: THREE.Vector3, target: THREE.Vector3): number {
+    const angle = Math.atan2(target.x - position.x, target.z - position.z) - racer.heading;
+    return clamp(Math.atan2(Math.sin(angle), Math.cos(angle)) * PHYSICS.ai.headingGain, -1, 1);
+  }
+
+  private launchGap(racer: Racer, gap: Gap, remaining: number): void {
+    const position = this.course.worldPosition(gap.start, racer.lat, 0.07);
+    const velocity = departure(gap, this.travelVelocity(racer));
+    const duration = intersectionTime(gap, position, velocity) ?? 0;
+    const distance = velocity.dot(gap.forward) * duration;
+    racer.gapFlight = { gap, position, velocity, progressLength: Math.max(gap.definition.forward, distance) };
+    racer.gapStep = undefined;
+    racer.air = racer.rampAir = true;
+    racer.tuck = racer.drafting = false;
+    racer.braking = "none";
+    racer.deflection = undefined;
+    racer.flightTime = 0;
+    racer.flightBudget = duration;
+    racer.takeoffLat = racer.lat;
+    racer.jumpTimer = PHYSICS.jump.animationSeconds;
+    racer.landTimer = 0;
+    this.events.push({ type: "gapTakeoff", id: racer.id });
+    this.flyGap(racer, remaining, 0);
+  }
+
+  private flyGap(racer: Racer, dt: number, steer: number): void {
+    const flight = racer.gapFlight!;
+    const { gap, position, velocity } = flight;
+    const turn = steer * gap.definition.airTurnRate * dt;
+    racer.heading += turn;
+    racer.steer = damp(racer.steer, steer, PHYSICS.steeringResponse, dt);
+    const x = velocity.x, z = velocity.z;
+    velocity.x = x * Math.cos(turn) + z * Math.sin(turn);
+    velocity.z = z * Math.cos(turn) - x * Math.sin(turn);
+    const gravity = gap.definition.gravity;
+    const crossing = intersectionTime(gap, position, velocity);
+    const touchdown = crossing !== undefined && crossing <= dt ? flightPoint(position, velocity, gravity, crossing) : undefined;
+    if (touchdown) {
+      const { distance, lat } = landingFrame(gap, touchdown);
+      if (inLandingZone(gap, distance, lat, racer.heading)) {
+        const impact = -velocity.dot(gap.landingNormal) + gravity * crossing! * gap.landingNormal.y;
+        racer.s = gap.end + distance;
+        racer.lat = lat;
+        racer.y = touchdown.y;
+        racer.speed = Math.hypot(velocity.x, velocity.z);
+        racer.nextGap++;
+        racer.gapFlight = undefined;
+        this.land(racer, impact);
+        const momentumRetention = racer.speed / Math.max(1e-6, Math.hypot(velocity.x, velocity.z));
+        racer.drift.set(velocity.x * momentumRetention - Math.sin(racer.heading) * racer.speed, 0,
+          velocity.z * momentumRetention - Math.cos(racer.heading) * racer.speed);
+        this.checkPickups(racer, dt);
+        return;
+      }
+    }
+    position.copy(flightPoint(position, velocity, gravity, dt));
+    velocity.y -= gravity * dt;
+    racer.flightTime += dt;
+    this.updateFlightProgress(racer, flight);
+    racer.vy = velocity.y;
+    this.checkPickups(racer, dt);
+    if (landingFrame(gap, position).height < -2 || racer.flightTime > Math.max(3, racer.flightBudget + 1)) {
+      racer.gapFlight = undefined;
+      racer.s = gap.checkpoint;
+      racer.lat = 0;
+      racer.y = this.course.groundHeight(racer.s, racer.lat);
+      this.recover(racer, true);
+      racer.recovery = gap.definition.checkpoint.delay + PHYSICS.collision.remountSeconds;
+      this.events.push({ type: "gapMiss", id: racer.id });
+    }
+  }
+
+  private updateFlightProgress(racer: Racer, { gap, position, progressLength }: GapFlight): void {
+    const offset = position.clone().sub(gap.takeoff.position);
+    const progress = offset.dot(gap.forward) / progressLength;
+    racer.s = lerp(gap.start, gap.end, clamp(progress, 0, 0.9999));
+    racer.lat = offset.dot(gap.takeoff.normal);
+    racer.y = position.y;
   }
 
   private aiSteer(racer: Racer): number {
@@ -279,10 +408,11 @@ export class RaceSim {
       const look = Math.max(a.minSteerLook, speed * a.steerLookSeconds);
       const lane = this.chooseLane(racer, false, look,
         driving.anticipation * (lapse ? a.lapseAnticipation : 1), driving.risk);
-      const rampApproach = s >= course.rampStart - look && s <= course.rampEnd;
+      const ramp = course.ramps.find(candidate => s >= candidate.start - look && s <= candidate.end);
       // Look down the existing ramp on approach, without setting position or heading directly.
-      racer.targetLane = rampApproach ? clamp(racer.lineBias * 2, -course.definition.ramp!.flatHalfWidth,
-        course.definition.ramp!.flatHalfWidth) : lane + racer.aimBias * (lapse ? 1 + a.lapseAim : 1);
+      racer.targetLane = ramp ? course.rampCenter(ramp, clamp(s + look, ramp.start, ramp.end))
+        + clamp(racer.lineBias * 2, -ramp.shape.flatHalfWidth, ramp.shape.flatHalfWidth)
+        : lane + racer.aimBias * (lapse ? 1 + a.lapseAim : 1);
       racer.paceTarget = lapse ? Math.min(performance.maxNormalSpeed, pace * (1 + a.lapsePace)) : pace;
     }
     const look = Math.max(a.minSteerLook, speed * a.steerLookSeconds);
@@ -360,7 +490,11 @@ export class RaceSim {
 
     const sample = this.course.sample(racer.s);
     const alongRoad = Math.cos(racer.heading) * sample.normal.x - Math.sin(racer.heading) * sample.normal.z;
-    const grade = (this.course.roadHeight(racer.s - 0.5, racer.lat) - this.course.roadHeight(racer.s + 0.5, racer.lat)
+    // One-sided samples at a disconnected edge never read a virtual flight frame as ground.
+    const spanStart = this.course.sameRoadStation(racer.s, racer.s - 0.5);
+    const spanEnd = this.course.sameRoadStation(racer.s, racer.s + 0.5);
+    const heightChange = this.course.roadHeight(spanStart, racer.lat) - this.course.roadHeight(spanEnd, racer.lat);
+    const grade = (heightChange / (this.course.gaps.length ? Math.max(0.01, spanEnd - spanStart) : 1)
       - this.course.rampGrade(racer.s, racer.lat)) * alongRoad;
     const boardMax = performance.maxNormalSpeed;
     const physicalLimit = Math.max(p.speed.maximum, boardMax);
@@ -407,23 +541,33 @@ export class RaceSim {
 
   private updateElevation(racer: Racer, previous: number, lateral: number, dt: number, allowRamp: boolean): void {
     const course = this.course;
-    if (allowRamp && previous <= course.rampEnd && racer.s > course.rampEnd && racer.speed > PHYSICS.ramp.minSpeed) {
-      const fraction = (course.rampEnd - previous) / (racer.s - previous);
+    const ramp = allowRamp && racer.speed > PHYSICS.ramp.minSpeed
+      ? course.ramps.find(candidate => previous <= candidate.end && racer.s > candidate.end) : undefined;
+    if (ramp) {
+      const fraction = (ramp.end - previous) / (racer.s - previous);
       const takeoffLat = lerp(lateral, racer.lat, fraction);
-      const lip = course.rampLift(course.rampEnd, takeoffLat);
+      const lip = course.rampSurface(ramp, ramp.end, takeoffLat);
       if (lip > 0) {
         racer.air = racer.rampAir = true;
         racer.tuck = false;
         racer.braking = "none";
         racer.jumpTimer = PHYSICS.jump.animationSeconds;
-        racer.y = course.groundHeight(course.rampEnd, takeoffLat);
-        racer.vy = course.rampImpulse(lip, racer.speed);
+        racer.y = course.groundHeight(ramp.end, takeoffLat);
+        racer.vy = course.launchImpulse(ramp, takeoffLat, racer.speed);
         // Presentation clock only. Reserve the descent below the lip's road
         // elevation for landing preparation on the existing downhill ramps.
         racer.flightTime = 0;
         racer.takeoffLat = takeoffLat;
         const v = racer.vy - PHYSICS.gravity * PHYSICS.step / 2;
         racer.flightBudget = (v + Math.sqrt(v * v + 2 * PHYSICS.gravity * lip)) / PHYSICS.gravity;
+        racer.connectedRamp = ramp;
+        racer.stuntBudget = 0;
+        if (ramp.advanced) {
+          // The ramp supplies a departure deflection relative to the rider's incoming heading.
+          racer.heading += ramp.advanced.direction;
+          racer.stuntBudget = course.stuntAirtime(ramp, takeoffLat, racer.heading, racer.speed, racer.vy);
+          if (racer.stuntBudget > 0) racer.flightBudget = racer.stuntBudget;
+        }
         dt *= 1 - fraction;
       }
     }
@@ -433,16 +577,22 @@ export class RaceSim {
       racer.vy -= PHYSICS.gravity * dt;
       racer.y += racer.vy * dt;
       if (racer.y > ground || racer.vy > 0) return;
-      const jump = PHYSICS.jump;
-      racer.landingImpact = clamp(-racer.vy / jump.landingImpactSpeed, 0, 1);
-      const loss = lerp(...jump.landingLoss, racer.landingImpact);
-      racer.speed *= 1 - loss / racer.performance.landingControl;
-      racer.air = racer.rampAir = false;
-      racer.vy = 0;
-      racer.landTimer = jump.landSeconds;
-      this.events.push({ type: "land", id: racer.id });
+      this.land(racer, -racer.vy);
     }
     racer.y = ground;
+  }
+
+  private land(racer: Racer, impact: number): void {
+    const jump = PHYSICS.jump;
+    racer.landingImpact = clamp(impact / jump.landingImpactSpeed, 0, 1);
+    const loss = lerp(...jump.landingLoss, racer.landingImpact);
+    racer.speed *= 1 - loss / racer.performance.landingControl;
+    racer.air = racer.rampAir = false;
+    racer.connectedRamp = undefined;
+    racer.stuntBudget = 0;
+    racer.vy = 0;
+    racer.landTimer = jump.landSeconds;
+    this.events.push({ type: "land", id: racer.id });
   }
 
   pushPhase(racer: Racer): number {
@@ -460,7 +610,12 @@ export class RaceSim {
         const a = this.racers[i];
         for (let j = i + 1; j < this.racers.length; j++) {
           const b = this.racers[j];
-          if (a.finished || b.finished || a.crashed || b.crashed) {
+          if (a.gapFlight && b.gapFlight && a.gapFlight.gap === b.gapFlight.gap) {
+            if (pass === 0) this.resolveFlightContact(a, b, this.stepStart[i].airPosition, this.stepStart[j].airPosition);
+            continue;
+          }
+          if (a.finished || b.finished || a.crashed || b.crashed || a.gapFlight || b.gapFlight
+            || this.stepStart[i].airPosition || this.stepStart[j].airPosition) {
             a.riderContacts.delete(b.id);
             continue;
           }
@@ -498,10 +653,50 @@ export class RaceSim {
       const a = this.racers[i];
       for (let j = i + 1; j < this.racers.length; j++) {
         const b = this.racers[j];
+        if (a.gapFlight || b.gapFlight) continue;
         if (Math.hypot(a.s - b.s, a.lat - b.lat) > diameter + c.riderRelease
           || Math.abs(a.y - b.y) > c.airSeparation + c.riderRelease) a.riderContacts.delete(b.id);
       }
     }
+  }
+
+  private resolveFlightContact(a: Racer, b: Racer, previousA?: THREE.Vector3, previousB?: THREE.Vector3): void {
+    const first = a.gapFlight!, second = b.gapFlight!;
+    const delta = first.position.clone().sub(second.position);
+    const c = PHYSICS.collision;
+    const diameter = c.riderRadius * 2;
+    const distance = Math.hypot(delta.x, delta.z);
+    const station = ({ x, y, z }: THREE.Vector3) => ({ s: z, lat: x, y });
+    const swept = previousA && previousB
+      ? sweptRiderNormal(station(previousA), station(previousB), delta.z, delta.x, delta.y, diameter) : undefined;
+    const normal = swept ? new THREE.Vector3(swept.lat, 0, swept.s)
+      : distance < diameter && Math.abs(delta.y) <= c.airSeparation
+        ? new THREE.Vector3(delta.x, 0, delta.z).normalize() : undefined;
+    if (!normal) {
+      if (distance > diameter + c.riderRelease || Math.abs(delta.y) > c.airSeparation + c.riderRelease) a.riderContacts.delete(b.id);
+      return;
+    }
+    if (normal.lengthSq() === 0) normal.copy(first.gap.takeoff.normal);
+    const correction = Math.max(0, diameter - delta.dot(normal)) / 2;
+    first.position.addScaledVector(normal, correction);
+    second.position.addScaledVector(normal, -correction);
+    this.updateFlightProgress(a, first);
+    this.updateFlightProgress(b, second);
+    if (a.riderContacts.has(b.id)) return;
+    a.riderContacts.add(b.id);
+    const side = normal.dot(first.gap.takeoff.normal) >= 0 ? 1 : -1;
+    this.flightContact(a, first, side, normal);
+    this.flightContact(b, second, -side, normal.clone().negate());
+  }
+
+  private flightContact(racer: Racer, flight: GapFlight, side: number, normal: THREE.Vector3): void {
+    const speed = racer.speed;
+    this.riderContact(racer, side);
+    const ratio = racer.speed / Math.max(speed, 1e-6);
+    flight.velocity.x *= ratio;
+    flight.velocity.z *= ratio;
+    flight.velocity.addScaledVector(normal, PHYSICS.collision.lateralBump);
+    racer.speed = Math.hypot(flight.velocity.x, flight.velocity.z);
   }
 
   private separateRider(racer: Racer, ds: number, dl: number, amount: number, dt: number): number {
@@ -513,6 +708,7 @@ export class RaceSim {
       const lat = racer.lat + dl * distance;
       // A correction may trim progress, but cannot push a rider across the finish line.
       if (s < 0 || s > course.length || (racer.s < course.finishS && s >= course.finishS)
+        || course.gapAt(s)
         || Math.abs(lat) > course.fenceLimitAt(s, racer.heading, lat < 0 ? -1 : 1)) return false;
       const to = course.worldPosition(s, lat);
       if (course.sweepFence(racer.s, s, from, to.x - from.x, to.z - from.z, racer.heading, lat < 0 ? -1 : 1) <= 1) {
@@ -833,6 +1029,7 @@ export class RaceSim {
 
   private checkPickups(racer: Racer, dt: number): void {
     for (const pad of this.course.boosts) {
+      if (racer.gapFlight) break;
       if (Math.abs(racer.s - pad.s) >= pad.halfLength || Math.abs(racer.lat - pad.lat) >= pad.halfWidth) continue;
       if (racer.pad !== pad) {
         racer.pad = pad;
@@ -843,7 +1040,8 @@ export class RaceSim {
     }
     if (!racer.isPlayer) return;
     const settings = POWER_UPS.magnet;
-    const target = this.course.worldPosition(racer.s, racer.lat, 0, this.pickupTarget);
+    const target = racer.gapFlight ? this.pickupTarget.copy(racer.gapFlight.position)
+      : this.course.worldPosition(racer.s, racer.lat, 0, this.pickupTarget);
     target.y = racer.y + COLLECTIBLES.pickupTargetHeight;
     const localRadius = Math.max(settings.pickupRadius, PHYSICS.pickups.coinRadius);
     const queryRadius = racer.magnet > 0 ? Math.max(localRadius, settings.attractionRadius) : localRadius;
@@ -989,6 +1187,8 @@ function makeRacer(entry: RacerEntry, grid: number, seed = 811, commonLaunch = f
     push: kicks * pushPeriod, kicks, pushPeriod, pushCooldown: kicks * pushPeriod + PHYSICS.riding.pushCooldown,
     landTimer: 0, jumpTimer: 0, landingImpact: 0,
     flightTime: 0, flightBudget: 0, takeoffLat: 0,
+    connectedRamp: undefined as ConnectedRamp | undefined, stuntBudget: 0,
+    nextGap: 0, gapFlight: undefined as GapFlight | undefined, gapStep: undefined as number | undefined,
     lineBias: entry.lineBias, profile, random: mulberry32(seed + grid), nextDecision: 0, mistakeUntil: 0,
     driving: entry.driving, nextPlan: 0, aimBias: 0, targetLane: 0, paceTarget: Infinity, steeringCommand: 0,
     obstacleContacts: new Set<Obstacle>(), nearMisses: new Set<Obstacle>(),

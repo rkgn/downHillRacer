@@ -87,11 +87,15 @@ Terrain profile overrides include hill relief, mountain slope, canyon height, du
 
 ### Manual acceptance
 
+Use `&rivals=0` for a solo run or `&rivals=10` for an 11-rider grid on `/?debug=1&course=zones`. Combine either with `&maxSpeed=40` for slower review.
+
+Add `&stages=1` for the Phase 4F variant with two physically disconnected stage jumps. [Authoring and manual checks](STAGED_RACING.md)
+
 Phase 4G.2 protects the entire road and barrier corridor, including other legs of the route near a hairpin. Terrain cells that overlap the corridor are capped below the lowest relevant banked edge. Decorative meshes use their transformed bounds and move outward when those bounds would overlap a road section. The existing hills and mountain assets remain in use.
 
 Configure `ALPINE_ART.clearance` in `src/config/rendering.ts`. Defaults protect 0.75 m beyond the road and barrier for terrain and hold terrain at least 0.30 m below the protected surface. Scenery uses a 1.8 m side margin and warning signs use 0.35 m. Placement checks the whole route before retrying outward in 3 m steps, with a maximum of 100 retries. The bounds are conservative and can relocate scenery that would clear with a tighter mesh test.
 
-1. Run the full demo with and without `&maxSpeed=40`. Watch all four riders launch, then continue through the ramp and finish. Activate a purchased boost below board maximum, collect a magnet and coins, and retry to confirm the five test charges reset.
+1. Run the full demo with and without `&maxSpeed=40`. Watch the configured field launch, then continue through the ramp and finish. Activate a purchased boost below board maximum, collect a magnet and coins, and retry to confirm the five test charges reset. [Race rating and retry checks](RACING-MECHANICS.md#race-ratings-and-retry-acceptance)
 2. Steer alongside rivals and into a passing attempt. Check board and body clearance, visible lean, and continued movement under sustained steering. Repeat beside a barrier and watch both AI riders and the player take contact.
 3. Compare low and high quality near the three zone boundaries. In DevTools, `window.__DL.state()` lists the sections, boundary styles and transition ranges. `window.__DL.roadProbe()` measures deck and terrain height around them. With the race active, use `window.__DL.skipTo(365, 14)`, `skipTo(685, 14)` or `skipTo(997, 14)` on the same object for a rolling start before a transition. Speed arguments are in m/s.
 

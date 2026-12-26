@@ -106,6 +106,5 @@ export const RACE_RULES = {
   maxFrameSeconds: 0.1,
   countdown: { start: 3.2, three: 2.1, two: 1.1, one: 0.15, end: -0.35 },
   nextTapGuardMs: 500,
-  stars: { threeSeconds: 52, twoSeconds: 60, oneSeconds: 90 },
   reward: { finish: 40, perStar: 30, perPickup: 5 },
 } as const;

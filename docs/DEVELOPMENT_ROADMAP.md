@@ -6,7 +6,9 @@ Architecture, core racing, board performance, purchased speed boosters and magne
 
 Phase 4E implementation is complete at `5336c68`. The [project handover](PROJECT_HANDOVER.md#phase-4e-implementation-and-verification) records regression fixes and distinguishes user-tested outcomes from outstanding verification.
 
-The user accepted the Phase 4G.2 terrain clearance and general gameplay improvements. Phase 4G.3 adds shared collision fixes, per-course rival configuration and seeded replay coverage. Rendered collision and human difficulty review are pending. Phase 4F starts with agreement on missed-jump outcomes, air-steering authority and safe takeoff and landing criteria.
+The user accepted Phase 4G.2 terrain clearance and Phase 4G.3 shared collision and rival behavior. Phase 4F adds ordered road stages, physical flight and checkpoint recovery in a two-jump unified debug variant. [Phase 4F benchmark and manual checks](STAGED_RACING.md)
+
+Requirement 18 implements per-level rival counts and podium-based star ratings on the current race. Manual HUD and results review is pending. Campaign content will use configurable unlock requirements and saved level ratings. [Race ratings and acceptance](RACING-MECHANICS.md#race-ratings-and-retry-acceptance)
 
 ## Benchmark goal for one premium 60–90-second race
 Do not expand campaign content until the benchmark race is fun across repeated plays (aim for 20 playthroughs).
@@ -21,7 +23,9 @@ Do not expand campaign content until the benchmark race is fun across repeated p
 | Phase 4A–C: hybrid Alpine visuals | Implemented and user-approved | Convincing course, natural movement, excellent speed sensation and camera |
 | Phase 4D: configurable roads and rider animation | Implemented; wider-road barrier fix user-approved, animation broadly accepted | Typed sections, approved Alpine layout retained, with width/curve/grade/bank tuning and full visual checks still open |
 | Phase 4E: environment zones, rider contact and unified debug | Implementation complete; full manual acceptance unrecorded | Four continuous environments, one full debug race and physical rider separation |
-| Phase 4F: cinematic disconnected-road jumps | Planned; gameplay decisions pending | Validate one cinematic takeoff, flight and landing between physically separate roads at different elevations |
+| Phase 4F: cinematic disconnected-road jumps | Implemented and user-accepted | Preserve both jumps, checkpoint recovery and the existing race flow |
+| Phase 4F.1: cinematic jump and grab polish | Implemented and user-accepted | Preserve sustained grabs and landings on the extended benchmark jumps |
+| Phase 4F.2: advanced ramps and aerial stunts | Implemented, rendered review pending | Review left and right rolls, upright touchdown, and ordinary and cinematic trick preservation |
 | Phase 4G: tricks, environment routes and barriers | Implemented, landing and barrier clearance accepted | Keep verifying trick poses on all four rigs |
 | Phase 4G.1: terrain, track complexity and competitive rivals | Implemented, rendered review pending | Check the hairpin, rolling terrain, boundary readability and race balance on the unified route |
 | Phase 4G.2: terrain clearance and rival difficulty | Terrain and general gameplay accepted | Preserve road clearance and equal starter equipment in the benchmark |
@@ -30,7 +34,7 @@ Do not expand campaign content until the benchmark race is fun across repeated p
 | Phase 4I: presentation polish | Planned | Improve camera, original sounds, posters, signs and roadside details within approved asset scope |
 | Phase 5: traffic, advanced obstacles and shortcuts | Planned | Configurable dynamic hazards and transitions; no degradation of core handling |
 | Phase 6: equipment/shop/economy/cosmetics | Planned | Meaningful upgrades and persistent ownership; balanced progression |
-| Phase 7: level definitions/editor | Planned | Reusable content without rewriting race engine |
+| Phase 7: level definitions/editor | Planned | Reusable level content with configurable rival grids and level and chapter unlock requirements |
 | Phase 8: 10 polished levels | Planned | Benchmark race first, then deliberate difficulty and scenery variety |
 | Phase 9: audio and effects | Planned | Licensed assets, event-linked feedback, suitable voice/landing/celebration reactions |
 | Phase 10: optimization, QA, platforms | Planned | Responsive touch/keyboard UI, representative device testing, stable builds |

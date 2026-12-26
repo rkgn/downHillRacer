@@ -1,12 +1,13 @@
 import { CAMERA, COIN_EFFECTS, ENVIRONMENTS, RENDERING } from "../config/rendering";
 import * as THREE from "three";
 import { PHYSICS, RACE_RULES } from "../config/gameplay";
+import { landingFrame } from "../race/stages";
 import { homeStateFromSave, type HomeScreen } from "../home/home";
 import { GameAudio } from "../audio/audio";
 import { RaceCourse } from "../race/course";
 import { drawSpeedLines, Effects } from "../rendering/effects";
 import { RaceHud } from "../race/hud";
-import { starsForTime } from "../race/scoring";
+import { starsForPlace } from "../race/scoring";
 import { RaceInput } from "../race/input";
 import { clamp } from "../shared/math";
 import { RaceSim } from "../race/race";
@@ -16,9 +17,9 @@ import { RaceWorld } from "../rendering/world";
 import { loadAlpineAssets } from "../rendering/alpineAssets";
 
 import { RaceCamera } from "../rendering/camera";
-import { debugPlayerBoard, debugRaceSpeedLimit, FrameDiagnostics, installDebug, type DebugShot } from "./debug";
+import { debugPlayerBoard, debugRaceSpeedLimit, debugRivalCount, FrameDiagnostics, installDebug, type DebugShot } from "./debug";
 import { PLAYABLE_LEVEL } from "../content/levels";
-import { ROAD_DEBUG_COURSE, ZONE_DEBUG_COURSE } from "../content/roadDebug";
+import { ROAD_DEBUG_COURSE, zoneDebugCourse } from "../content/roadDebug";
 import { POWER_UP_TEST_COURSE, POWER_UP_TEST_SPEED_BOOSTERS } from "../content/powerUpTest";
 import { CHARACTERS, SKATEBOARDS } from "../content/equipment";
 
@@ -30,9 +31,12 @@ export class Game {
   private readonly powerUpTest = this.debug && !this.roadTest && (this.zoneTest || this.params.has("boosters"));
   private save: SaveData = loadSave();
   private readonly audio = new GameAudio();
-  private readonly course = new RaceCourse(this.zoneTest ? ZONE_DEBUG_COURSE : this.roadTest ? ROAD_DEBUG_COURSE
+  private readonly course = new RaceCourse(this.zoneTest ? zoneDebugCourse(debugRivalCount(this.params), this.params.get("stages") === "1") : this.roadTest ? ROAD_DEBUG_COURSE
     : this.powerUpTest ? POWER_UP_TEST_COURSE : PLAYABLE_LEVEL.course);
-  private readonly sim = new RaceSim(this.course, debugPlayerBoard(this.params), debugRaceSpeedLimit(this.params));
+  private readonly requestedSpeedLimit = debugRaceSpeedLimit(this.params);
+  private readonly sim = new RaceSim(this.course, debugPlayerBoard(this.params),
+    this.course.gaps.some(gap => (this.requestedSpeedLimit ?? Infinity) < gap.definition.speed[0])
+      ? undefined : this.requestedSpeedLimit);
   private renderer: THREE.WebGLRenderer | null = null;
   private scene = new THREE.Scene();
   private readonly raceCamera = new RaceCamera();
@@ -360,31 +364,41 @@ export class Game {
     const player = this.sim.player;
     if (!player.finished || player.finishElapsed < PHYSICS.finish.sequenceSeconds) return;
     this.ended = true;
-    const place = player.place;
+    const { place, finishTime } = player;
+    const stars = starsForPlace(place);
+    const level = String(PLAYABLE_LEVEL.id);
+    const previous = this.save.levels[level];
+    const best = previous.bestTime === null || finishTime < previous.bestTime;
+    const gained = stars > 0
+      ? RACE_RULES.reward.finish + stars * RACE_RULES.reward.perStar + this.sim.coins * RACE_RULES.reward.perPickup
+      : 0;
+    if (!this.debug && (stars > 0 || best)) {
+      const nextSave: SaveData = {
+        ...this.save,
+        coins: this.save.coins + gained,
+        levels: {
+          ...this.save.levels,
+          [level]: {
+            ...previous,
+            stars: Math.max(previous.stars, stars),
+            bestTime: best ? finishTime : previous.bestTime,
+            status: stars > 0 ? "completed" : previous.status,
+          },
+        },
+      };
+      writeSave(nextSave);
+      this.save = nextSave;
+    }
     this.audio.setSpeed(0, RENDERING.maxVisualSpeed);
-    if (place === 1) {
+    this.hud?.setHudVisible(false);
+    if (stars > 0) {
       this.mode = "win";
-      const stars = starsForTime(player.finishTime);
-      const prev = this.save.levels[String(PLAYABLE_LEVEL.id)];
-      const best = prev.bestTime === null || player.finishTime < prev.bestTime;
-      const gained = RACE_RULES.reward.finish + stars * RACE_RULES.reward.perStar + this.sim.coins * RACE_RULES.reward.perPickup;
-      if (!this.debug) {
-        this.save.coins += gained;
-        this.save.levels[String(PLAYABLE_LEVEL.id)] = {
-          stars: Math.max(prev.stars, stars),
-          bestTime: best ? player.finishTime : prev.bestTime,
-          status: "completed",
-        };
-        writeSave(this.save);
-      }
       this.audio.star(stars);
-      this.hud?.setHudVisible(false);
-      this.hud?.showWin(PLAYABLE_LEVEL.id, player.finishTime, stars, gained, best);
+      this.hud?.showWin(PLAYABLE_LEVEL.id, place, finishTime, stars, gained, best);
     } else {
       this.mode = "lost";
       this.riders.get("hero")?.setFace("Disappointed");
-      this.hud?.setHudVisible(false);
-      this.hud?.showLost(place, player.finishTime);
+      this.hud?.showLost(place, finishTime, best);
     }
   }
 
@@ -401,22 +415,29 @@ export class Game {
       view.root.position.copy(pose.position);
       view.root.rotation.y = pose.yaw;
       const phase = this.sim.pushPhase(racer);
-      const surface = pose.surface ?? this.course.surfaceSlopes(racer.s, racer.lat, pose.yaw);
+      const gap = racer.gapFlight?.gap;
+      const landing = gap && landingFrame(gap, pose.position);
+      const surface = pose.surface ?? (gap && landing
+        ? this.course.surfaceSlopes(gap.end + clamp(landing.distance, 0, gap.definition.landing.length), landing.lat, pose.yaw)
+        : this.course.surfaceSlopes(racer.s, racer.lat, pose.yaw));
       const riderArt = RENDERING.rider;
       const pitchBlend = racer.rampAir && racer.vy < 0
-        ? 1 - THREE.MathUtils.smoothstep(racer.y - this.course.groundHeight(racer.s, racer.lat), 0, riderArt.touchdownBlendHeight) : 0;
+        ? 1 - THREE.MathUtils.smoothstep(landing?.height ?? racer.y - this.course.groundHeight(racer.s, racer.lat), 0, riderArt.touchdownBlendHeight) : 0;
       const airPitch = racer.air
         ? THREE.MathUtils.lerp(-clamp(racer.vy / Math.max(racer.speed, 5), -riderArt.airPitch, riderArt.airPitch),
           -Math.atan(surface.forward), pitchBlend)
         : null;
-      const lip = this.course.rampEnd;
-      const prepare = !racer.air && !racer.crashed && !racer.finished && this.mode !== "countdown"
-        && racer.speed > PHYSICS.ramp.minSpeed && racer.s <= lip && this.course.rampLift(lip, racer.lat) > 0
-        ? THREE.MathUtils.smoothstep(racer.s, Math.max(this.course.rampStart, lip - riderArt.rampApproachMetres), lip) : 0;
+      const ramp = this.course.ramps.find(candidate => racer.s >= candidate.start - riderArt.rampApproachMetres && racer.s <= candidate.end);
+      const upcoming = this.course.gaps[racer.nextGap];
+      const gapPrepare = upcoming && racer.s >= upcoming.rampStart && racer.s <= upcoming.start
+        ? THREE.MathUtils.smoothstep(racer.s, upcoming.rampStart, upcoming.start) : 0;
+      const prepare = ramp && !racer.air && !racer.crashed && !racer.finished && this.mode !== "countdown"
+        && racer.speed > PHYSICS.ramp.minSpeed && this.course.rampSurface(ramp, ramp.end, racer.lat) > 0
+        ? THREE.MathUtils.smoothstep(racer.s, Math.max(ramp.start, ramp.end - riderArt.rampApproachMetres), ramp.end) : 0;
       const deflection = (racer.deflection?.lateralSpeed ?? 0) / PHYSICS.collision.deflectionSpeed;
       const impact = racer.impactLean * racer.contactCooldown / PHYSICS.collision.cooldown;
       const steer = racer.crashed ? 0 : clamp(racer.steer + impact + deflection * RENDERING.rider.deflectionLean, -1, 1);
-      const fence = racer.air && !pitchBlend ? undefined
+      const fence = gap || (racer.air && !pitchBlend) ? undefined
         : this.course.fenceVector(racer.s, racer.lat, pose.position, riderArt.fenceBrace.start);
       view.setSteerVisual(steer, racer.braking === "slide", airPitch, racer.rampAir, dt, surface, racer.speed, fence);
       if (this.debugShot.clip) {
@@ -424,11 +445,12 @@ export class Game {
         view.update(dt, racer.speed);
         continue;
       }
-      const contact = view.driveRace(racer, phase, this.mode === "countdown" ? this.countdown : null, dt, prepare);
+      const contact = view.driveRace(racer, phase, this.mode === "countdown" ? this.countdown : null, dt,
+        racer.air || racer.crashed ? 0 : Math.max(prepare, gapPrepare));
       const heightAt = contact ? (x: number, z: number) => {
         const { s, lat } = this.course.projectPosition(racer.s, this.footContact.set(x, pose.position.y, z));
         // Simulation board height sits 1 cm above the road.
-        return this.course.groundHeight(s, lat) - 0.01;
+        return this.course.groundHeight(this.course.sameRoadStation(racer.s, s), lat) - 0.01;
       } : undefined;
       const finish = racer.finished && !racer.air && racer.landTimer <= 0
         ? { place: racer.place, elapsed: racer.finishElapsed } : undefined;
@@ -445,7 +467,7 @@ export class Game {
     if (!this.renderer || !this.world) return;
     const player = this.sim.player;
     const pose = this.sim.worldOf(player);
-    this.raceCamera.track(pose, pose.normal, player, dt);
+    this.raceCamera.track(pose, pose.normal, player, dt, player.gapFlight?.gap ?? this.course.gaps[player.nextGap], this.world.terrainHeight);
     this.world.follow(this.raceCamera.camera, pose.position, player.s);
     this.world.pulseBoosts(performance.now() / 1000);
     this.world.animateMagnets(this.sim.time + Math.max(0, RACE_RULES.countdown.start - this.countdown));

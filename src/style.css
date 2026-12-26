@@ -62,7 +62,6 @@ body.racing .race-stage {
 .timer-pill,
 .coin-pill,
 .place-pill,
-.star-pill,
 .speed-pill {
   position: absolute;
   color: var(--color-text-light);
@@ -118,24 +117,17 @@ body.racing .race-stage {
 .place-pill {
   top: calc(68px + var(--safe-top));
   left: var(--race-hud-inset);
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   padding: 6px 12px;
   border-radius: 14px;
   background: linear-gradient(#3ecf6a, #1f9a45);
   font-size: 22px;
 }
 
-.star-pill {
-  top: calc(68px + var(--safe-top));
-  right: var(--race-hud-inset);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px 10px;
-  border-radius: 14px;
-  background: rgba(24, 48, 78, 0.78);
-  font-family: var(--font-race-ui);
-  font-size: 12px;
-  font-weight: 700;
+.position-rating {
+  font-size: 0.75em;
 }
 
 .countdown {
@@ -225,13 +217,6 @@ body.racing .race-stage {
   background: #7b3fe4;
   color: var(--color-text-light);
   font-family: var(--font-race-display);
-}
-
-.target-list {
-  margin: 8px 0;
-  text-align: left;
-  font-weight: 700;
-  color: #3d4a5c;
 }
 
 .coins-earned {

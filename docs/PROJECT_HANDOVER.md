@@ -27,7 +27,32 @@ As of 26 December 2026. Start here when opening a new chat.
 - The Phase 4D configurable-road and rider animation checkpoint is `02d3a56`. The user approved the wider-road barrier-penetration fix and broadly accepted the animation pass. Carves take priority over high-speed tuck, clip interruptions blend, deck contact follows push, bank and flight, and the Alpine ramp follows the simulation curve. Node verified all four native clip sets and all 35 tests passed, including obstacle and roadside speed-loss regressions. TypeScript and the production build passed. Width, curve, gradient and banking tuning, detailed visual checks and physical-device performance remain open.
 
 ## Immediate next step
-Manually review Phase 4G.3 obstacle and roadside contact, and race balance without purchased boosters, in the [unified benchmark](http://127.0.0.1:4173/?debug=1&course=zones). [Rival configuration and acceptance](RACING-MECHANICS.md#phase-4g3-rival-configuration-and-acceptance)
+Manually review the two full-body rolls, foot contact, stable chase view and upright touchdown in the [Phase 4F.2 benchmark](http://127.0.0.1:4173/?debug=1&course=zones&stages=1). [Repeatable approaches](STAGED_RACING.md#repeatable-ramp-checks)
+
+## Phase 4F.2 implementation and verification
+
+- Phase 4F and Phase 4F.1 were manually accepted. Phase 4F.2 adds configurable ramp geometry and both full-body roll directions on the staged debug route. The original standard ramp and both cinematic grabs are still available. Rendered acceptance of the new stunts is pending.
+- At a 25 m/s setup the two full-body jumps lasted 1.804–1.806 s on the Alpine ramp and 1.562–1.564 s on the Snow ramp. All four native rigs passed planted-foot and shared-rotation checks. Slower approaches used existing grabs and landed. [Measured flights and manual checks](STAGED_RACING.md#phase-4f2-advanced-ramps)
+- All 21 focused regressions, standalone TypeScript and one production build passed. Vite reported its existing font stylesheet and bundle-size warnings.
+
+## Phase 4F.1 implementation and verification
+
+- The user manually accepted Phase 4F. Phase 4F.1 extends the cinematic jumps to 42 m and 46 m across, with 29 m and 34 m drops and per-connection trick eligibility. The extended benchmark holds Indy and Melon grabs through the main flight and releases before landing. Ordinary ramps retain both flip tricks.
+- The deterministic starter-board benchmark landed all 26 rival attempts. The longer gaps and poses await rendered review. [Measurements](STAGED_RACING.md#measured-benchmark)
+
+## Phase 4F implementation and verification
+
+- The user manually accepted Phase 4G.3. Phase 4F adds serializable stage and connection definitions, two genuinely disconnected benchmark jumps, world-space flight, swept landing and missed-jump recovery. The existing zones layout remains available at the standard debug URL.
+- The uncapped seed-811 replays completed both jumps for every rider with three and ten rivals. All 26 rival jump attempts landed. The rendered results, including the terrain cut and camera transitions, await user testing. [Measurements and limitations](STAGED_RACING.md)
+- All 37 focused regressions, standalone TypeScript and one production build passed. Vite reported the existing runtime font stylesheet and bundle-size warnings.
+
+## Requirement 18 race rating and variable rival counts
+
+- Approved and implemented on `feature/racing-mechanics`. Each course sets its rival list and can reuse the same character with distinct participant IDs. The production and benchmark lineups each contain three rivals. The live HUD shows rank, field size and the associated star rating. The first three finishers earn 3, 2 and 1 stars respectively. Fourth and lower earn 0 and lose.
+- The existing save format retains legacy stars and records. Each production attempt can improve the personal best time. A podium finish completes the level and earns the existing coin reward calculation. Map star requirements live in content, including the current 30-star boss gate. Additional campaign races and chapters remain planned.
+- All 71 tests, standalone TypeScript and the production build passed. Regressions cover a solo race through a seven-participant field, AI contact and ramp handling with additional riders, finish order, HUD ordinals, saved records, rewards and retries. Vite reported the existing runtime font stylesheet and bundle-size warnings. Rendered HUD and larger-grid gameplay await user review.
+
+- The unified debug URL accepts `&rivals=0` through `&rivals=23`. Larger fields reuse character rigs with unique IDs and staggered start rows. Four focused tests, TypeScript and one production build passed. The 11-rider grid awaits rendered review. [Manual checks](RACING-MECHANICS.md#race-ratings-and-retry-acceptance)
 
 ## Phase 4G.3 implementation and verification
 
@@ -43,7 +68,7 @@ Manually review Phase 4G.3 obstacle and roadside contact, and race balance witho
 | 2034, advanced Zip | 61.890 / 2 / 3 | 56.478 / 0 / 0 | 53.252 / 4 / 0 |
 
 - Automated coverage includes direct, edge and oblique hits at up to 34.9 m/s for the player and all three rivals, airborne clearance, both roadside boundaries, equipment and profile effects, and finish coasting. The banked turn comparison found more boundary contacts with the aggressive poor-handling setup than with either improved handling or the technical driving profile. With manual steering inputs in the replay harness, the starter player won in 53.13 s with road pads and 55.12 s without them. Both runs had zero player obstacle and roadside impacts.
-- All 66 race tests, standalone TypeScript and one production build passed. Rendered contact quality and human difficulty remain pending. Phase 4F's physically separate roads at different elevations, linked by cinematic jumps, are recorded as planned. [Phase 4F roadmap](DEVELOPMENT_ROADMAP.md)
+- All 66 race tests, standalone TypeScript and one production build passed. The user subsequently accepted Phase 4G.3 in rendered play.
 
 ## Phase 4G.2 implementation and verification
 
@@ -74,7 +99,7 @@ Work is uncommitted on `feature/racing-mechanics`. The user approved contextual 
 - The production Alpine course contains 389 ground and 30 airborne coins. Before Phase 4G the unified zones course contained 357 ground and 30 airborne coins. It retains its regular four-rider race and five isolated booster test charges per retry. Both existing ramps have three authored air trails and a midair magnet. Use the uncapped route to check the reference flight.
 - Node loads all four production GLBs and verifies compatible Jump, Air and Land clips, foot contact through ramp preparation and landing, and return to tuck. All four rigs have 51 bones. Zip uses 154 channels in each of those clips, has different rest transforms and samples its own slightly longer clips. The polish uses native motion and the existing foot solver. The rendered quality of compression and blending still needs user review.
 - All 50 race tests, standalone TypeScript checking and one production build passed. Tests cover neutral approaches to the centre air trail on both courses, exactly-once ground and air rewards, in-flight magnet and booster overlap, camera easing and debug save isolation. The build reported the existing font stylesheet and chunk-size warnings. Rendered gameplay and physical-device performance await user testing.
-- Connected-road ramp physics, controls, score rules and save schema are unchanged. Recheck practical coin yield and payout before economy tuning. Phase 4F's missed-jump outcome, air-steering authority and safe gap takeoff and landing criteria remain pending. Rewards and additional assets require separate approval.
+- The Jump and Collectible Experience used the existing connected-road ramp. Recheck practical coin yield and payout before economy tuning. Rewards and additional assets require separate approval.
 
 ## Phase 4E implementation and verification
 - Implementation completed at `5336c68` on `feature/racing-mechanics`. The unified route at `/?debug=1&course=zones` uses the regular race and HUD, four riders, an 828 m configurable road, obstacles, barriers, an automatic ramp, road pads, coins, magnets, and five booster test charges on entry and retry. `&maxSpeed=40` caps all riders for animation review. Debug rewards and booster spending are isolated from production saves.
@@ -98,7 +123,7 @@ The approved obstacle collision rule applies to obstacle/roadside encounters; do
 ## New chat starter
 Paste the following in a new conversation within the same DownHill Racer project and provide these handover files:
 
-> Continue Downhill Racer on feature/racing-mechanics. Use GPT-6.2 Sol with at least Medium effort for geometry, collision and AI work. Read AGENTS.md, the current requirements and the handover. Review the user's Phase 4G.1 findings on the unified race, especially cornering, invisible-edge readability, rival behavior and the existing ramp. Preserve the approved production Alpine layout and racing mechanics. Phase 4F requires agreement on gap-jump rules. Follow AGENTS.md for visual testing, asset approval and branch rules.
+> Continue Downhill Racer on feature/racing-mechanics. Use GPT-6.2 Sol with at least Medium effort for geometry, collision and AI work. Read AGENTS.md, the current requirements and the handover. Review Phase 4F using the opt-in staged benchmark and its manual checklist. Preserve the approved production Alpine layout and racing mechanics. Follow AGENTS.md for visual testing, asset approval and branch rules.
 
 ## Updating this handover
 After a meaningful milestone record date, actual branch/commit if known, implemented vs approved vs proposed, manual visual outcomes, unresolved defects, updated decisions and exactly one next action. Remove obsolete rules or annotate superseded decisions. Do not claim repository files updated unless actually edited.

@@ -1,8 +1,9 @@
-import { INPUT, POWER_UPS, RACE_RULES } from "../config/gameplay";
+import { INPUT, POWER_UPS } from "../config/gameplay";
 import { COIN_EFFECTS } from "../config/rendering";
 import type { Racer } from "./race";
 import type { TrackSample } from "./course";
 import { formatTime } from "../shared/math";
+import { starsForPlace } from "./scoring";
 
 export type HudHandlers = {
   onRetry: () => void;
@@ -19,6 +20,7 @@ export class RaceHud {
   private readonly ridingStatus: HTMLElement;
   private readonly timer: HTMLElement;
   private readonly place: HTMLElement;
+  private readonly positionRating: HTMLElement;
   private readonly coins: HTMLElement;
   private coinPulse?: Animation;
   private readonly countdown: HTMLElement;
@@ -30,15 +32,13 @@ export class RaceHud {
 
   constructor(root: HTMLElement, private readonly handlers: HudHandlers, private readonly racerCount: number, showRoadReadout = false) {
     this.root = root;
-    const { threeSeconds, twoSeconds, oneSeconds } = RACE_RULES.stars;
     root.innerHTML = `
       <div class="race-hud" id="race-hud">
         <button type="button" class="pause-btn" id="pause-btn" aria-label="Pause">❚❚</button>
         <div class="timer-pill" id="race-timer">0:00.00</div>
         <div class="coin-pill"><span class="coin-dot"></span><span id="race-coins">0</span></div>
-        <div class="place-pill" id="race-place">${ordinal(racerCount)}/${racerCount}</div>
-        <div class="star-pill" id="race-stars">
-          <span>★ ${formatTime(threeSeconds).slice(0, -3)}</span><span>★★ ${formatTime(twoSeconds).slice(0, -3)}</span><span>★★★ ${formatTime(oneSeconds).slice(0, -3)}</span>
+        <div class="place-pill" role="group" aria-label="Race position and current star rating">
+          <span id="race-place"></span><span class="position-rating" id="position-rating"></span>
         </div>
         <div class="speed-pill">
           <div><span id="race-speed">0</span> <span class="speed-unit">km/h</span></div>
@@ -69,6 +69,7 @@ export class RaceHud {
     this.ridingStatus = root.querySelector("#riding-status")!;
     this.timer = root.querySelector("#race-timer")!;
     this.place = root.querySelector("#race-place")!;
+    this.positionRating = root.querySelector("#position-rating")!;
     this.coins = root.querySelector("#race-coins")!;
     this.countdown = root.querySelector("#countdown")!;
     this.overlay = root.querySelector("#race-overlay")!;
@@ -163,7 +164,11 @@ export class RaceHud {
     if (this.speed.textContent !== speed) this.speed.textContent = speed;
     if (this.ridingStatus.textContent !== status) this.ridingStatus.textContent = status;
     this.timer.textContent = formatTime(time);
-    this.place.textContent = `${ordinal(place)}/${this.racerCount}`;
+    const position = `${ordinal(place)}/${this.racerCount}`;
+    if (this.place.textContent !== position) {
+      this.place.textContent = position;
+      this.positionRating.textContent = `${starsForPlace(place)}★`;
+    }
     this.coins.textContent = String(coins);
   }
 
@@ -196,36 +201,31 @@ export class RaceHud {
     this.bindTap(this.overlay.querySelector("#pause-retry")!, () => this.handlers.onRetry());
   }
 
-  showLost(place: number, time: number): void {
+  showLost(place: number, time: number, best: boolean): void {
     this.overlay.hidden = false;
     this.overlay.innerHTML = `
       <div class="result-card lost-card">
         <div class="lost-kicker">RACE LOST</div>
         <h2>${ordinal(place)} PLACE</h2>
-        <p>Finish 1st to pass the level.</p>
+        <p>0 stars. Finish in the top 3 to complete the level.</p>
         <div class="finish-time">${formatTime(time)}</div>
+        ${best ? `<div class="best-flag">NEW BEST TIME</div>` : ""}
         <button type="button" class="gloss-btn gloss-btn--green" id="lost-retry">RETRY</button>
       </div>
     `;
     this.bindTap(this.overlay.querySelector("#lost-retry")!, () => this.handlers.onRetry());
   }
 
-  showWin(levelId: number, time: number, stars: number, coins: number, best: boolean): void {
+  showWin(levelId: number, place: number, time: number, stars: number, coins: number, best: boolean): void {
     this.overlay.hidden = false;
-    const { threeSeconds, twoSeconds, oneSeconds } = RACE_RULES.stars;
     const starHtml = [1, 2, 3].map((n) => `<span class="big-star ${n <= stars ? "on" : ""}">★</span>`).join("");
     this.overlay.innerHTML = `
       <div class="complete-card">
         <div class="complete-banner">LEVEL ${levelId} COMPLETE</div>
-        <div class="star-row">${starHtml}</div>
-        <div class="finish-label">FINISH TIME</div>
+        <div class="star-row" role="img" aria-label="${stars} of 3 stars">${starHtml}</div>
+        <div class="finish-label">${ordinal(place)} PLACE</div>
         <div class="finish-time">${formatTime(time)}</div>
-        ${best ? `<div class="best-flag">NEW BEST!</div>` : ""}
-        <div class="target-list">
-          <div>★ 1 STAR · UNDER ${formatTime(oneSeconds)}</div>
-          <div>★★ 2 STARS · UNDER ${formatTime(twoSeconds)}</div>
-          <div>★★★ 3 STARS · UNDER ${formatTime(threeSeconds)}</div>
-        </div>
+        ${best ? `<div class="best-flag">NEW BEST TIME</div>` : ""}
         <div class="coins-earned">COINS EARNED <b>+${coins}</b></div>
         <button type="button" class="gloss-btn gloss-btn--green next-btn" id="next-btn">NEXT →</button>
         <button type="button" class="gloss-btn gloss-btn--blue" id="win-retry">↻ RETRY</button>
@@ -242,8 +242,7 @@ function signedDecimal(value: number): string {
 }
 
 function ordinal(place: number): string {
-  if (place === 1) return "1st";
-  if (place === 2) return "2nd";
-  if (place === 3) return "3rd";
-  return "4th";
+  const lastTwo = place % 100;
+  const suffix = lastTwo >= 11 && lastTwo <= 13 ? "th" : (["th", "st", "nd", "rd"][place % 10] ?? "th");
+  return `${place}${suffix}`;
 }

@@ -1,25 +1,46 @@
 import type { ENVIRONMENTS } from "../config/rendering";
 import type { SectionedRoad } from "../race/road";
-import type { RaceGrid } from "./roster";
+import type { JumpTrick, StagedRoad } from "../race/stages";
+import { DEFAULT_RIVALS, type RaceGrid } from "./roster";
 import type { EnvironmentZoneDefinition } from "./environments";
 import { benchmarkCoinTrails, BENCHMARK_RAMP_TRAILS, type GroundCoinTrail, type RampCoinTrails } from "./collectibles";
 
 export type ObstacleKind = "barrier" | "cone" | "log" | "hay" | "rock";
 
+export type RampDefinition = Readonly<{
+  fraction: number; length: number; height: number; halfWidth: number; flatHalfWidth: number; edgeWidth: number;
+}>;
+
+export type AdvancedRampDefinition = RampDefinition & Readonly<{
+  id: string;
+  lateral: number;
+  launchAngle: number;
+  tilt: number;
+  direction: number;
+  landing: Readonly<{ length: number; halfWidth: number }>;
+  tricks: readonly JumpTrick[];
+  minAirtime: number;
+  trails?: RampCoinTrails;
+}>;
+
 type AlpineLayout = Readonly<{
   road?: undefined;
+  stages?: undefined;
   roadHalf: number;
   fenceOffset: number;
   spline: Readonly<{ segments: number; stride: number; elevation: number; descent: number; tension: number }>;
   bends: readonly [readonly [frequency: number, amplitude: number], readonly [frequency: number, amplitude: number]];
 }>;
 
-export type CourseDefinition = (AlpineLayout | Readonly<{ road: SectionedRoad; fenceClearance: number }>) & Readonly<{
+export type CourseDefinition = (AlpineLayout
+  | Readonly<{ road: SectionedRoad; stages?: undefined; fenceClearance: number }>
+  | Readonly<{ road?: undefined; stages: StagedRoad; fenceClearance: number }>) & Readonly<{
   sampleStep: number;
   finishInset: number;
   environments?: readonly EnvironmentZoneDefinition[];
   raceGrid?: RaceGrid;
-  ramp: Readonly<{ fraction: number; length: number; height: number; halfWidth: number; flatHalfWidth: number; edgeWidth: number }> | null;
+  ramp: RampDefinition | null;
+  advancedRamps?: readonly AdvancedRampDefinition[];
   obstacles: readonly (readonly [kind: ObstacleKind, fraction: number, lateral: number])[];
   boosts: readonly (readonly [fraction: number, lateral: number])[];
   boostHalfWidth: number;
@@ -43,6 +64,7 @@ const ALPINE_COURSE = {
   bends: [[0.62, 26], [1.35, 11]],
   sampleStep: 2,
   finishInset: 8,
+  raceGrid: { rivals: DEFAULT_RIVALS },
   ramp: { fraction: 0.40, length: 11, height: 1.85, halfWidth: 2.7, flatHalfWidth: 2.15, edgeWidth: 0.55 },
   obstacles: [
     ["cone", 0.10, -2.15],
@@ -83,19 +105,29 @@ type LevelDefinition = Readonly<{ id: number; environment: keyof typeof ENVIRONM
 
 export const PLAYABLE_LEVEL = { id: 9, environment: "alpine", course: ALPINE_COURSE } satisfies LevelDefinition;
 
-type MapLevel = Readonly<{ id: number; x: number; y: number; seedStars: number; isBoss?: boolean }>;
+type UnlockRequirements = Readonly<{ totalStars: number }>;
 
-export const LEVEL_MAP: readonly MapLevel[] = [
-  { id: 1, x: 29.2, y: 72.6, seedStars: 3 },
-  { id: 2, x: 47.1, y: 68.3, seedStars: 3 },
-  { id: 3, x: 66.3, y: 63.9, seedStars: 3 },
-  { id: 4, x: 61.8, y: 56.8, seedStars: 3 },
-  { id: 5, x: 43.9, y: 52.0, seedStars: 3 },
-  { id: 6, x: 52.7, y: 45.5, seedStars: 2 },
-  { id: 7, x: 63.8, y: 38.4, seedStars: 2 },
-  { id: 8, x: 35.0, y: 27.6, seedStars: 1 },
-  { id: 9, x: 51.2, y: 33.4, seedStars: 0 },
-  { id: 10, x: 71.5, y: 11.2, seedStars: 0, isBoss: true },
-];
+type MapLevel = Readonly<{ id: number; x: number; y: number; seedStars: number; unlock?: UnlockRequirements; isBoss?: boolean }>;
 
-export const BOSS_GATE_STARS = 30;
+type ChapterMap = Readonly<{
+  unlock?: UnlockRequirements;
+  levels: readonly MapLevel[];
+  boss: MapLevel & { readonly unlock: UnlockRequirements };
+}>;
+
+export const CHAPTER_MAP: ChapterMap = {
+  levels: [
+    { id: 1, x: 29.2, y: 72.6, seedStars: 3 },
+    { id: 2, x: 47.1, y: 68.3, seedStars: 3 },
+    { id: 3, x: 66.3, y: 63.9, seedStars: 3 },
+    { id: 4, x: 61.8, y: 56.8, seedStars: 3 },
+    { id: 5, x: 43.9, y: 52.0, seedStars: 3 },
+    { id: 6, x: 52.7, y: 45.5, seedStars: 2 },
+    { id: 7, x: 63.8, y: 38.4, seedStars: 2 },
+    { id: 8, x: 35.0, y: 27.6, seedStars: 1 },
+    { id: 9, x: 51.2, y: 33.4, seedStars: 0 },
+  ],
+  boss: { id: 10, x: 71.5, y: 11.2, seedStars: 0, unlock: { totalStars: 30 }, isBoss: true },
+};
+
+export const LEVEL_MAP: readonly MapLevel[] = [...CHAPTER_MAP.levels, CHAPTER_MAP.boss];

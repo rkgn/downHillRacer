@@ -1,8 +1,6 @@
-import { RACE_RULES } from "../config/gameplay";
-
-export function starsForTime(time: number): number {
-  if (time < RACE_RULES.stars.threeSeconds) return 3;
-  if (time < RACE_RULES.stars.twoSeconds) return 2;
-  if (time < RACE_RULES.stars.oneSeconds) return 1;
-  return 1;
+export function starsForPlace(place: number): number {
+  if (place === 1) return 3;
+  if (place === 2) return 2;
+  if (place === 3) return 1;
+  return 0;
 }

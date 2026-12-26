@@ -1,6 +1,7 @@
 import { CAMERA, RENDERING } from "../config/rendering";
 import * as THREE from "three";
 import type { Racer } from "../race/race";
+import type { Gap } from "../race/stages";
 import { clamp, damp } from "../shared/math";
 
 type CameraPose = {
@@ -19,6 +20,8 @@ export class RaceCamera {
   private phase = 0;
   private finishBlend = 0;
   private airBlend = 0;
+  private gapBlend = 0;
+  private gapFraming?: Gap;
   private readonly chaseTangent = new THREE.Vector3();
   private readonly desired = new THREE.Vector3();
   private readonly look = new THREE.Vector3();
@@ -36,6 +39,8 @@ export class RaceCamera {
   snap(pose: CameraPose): void {
     this.finishBlend = 0;
     this.airBlend = 0;
+    this.gapBlend = 0;
+    this.gapFraming = undefined;
     this.camera.fov = CAMERA.perspective.fov;
     this.camera.updateProjectionMatrix();
     this.camPos.copy(pose.position).addScaledVector(pose.tangent, -CAMERA.snap.back);
@@ -47,23 +52,39 @@ export class RaceCamera {
     this.camera.lookAt(this.camLook);
   }
 
-  track(pose: CameraPose, travelRight: THREE.Vector3, player: Pick<Racer, "speed" | "air" | "boost" | "finished">, dt: number): void {
+  track(pose: CameraPose, travelRight: THREE.Vector3, player: Pick<Racer, "s" | "speed" | "air" | "boost" | "finished">,
+    dt: number, gap?: Gap, terrainHeight?: (x: number, z: number) => number): void {
     const chase = CAMERA.chase;
     const finish = CAMERA.finish;
     this.finishBlend = damp(this.finishBlend, player.finished ? 1 : 0, finish.blendResponse, dt);
     this.airBlend = damp(this.airBlend, player.air ? 1 : 0, chase.airResponse, dt);
+    const anticipation = gap
+      ? THREE.MathUtils.smoothstep(player.s, gap.start - gap.definition.camera.anticipation, gap.start) : 0;
+    if (gap && anticipation > 0) this.gapFraming = gap;
+    this.gapBlend = damp(this.gapBlend, anticipation, chase.airResponse, dt);
+    const framing = this.gapFraming?.definition.camera;
     const blend = this.finishBlend;
     const tangent = this.chaseTangent.copy(pose.tangent);
     tangent.y *= 1 - this.airBlend * (1 - chase.airTangentScale);
     tangent.normalize();
-    const back = chase.back + clamp(player.speed, 0, chase.backSpeedLimit) * chase.backSpeedGain;
+    const back = chase.back + clamp(player.speed, 0, chase.backSpeedLimit) * chase.backSpeedGain + this.gapBlend * (framing?.back ?? 0);
     const desired = this.desired.copy(pose.position)
       .addScaledVector(tangent, -THREE.MathUtils.lerp(back, finish.back, blend))
       .addScaledVector(travelRight, THREE.MathUtils.lerp(chase.sideOffset, finish.side, blend));
     desired.y += THREE.MathUtils.lerp(chase.height + this.airBlend * chase.airHeight, finish.height, blend);
+    desired.y += this.gapBlend * (framing?.height ?? 0);
     const look = this.look.copy(pose.position).addScaledVector(tangent, chase.lookAhead * (1 - blend));
     look.y += THREE.MathUtils.lerp(chase.lookHeight - this.airBlend * chase.airLookLower, finish.lookHeight, blend);
+    if (this.gapFraming && framing) {
+      const reveal = this.gapFraming.destination.position.clone().addScaledVector(this.gapFraming.landingForward, chase.lookAhead);
+      // Bound the look shift so the rider stays in the chase frame.
+      reveal.sub(look).clampLength(0, chase.lookAhead);
+      look.addScaledVector(reveal, this.gapBlend * framing.reveal);
+    }
     this.camPos.lerp(desired, 1 - Math.exp(-chase.positionResponse * dt));
+    if (terrainHeight && this.gapBlend > 0.002) {
+      this.camPos.y = Math.max(this.camPos.y, terrainHeight(this.camPos.x, this.camPos.z) + 1.2);
+    }
     this.camLook.lerp(look, 1 - Math.exp(-chase.lookResponse * dt));
     this.shake = Math.max(0, this.shake - dt);
     const shakeAmt = this.shake * CAMERA.shake.scale;
@@ -75,7 +96,7 @@ export class RaceCamera {
     this.camera.up.lerp(this.desired, 1 - Math.exp(-chase.lookResponse * dt)).normalize();
     this.camera.lookAt(this.camLook);
     const racingFov = chase.fov + clamp(player.speed / RENDERING.maxVisualSpeed, 0, 1) * chase.fovGain + (player.boost > 0 ? chase.boostFov : 0);
-    const targetFov = THREE.MathUtils.lerp(racingFov, finish.fov, blend);
+    const targetFov = THREE.MathUtils.lerp(racingFov + this.gapBlend * (framing?.fov ?? 0), finish.fov, blend);
     this.camera.fov = damp(this.camera.fov, targetFov, chase.fovResponse, dt);
     this.camera.updateProjectionMatrix();
   }

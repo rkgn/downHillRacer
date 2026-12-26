@@ -1,7 +1,7 @@
 import type { RIVAL_PROFILES, RivalDrivingProfile } from "../config/gameplay";
 import type { BoardSetup, CHARACTERS } from "./equipment";
 
-export type RacerId = "hero" | "girl" | "frost" | "zip";
+export type RacerId = string;
 
 export type RacerEntry = BoardSetup & Readonly<{
   id: RacerId;
@@ -16,7 +16,7 @@ export type RacerEntry = BoardSetup & Readonly<{
 
 export type RaceGrid = Readonly<{
   player?: BoardSetup;
-  rivals: readonly (Omit<RacerEntry, "id" | "isPlayer"> & { readonly id: Exclude<RacerId, "hero"> })[];
+  rivals: readonly Omit<RacerEntry, "isPlayer">[];
   commonLaunch?: boolean;
   seed?: number;
 }>;
