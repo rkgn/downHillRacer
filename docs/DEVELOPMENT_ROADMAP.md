@@ -10,6 +10,8 @@ The user accepted Phase 4G.2 terrain clearance and Phase 4G.3 shared collision a
 
 Requirement 18 implements per-level rival counts and podium-based star ratings on the current race. Manual HUD and results review is pending. Campaign content will use configurable unlock requirements and saved level ratings. [Race ratings and acceptance](RACING-MECHANICS.md#race-ratings-and-retry-acceptance)
 
+Phase 6A is implemented on the existing Alpine race and unified debug route. The user visually accepted Phase 6A.1. Phase 6A.2 verifies isolated upgrade behavior and compacts the portrait garage. Phase 6A.3 proposes stronger equipment differentiation after manual feedback. Its acceptance depends on distinguishing the stock and maxed starter through ordinary racing. [Equipment configuration, benchmarks and review](EQUIPMENT.md)
+
 ## Benchmark goal for one premium 60–90-second race
 Do not expand campaign content until the benchmark race is fun across repeated plays (aim for 20 playthroughs).
 
@@ -33,7 +35,11 @@ Do not expand campaign content until the benchmark race is fun across repeated p
 | Phase 4H: Jump and Collectible Experience | Implemented; rendered acceptance pending | Denser ground trails, three airborne trails at each existing ramp, airborne magnets, pickup feedback and existing ramp polish |
 | Phase 4I: presentation polish | Planned | Improve camera, original sounds, posters, signs and roadside details within approved asset scope |
 | Phase 5: traffic, advanced obstacles and shortcuts | Planned | Configurable dynamic hazards and transitions; no degradation of core handling |
-| Phase 6: equipment/shop/economy/cosmetics | Planned | Meaningful upgrades and persistent ownership; balanced progression |
+| Phase 6A: skateboard shop, ownership and attribute upgrades | Implemented, rendered and balance review pending | Buy, own, equip and independently upgrade boards. Verify coin progression and optional race qualification |
+| Phase 6A.1: premium portrait garage | Visually accepted | Live workshop preview, upgrade states and Race action |
+| Phase 6A.2: independent upgrade validation and garage sizing | Implemented, automated validation passed | Compare each upgrade in the unified route and verify the compact layout on portrait devices |
+| Phase 6A.3: perceptible equipment balance | Proposed tuning implemented, hands-on approval pending | Identify the starter presets by feel and confirm Tier 2 specialties |
+| Later Phase 6: cosmetics and broader economy | Planned | Configure additional shop categories after validating equipment progression |
 | Phase 7: level definitions/editor | Planned | Reusable level content with configurable rival grids and level and chapter unlock requirements |
 | Phase 8: 10 polished levels | Planned | Benchmark race first, then deliberate difficulty and scenery variety |
 | Phase 9: audio and effects | Planned | Licensed assets, event-linked feedback, suitable voice/landing/celebration reactions |

@@ -4,6 +4,7 @@ import type { JumpTrick, StagedRoad } from "../race/stages";
 import { DEFAULT_RIVALS, type RaceGrid } from "./roster";
 import type { EnvironmentZoneDefinition } from "./environments";
 import { benchmarkCoinTrails, BENCHMARK_RAMP_TRAILS, type GroundCoinTrail, type RampCoinTrails } from "./collectibles";
+import type { EquipmentQualification } from "./equipment";
 
 export type ObstacleKind = "barrier" | "cone" | "log" | "hay" | "rock";
 
@@ -101,9 +102,14 @@ const ALPINE_COURSE = {
   rampCoinTrails: BENCHMARK_RAMP_TRAILS,
 } satisfies CourseDefinition;
 
-type LevelDefinition = Readonly<{ id: number; environment: keyof typeof ENVIRONMENTS; course: CourseDefinition }>;
+type LevelDefinition<Course extends CourseDefinition = CourseDefinition> = Readonly<{
+  id: number;
+  environment: keyof typeof ENVIRONMENTS;
+  course: Course;
+  equipment?: EquipmentQualification;
+}>;
 
-export const PLAYABLE_LEVEL = { id: 9, environment: "alpine", course: ALPINE_COURSE } satisfies LevelDefinition;
+export const PLAYABLE_LEVEL: LevelDefinition<typeof ALPINE_COURSE> = { id: 9, environment: "alpine", course: ALPINE_COURSE };
 
 type UnlockRequirements = Readonly<{ totalStars: number }>;
 

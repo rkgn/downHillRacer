@@ -35,15 +35,22 @@ Every collision encounter: **impact → smooth physical lateral deflection + 50%
 - Rider-vs-rider combat, off-cliff hazards and future traffic-specific rules require separate decisions; do not silently reuse removed fall rules or invent special cases.
 
 ## 4. Equipment and difficulty (approved direction)
-Independent board attributes: maximum normal speed, acceleration, handling, stability, recovery and landing control. Use existing typed definitions and actual simulation behavior. Existing starter, speed and handling test profiles are reported implemented; verify current values in repo. Exact tuning, upgrade tiers and prices remain open.
+The six independent board attributes are maximum normal speed, acceleration, handling, stability, recovery and landing control. The catalog extends the existing starter, speed and handling profiles and their simulation behavior.
 - Higher handling retains momentum through turns; acceleration affects time to top speed; recovery affects ordinary post-impact acceleration; landing control affects landing momentum where applicable.
 - The latest universal 50% obstacle loss must not be modified by stability or recovery attributes.
 - Board progression should avoid unbounded speed escalation. Vary level demands using curves, straights, obstacles, rivals, traffic, landing and other route characteristics.
-- Stronger equipment makes difficult races manageable; clean racing, boosters and skill should matter. Mandatory upgrade gates and exact qualification/economy balance remain proposed.
+- Stronger equipment makes difficult races manageable. Clean racing, boosters and skill should matter.
+- Phase 6A implements a configurable catalog, starter ownership, coin-funded board purchases and six independently capped upgrades. Availability can require campaign milestones, prior ownership and prior upgrades. Ownership follows a separate purchase. Persist the equipped board and each owned board's upgrade tiers alongside existing progress, coins and booster stock.
+- Use comparable PR calculated from actual board attributes. Level configuration supports a soft recommendation and an explicit hard minimum. Existing production Level 9 retains open equipment eligibility. Prioritize longer board lifespans and an ordinary-play progression path. Initial prices, tuning, and qualification thresholds are proposed for playtesting. [Phase 6A design and manual verification](EQUIPMENT.md)
+- Phase 6A.1 uses the approved portrait garage direction with a live skateboard on a workshop platform, six segmented upgrade rows, configured coin prices and a Race action. Player-facing qualification uses a readiness meter and guidance. The Performance Rating remains an internal balancing and eligibility metric. [Phase 6A.1 garage review](EQUIPMENT.md#phase-6a1-portrait-garage)
+- Phase 6A.2 preserves the accepted design and uses the available portrait space to show the owned-board upgrade screen. The garage center may scroll for long locked-board requirements or short viewports. Stability resists contact-related sideways drift and speed loss. Recovery improves immediate drive during and after clearance. Every attribute was verified in isolation through the race simulation. [Measured performance and responsive checks](EQUIPMENT.md#phase-6a2-independent-upgrade-measurements)
+- Phase 6A.3 acceptance requires a player to distinguish stock and maxed starter equipment through ordinary racing. Use identical full-race presets and individual upgrade comparisons. Keep bounded improvement and viable later-board specialties. The numerical proposal is implemented for manual approval. [Phase 6A.3 A/B comparisons](EQUIPMENT.md#phase-6a3-perceptible-equipment-comparison)
 
 ## 5. Boosters and collectibles
 ### Existing road boost pads (preserve)
 Existing track-integrated boost pads activate when ridden over. Keep behavior, placement rules and visuals unchanged unless separately approved; distinct from purchased booster.
+
+Phase 6A.3 proposes a ceiling that carries board speed and the stock boost allowance through pads and near misses, bounded by the authored 35 m/s maximum. The purchased booster uses the equipped normal cap.
 
 ### Purchased speed booster (approved, reported implemented)
 - Consumable inventory; future shop supplies it. Right-side rounded lightning-art icon, quantity badge and active countdown ring; existing user-supplied artwork. Touch/click and keyboard B.
@@ -71,7 +78,7 @@ Existing track-integrated boost pads activate when ridden over. Keep behavior, p
 - Phase 4D introduced typed road configuration. Phase 4E completed implementation of an isolated full-race debug route with Alpine, desert, green countryside and snow. Environment zones can be reordered independently of road sections. The approved Alpine course remains the production baseline. See the [handover](PROJECT_HANDOVER.md#phase-4e-implementation-and-verification) for regression and manual testing status.
 - Phase 4E rider contact applies to player–AI and AI–AI pairs, including side contact while steering and overtaking. Riders physically separate, use the existing contact lean and continue racing with the existing stability-scaled speed loss once per encounter. Kicking, combat and rider-contact falls remain deferred.
 - Future route features include scenic terrain, traffic (cars/trucks), alternate routes and shortcuts. Plan and test before finalizing level design.
-- Equipment inventory, board upgrades, cosmetics (shirts, helmets, outfits, riders), shop and economy using coins; exact costs/stats undecided.
+- Cosmetics (shirts, helmets, outfits, riders) and further economy categories remain future work.
 - Versioned levels, placement, difficulty, unlock rules, rewards and eventual visual editor. Ten polished levels first.
 - Immersive wheels/wind/landing/impact audio, voice reactions, celebrations and particle effects. Confirm audio asset scope before implementation. New external assets must be free CC0. Original audio may be authored with approval.
 - Optional rewarded-ad 2×/4× rewards, shields/additional boosters, and separate escape/chase/police mode are proposals; do not implement without approval. Monetization should not force ads to progress.

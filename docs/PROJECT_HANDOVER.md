@@ -27,7 +27,35 @@ As of 26 December 2026. Start here when opening a new chat.
 - The Phase 4D configurable-road and rider animation checkpoint is `02d3a56`. The user approved the wider-road barrier-penetration fix and broadly accepted the animation pass. Carves take priority over high-speed tuck, clip interruptions blend, deck contact follows push, bank and flight, and the Alpine ramp follows the simulation curve. Node verified all four native clip sets and all 35 tests passed, including obstacle and roadside speed-loss regressions. TypeScript and the production build passed. Width, curve, gradient and banking tuning, detailed visual checks and physical-device performance remain open.
 
 ## Immediate next step
-Manually review the two full-body rolls, foot contact, stable chase view and upright touchdown in the [Phase 4F.2 benchmark](http://127.0.0.1:4173/?debug=1&course=zones&stages=1). [Repeatable approaches](STAGED_RACING.md#repeatable-ramp-checks)
+
+The user visually accepted the Phase 6A.1 garage and reported weak equipment differences in normal races after Phase 6A.2. Review the proposed Phase 6A.3 tuning by alternating the stock and fully upgraded starter presets on the unified zones route. Judge differences in launch, steering, obstacle exit and touchdown before inspecting numbers. The Phase 6A.2 compact layout still needs portrait-device review. [Comparison URLs and tuning](EQUIPMENT.md#phase-6a3-perceptible-equipment-comparison)
+
+Phase 4F.2 remains pending rendered acceptance. Review the two full-body rolls, foot contact, stable chase view and upright touchdown on the original staged route. [Phase 4F.2 benchmark](http://127.0.0.1:4173/?debug=1&course=zones&stages=1) · [Repeatable approaches](STAGED_RACING.md#repeatable-ramp-checks)
+
+## Phase 6A.3 perceptible equipment proposal
+
+- The 108 km/h observation came from the common 30 m/s pad ceiling on both starter setups. The HUD converts actual simulation speed. The revised pad and near-miss ceiling now carries the board's speed gain within the authored 35 m/s bound. Wind and speed lines respond to actual pace above 108 km/h.
+- Configurable upgrade ranges widen all six starter tracks. Summit Speed has an immediate straight-line specialty and Ridge Carver an immediate cornering specialty. Course rivals retain explicit legacy profiles. Purchased boosters cap at normal board speed, and an obstacle impact still halves speed exactly once.
+- The presets `equipment=stock` and `equipment=max` use the same zones course and seeded rival field. The full zones replay improved from 53.13 to 45.29 s, and the first second of the controlled Recovery comparison improved from 16.77 to 19.74 m/s. The two presets and individual comparisons are ready for hands-on approval. [Benchmark and A/B instructions](EQUIPMENT.md#phase-6a3-perceptible-equipment-comparison)
+
+## Phase 6A.2 equipment and compact layout
+
+- All six attributes were compared one at a time on all three boards. Stability now attenuates rider-contact drift on the road and in cinematic flight. Recovery continues to multiply positive drive after the lateral exit, on a 1.6 s impact clock independent of contact animation. The obstacle and rail speed penalty remains exactly half per encounter.
+- The garage uses measured space between its header and footer to compact the showroom, heading and spacing while keeping 44 px upgrade controls. The center panel handles longer unlock requirements and short-screen overflow. Browsing back to an owned board resets that panel's scroll position.
+- The isolated zones fixture accepts `maxAttribute` for one maxed upgrade track. Existing catalog values, stores and progression gates continue to apply. 55 focused tests, standalone TypeScript and one production build passed. Vite retained its font stylesheet and bundle-size warnings. Compact device layout and feel await manual review. [Results and verification steps](EQUIPMENT.md#phase-6a2-independent-upgrade-measurements)
+
+## Phase 6A.1 garage redesign
+
+- The full-screen Shop uses the approved navy, cyan, lime and gold direction. It reuses the existing board model, coin artwork and Alpine image with a procedural display platform and workshop. The player can browse with arrows, keyboard or a quick swipe, and drag to spin the preview.
+- Six segmented upgrade rows show the configured prices and caps. The Race button uses the equipped board and the same entry checks as Play on the map. Soft recommendations and hard blocks now use a readiness meter and plain-language feedback.
+- The preview uses one context per open garage, pauses out of view, and cleans up on close. Verify crop, lighting, safe areas, touch gestures and the layout on hardware. [Manual garage checks](EQUIPMENT.md#manual-verification)
+- Sixteen focused regressions, standalone TypeScript and one production build passed. The build reported the existing font stylesheet and bundle-size warnings. The user subsequently accepted the design visually and requested the Phase 6A.2 scrolling correction.
+
+## Phase 6A implementation and verification
+
+- The branch started clean at `e3f698d` on `feature/racing-mechanics`, with Phase 4F.2 already implemented. Equipment uses the existing stock attributes and board assets. The production race keeps open equipment eligibility.
+- The Shop tab supports browsing and previewing the catalog, purchasing and equipping boards, and upgrading individual attributes with coins. Save migration retains progression, coin balance and booster stock. The equipment fixtures have isolated saves and test recommendations, hard requirements and low funds.
+- All 89 race tests passed, including eight new equipment tests and existing stunt, collision, booster and progression checks. Standalone TypeScript and one production build passed. Vite retained the existing font stylesheet and bundle-size warnings. Browser rendering and hands-on tuning remain pending. [Configuration, measured runs and debug URLs](EQUIPMENT.md)
 
 ## Phase 4F.2 implementation and verification
 

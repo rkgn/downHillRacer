@@ -82,3 +82,11 @@ Snapshot: 25 December 2026. Verify current interfaces before changing their call
 - Save validation, asset cache lifecycle, listener/renderer teardown were reported open in the architecture pass.
 - Vite public font stylesheet runtime warning and JS chunk >500 kB were reported; not immediate blockers.
 - Check grab silhouettes, shoe contact, replant timing and rail clearance in motion on each rig.
+
+## Phase 6A equipment
+
+- `src/content/equipment.ts` owns catalog records, attribute bounds, upgrade curves, prices and PR. The game uses the same resolved board values for PR and the race. `src/content/levels.ts` keeps qualification at the playable level, alongside its course.
+- `src/persistence/save.ts` migrates equipment within the existing production key and keeps the test wallets in separate keys. `src/persistence/equipment.ts` reads current ownership, milestones and coins at commit. It writes the purchase or upgrade and coin debit together. An upgrade action carries the purchased segment count, allowing the store to reject a stale offer. Browser Web Locks serialize writes by save slot across compatible tabs. Without Web Locks, in-page operations remain synchronous.
+- `src/home/garage.ts` binds the Shop carousel to equipment transactions and renders readiness for the garage and map. Both use the existing race entry callback. `src/shared/tokens.css` owns the palette, surfaces, typography and motion tokens used by `src/home/garage.css`.
+- `src/rendering/boardPreview.ts` frames the configured GLB on a procedural display platform, reuses its preview renderer as the user browses, and pauses when the preview is offscreen or the tab is hidden. Reduced motion disables automatic spin. Closing disposes of procedural geometry, materials and the renderer. Board GLBs remain in the existing asset cache.
+- `src/app/game.ts` snapshots the equipped board before countdown. `RaceSim.reset` applies the player setup through the existing performance resolver and leaves the rival entries independent. If a board uses a different model URL, the game refreshes the player view while keeping the course and rivals loaded. [Phase 6A equipment guide](EQUIPMENT.md)

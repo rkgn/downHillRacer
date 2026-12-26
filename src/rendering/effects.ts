@@ -1,4 +1,4 @@
-import { COIN_EFFECTS, RENDERING } from "../config/rendering";
+import { COIN_EFFECTS, RENDERING, speedCueRatio } from "../config/rendering";
 import * as THREE from "three";
 import type { CoinAttraction } from "../race/course";
 
@@ -261,14 +261,16 @@ export function poseAttractedCoin(mesh: THREE.Object3D, flight: CoinAttraction, 
   mesh.rotation.y = yaw + progress * spinTurns * Math.PI * 2;
 }
 
-export function drawSpeedLines(canvas: HTMLCanvasElement, speed: number, maxSpeed: number, boosterActive = false): void {
+export function drawSpeedLines(canvas: HTMLCanvasElement, speed: number, boosterActive = false): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const w = canvas.width;
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
-  const { start, opacity } = RENDERING.speedLines;
-  const t = THREE.MathUtils.clamp((speed / maxSpeed - start) / (1 - start), boosterActive ? 0.3 : 0, 1);
+  const { start, opacity, highSpeedGain } = RENDERING.speedLines;
+  const speedRatio = speedCueRatio(speed);
+  const t = THREE.MathUtils.clamp((speedRatio - start) / (1 - start), boosterActive ? 0.3 : 0, 1)
+    + Math.max(0, speedRatio - 1) * highSpeedGain;
   if (t <= 0.02) return;
   ctx.strokeStyle = boosterActive ? `rgba(110,244,255,${t * opacity})` : `rgba(255,255,255,${t * opacity})`;
   ctx.lineWidth = 2;

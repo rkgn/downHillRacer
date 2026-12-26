@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { PHYSICS } from "../config/gameplay";
-import { SKATEBOARDS } from "../content/equipment";
+import { SKATEBOARDS, STARTER_BOARD } from "../content/equipment";
 import { clamp } from "../shared/math";
 import { compileRoad, type RoadProfile, type RoadSectionDefinition, type SectionedRoad, type TrackSample } from "./road";
 import type { EnvironmentZoneDefinition } from "../content/environments";
@@ -151,7 +151,7 @@ export function inspectGap(gap: Gap) {
 // The race replay verifies this independently with the full fixed-step rider.
 function checkpointEntrySpeed(gap: Gap, sample: (s: number) => TrackSample): number {
   const p = PHYSICS;
-  const starter = SKATEBOARDS.longboard.maxNormalSpeed;
+  const starter = SKATEBOARDS[STARTER_BOARD].base.maxNormalSpeed;
   let speed = 0, s = gap.checkpoint;
   const dt = 1 / 30;
   for (let i = 0; i < 30 / dt && s < gap.start; i++) {
@@ -202,7 +202,7 @@ export function compileStages(road: StagedRoad) {
         || !numbers.every(Number.isFinite) || !(link.forward > 2 && link.drop > 0 && link.ramp.length > 0
         && link.ramp.exitGrade >= 0 && link.gravity > 0 && link.airTurnRate >= 0 && link.airTurnRate <= PHYSICS.airTurnRate
         && link.speed[0] > 0 && link.speed[1] > link.speed[0] && link.speed[1] <= PHYSICS.speed.maximumBoardSpeed
-        && link.speed[0] <= SKATEBOARDS.longboard.maxNormalSpeed && link.checkpoint.delay >= 0
+        && link.speed[0] <= SKATEBOARDS[STARTER_BOARD].base.maxNormalSpeed && link.checkpoint.delay >= 0
         && link.checkpoint.back > link.ramp.length && link.camera.anticipation > 0 && link.camera.reveal >= 0 && link.camera.reveal <= 1
         && link.camera.fov >= 0 && link.camera.fov <= 20 && link.camera.height >= 0 && link.camera.back >= 0
         && link.landing.length > 2 && link.landing.halfWidth > 0.5) || !landingProfile || !entry

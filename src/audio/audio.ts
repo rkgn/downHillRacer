@@ -1,3 +1,5 @@
+import { speedCueRatio } from "../config/rendering";
+
 export class GameAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -39,9 +41,9 @@ export class GameAudio {
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(muted ? 0 : 0.7, this.ctx.currentTime, 0.03);
   }
 
-  setSpeed(speed: number, maxSpeed: number): void {
+  setSpeed(speed: number): void {
     if (!this.wind || !this.windFilter || !this.ctx) return;
-    const t = Math.min(1, speed / maxSpeed);
+    const t = speedCueRatio(speed);
     this.wind.gain.setTargetAtTime(0.02 + t * 0.16, this.ctx.currentTime, 0.08);
     this.windFilter.frequency.setTargetAtTime(380 + t * 1400, this.ctx.currentTime, 0.08);
   }

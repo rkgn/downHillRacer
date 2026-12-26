@@ -11,7 +11,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { BENCHMARK_RIVALS, COLLECTIBLES, PHYSICS, POWER_UPS, RACE_RULES } = await vite.ssrLoadModule("/src/config/gameplay.ts");
-const { ALPINE_ART } = await vite.ssrLoadModule("/src/config/rendering.ts");
+const { ALPINE_ART, speedCueRatio } = await vite.ssrLoadModule("/src/config/rendering.ts");
 const { PLAYABLE_LEVEL } = await vite.ssrLoadModule("/src/content/levels.ts");
 const { ROAD_DEBUG_COURSE, ZONE_DEBUG_COURSE, zoneDebugCourse } = await vite.ssrLoadModule("/src/content/roadDebug.ts");
 const { referenceFlight, inspectGap, landingFrame } = await vite.ssrLoadModule("/src/race/stages.ts");
@@ -24,7 +24,9 @@ const { makeObstacle, sweepObstacle, withinObstacle } = await vite.ssrLoadModule
 const { debugPlayerBoard, debugRaceSpeedLimit } = await vite.ssrLoadModule("/src/app/debug.ts");
 const { Game } = await vite.ssrLoadModule("/src/app/game.ts");
 const { homeStateFromSave } = await vite.ssrLoadModule("/src/home/home.ts");
-const { changeSpeedBoosterQuantity, loadSave } = await vite.ssrLoadModule("/src/persistence/save.ts");
+const { renderRaceReadiness, swipeBoardDirection } = await vite.ssrLoadModule("/src/home/garage.ts");
+const { changeSpeedBoosterQuantity, defaultSave, loadSave, writeSave } = await vite.ssrLoadModule("/src/persistence/save.ts");
+const { equippedBoard, purchaseRequirements, transactEquipment } = await vite.ssrLoadModule("/src/persistence/equipment.ts");
 const { poseAttractedCoin } = await vite.ssrLoadModule("/src/rendering/effects.ts");
 const { makeAlpineRoad, makeAlpineFences } = await vite.ssrLoadModule("/src/rendering/alpineRoad.ts");
 const { makeAlpineTerrain, makeAlpineScenery, makeAlpineMountains } = await vite.ssrLoadModule("/src/rendering/alpineScenery.ts");
@@ -34,7 +36,10 @@ const { loadGltf, cloneScene } = await vite.ssrLoadModule("/src/rendering/assets
 const { RaceWorld } = await vite.ssrLoadModule("/src/rendering/world.ts");
 const { RaceCamera } = await vite.ssrLoadModule("/src/rendering/camera.ts");
 const { DEFAULT_RIVALS, PLAYER_ENTRY } = await vite.ssrLoadModule("/src/content/roster.ts");
-const { CHARACTERS, SKATEBOARDS } = await vite.ssrLoadModule("/src/content/equipment.ts");
+const {
+  BOARD_ATTRIBUTE_KEYS, CHARACTERS, PERFORMANCE_RATING, SKATEBOARDS, SKATEBOARD_IDS, STARTER_BOARD,
+  boardRating, qualifyEquipment, resolveBoardPerformance, upgradePrice, upgradedBoard,
+} = await vite.ssrLoadModule("/src/content/equipment.ts");
 
 const neutral = { steer: 0 };
 const alpine = PLAYABLE_LEVEL.course;
@@ -80,6 +85,19 @@ function steerToward(sim, lateral, look, gain = 8) {
   const target = course.worldPosition(player.s + look, lateral);
   const error = Math.atan2(target.x - from.x, target.z - from.z) - player.heading;
   return Math.max(-1, Math.min(1, -Math.atan2(Math.sin(error), Math.cos(error)) * gain));
+}
+
+function benchmarkSteer(sim) {
+  const { course, player } = sim;
+  let line = 0;
+  for (const obstacle of course.obstacles) {
+    const ahead = obstacle.s - player.s;
+    if (ahead < -5 || ahead > 30) continue;
+    const weight = Math.max(0, Math.min(1, (30 - ahead) / 18, (ahead + 5) / 4));
+    const margin = Math.max(0, obstacle.halfWidth + 0.95 - Math.abs(obstacle.lat));
+    line += weight * margin * (obstacle.lat > 0 ? -1 : 1);
+  }
+  return steerToward(sim, player.push > 0 ? 0 : line, Math.max(4, player.speed * 0.26), 5.5);
 }
 
 function arrangeRider(sim, racer, s, lat, speed, heading = 0) {
@@ -433,16 +451,7 @@ for (const pads of [true, false]) test(`starter equipment wins without purchased
     riderContact(racer, side);
   };
   for (let i = 0; i < 90 / PHYSICS.step && !sim.racers.every(racer => racer.finished); i++) {
-    let line = 0;
-    for (const obstacle of course.obstacles) {
-      const ahead = obstacle.s - player.s;
-      if (ahead < -5 || ahead > 30) continue;
-      const weight = Math.max(0, Math.min(1, (30 - ahead) / 18, (ahead + 5) / 4));
-      const margin = Math.max(0, obstacle.halfWidth + 0.95 - Math.abs(obstacle.lat));
-      line += weight * margin * (obstacle.lat > 0 ? -1 : 1);
-    }
-    const steer = steerToward(sim, player.push > 0 ? 0 : line, Math.max(4, player.speed * 0.26), 5.5);
-    sim.update(PHYSICS.step, { steer }, false);
+    sim.update(PHYSICS.step, { steer: benchmarkSteer(sim) }, false);
     assert.equal(player.speedBooster, 0);
     if (!pads) assert.equal(player.boost, 0);
   }
@@ -1035,21 +1044,29 @@ test("advanced ramps choose directional stunts for players and rivals, with an a
 });
 
 test("cinematic flight contacts use world separation and charge one encounter loss", () => {
-  const sim = start(new RaceCourse(zoneDebugCourse(1, true)), false);
-  const [a, b] = sim.racers;
-  const [gap] = sim.course.gaps;
-  for (const [i, racer] of sim.racers.entries()) {
-    arrangeRider(sim, racer, gap.start - 0.05, i === 0 ? -1 : 1, 26);
-    sim.alignForStart(racer);
+  const kicks = [];
+  for (const upgrade of [0, SKATEBOARDS.longboard.upgrades.stability.maxTier]) {
+    const sim = start(new RaceCourse(zoneDebugCourse(1, true)), false, upgradedBoard(STARTER_BOARD, { stability: upgrade }));
+    const [a, b] = sim.racers;
+    const [gap] = sim.course.gaps;
+    for (const [i, racer] of sim.racers.entries()) {
+      arrangeRider(sim, racer, gap.start - 0.05, i === 0 ? -1 : 1, 26);
+      sim.alignForStart(racer);
+    }
+    advance(sim, 0.15, neutral, 120);
+    assert.ok(a.gapFlight && b.gapFlight);
+    b.gapFlight.position.copy(a.gapFlight.position).addScaledVector(gap.takeoff.normal, 0.6);
+    const retention = 1 - PHYSICS.collision.riderLoss / a.performance.stability;
+    const attenuatedVelocity = a.gapFlight.velocity.clone().multiplyScalar(retention);
+    sim.update(PHYSICS.step, neutral, false);
+    assert.equal(sim.events.filter(event => event.type === "bump").length, 2);
+    assert.ok(a.gapFlight.position.distanceTo(b.gapFlight.position) >= 2 * PHYSICS.collision.riderRadius - 1e-6);
+    const kick = a.gapFlight.velocity.clone().sub(attenuatedVelocity);
+    kicks.push(Math.hypot(kick.x, kick.z));
+    sim.update(PHYSICS.step, neutral, false);
+    assert.equal(sim.events.filter(event => event.type === "bump").length, 0);
   }
-  advance(sim, 0.15, neutral, 120);
-  assert.ok(a.gapFlight && b.gapFlight);
-  b.gapFlight.position.copy(a.gapFlight.position).addScaledVector(gap.takeoff.normal, 0.6);
-  sim.update(PHYSICS.step, neutral, false);
-  assert.equal(sim.events.filter(event => event.type === "bump").length, 2);
-  assert.ok(a.gapFlight.position.distanceTo(b.gapFlight.position) >= 2 * PHYSICS.collision.riderRadius - 1e-6);
-  sim.update(PHYSICS.step, neutral, false);
-  assert.equal(sim.events.filter(event => event.type === "bump").length, 0);
+  assert.ok(kicks[1] < kicks[0] * 0.9);
 });
 
 test("cinematic trick eligibility chooses a permitted grab without changing ordinary ramp flips", () => {
@@ -1110,7 +1127,8 @@ test("the debug 40 km/h URL runs the complete Alpine race with a cap for all fou
   normal.start();
   advance(normal, 5, neutral, 60, true);
   assert.ok(normal.racers.every(racer => racer.speed > limit));
-  for (const invalid of ["", "-1", "NaN", "Infinity", "109"]) {
+  assert.equal(debugRaceSpeedLimit(new URLSearchParams("debug=1&maxSpeed=126")), PHYSICS.speed.maximumBoardSpeed);
+  for (const invalid of ["", "-1", "NaN", "Infinity", "127"]) {
     assert.equal(debugRaceSpeedLimit(new URLSearchParams("debug=1&maxSpeed=" + invalid)), undefined);
   }
 
@@ -1616,6 +1634,11 @@ test("the HUD shows position, participant count and positional stars in the race
     assert.equal(fields.get("#position-rating").textContent, `${stars}★`);
   }
   assert.equal(fields.get("#race-timer").textContent, "1:02.50");
+  for (const [speed, display] of [[26.9, "97"], [30, "108"], [34.15, "123"]]) {
+    racer.speed = speed;
+    hud.update(62.5, 1, 7, racer);
+    assert.equal(fields.get("#race-speed").textContent, display);
+  }
   assert.doesNotMatch(root.innerHTML, /star-pill|0:52|1:00|1:30/);
   const overlay = fields.get("#race-overlay");
   hud.showWin(9, 3, 62.5, 1, 110, false);
@@ -2228,7 +2251,7 @@ test("board selections survive reset, affect acceleration, and stay within speed
   assert.ok(speed.player.speed <= speed.player.performance.maxNormalSpeed);
   speed.player.boost = PHYSICS.pickups.boostSeconds;
   advance(speed, 2);
-  assert.equal(speed.player.speed, PHYSICS.speed.maximum);
+  assert.equal(speed.player.speed, SKATEBOARDS.speed.base.maxNormalSpeed + PHYSICS.speed.minimumTrackBoostHeadroom);
   assert.equal(debugPlayerBoard(new URLSearchParams("debug&board=starter")), "longboard");
   assert.equal(debugPlayerBoard(new URLSearchParams("debug&board=speed")), "speed");
   assert.equal(debugPlayerBoard(new URLSearchParams("debug&board=handling")), "handling");
@@ -2568,6 +2591,38 @@ test("pad, near miss, and slipstream benefits use the same physical speed cap", 
   assert.ok(sim.player.speed <= PHYSICS.speed.maximum);
 });
 
+test("equipment speed gains survive road pads while a purchased booster respects the normal cap", () => {
+  const board = STARTER_BOARD;
+  const maxSpeed = SKATEBOARDS[board].upgrades.maxNormalSpeed.maxTier;
+  const results = [upgradedBoard(board), upgradedBoard(board, { maxNormalSpeed: maxSpeed })].map(setup => {
+    const course = cleanCourse({ ramp: null });
+    course.boosts.push({ s: 110, lat: 0, halfWidth: 1.5, halfLength: 2.5 });
+    const sim = start(course, true, setup);
+    placeRider(sim, 100, 0, 22);
+    const events = advance(sim, 3.5, neutral, 120);
+    assert.ok(events.some(event => event.type === "boost"));
+    const padPeak = sim.player.speed;
+    const { maxNormalSpeed } = sim.player.performance;
+    sim.player.boost = PHYSICS.step;
+    sim.update(PHYSICS.step, neutral, false);
+    assert.ok(sim.player.speed < padPeak && sim.player.speed > maxNormalSpeed);
+    sim.reset();
+    sim.start();
+    placeRider(sim, 165, 0, 18);
+    assert.equal(sim.activateSpeedBooster(1, () => true), true);
+    advance(sim, 1);
+    assert.equal(sim.player.speed, maxNormalSpeed);
+    return { padPeak, normalCap: maxNormalSpeed };
+  });
+  const [stock, maxed] = results;
+  assert.equal(stock.padPeak, PHYSICS.speed.maximum);
+  assert.ok(maxed.padPeak - stock.padPeak >= 4 && maxed.padPeak <= PHYSICS.speed.maximumBoardSpeed);
+  assert.ok(maxed.normalCap - stock.normalCap >= 4 && maxed.normalCap < maxed.padPeak);
+  assert.equal(speedCueRatio(stock.padPeak), 1);
+  assert.ok(speedCueRatio(maxed.padPeak) > 1);
+  assert.equal(speedCueRatio(99), speedCueRatio(PHYSICS.speed.maximumBoardSpeed));
+});
+
 test("finish order uses substep crossings and remains locked while riders coast", () => {
   const sim = start(cleanCourse(), false);
   placeRider(sim, sim.course.finishS - 0.15, 0, 24);
@@ -2652,4 +2707,571 @@ test("Alpine obstacle avoidance allows a clean steering-only run through all six
   // Keep the clean replay's timing benchmark independent of the race rating.
   assert.ok(sim.player.finished && sim.player.finishTime <= 52,
     "finish time: " + sim.player.finishTime.toFixed(3));
+});
+
+const productionSaveKey = "downhill-legends-race-v1";
+
+function equipmentStorage(t, seed = {}) {
+  const stored = new Map(Object.entries(seed));
+  const writes = [];
+  const location = { search: "" };
+  let queue = Promise.resolve();
+  const storage = {
+    getItem: key => stored.get(key) ?? null,
+    setItem: (key, value) => { stored.set(key, value); writes.push(key); },
+  };
+  for (const [key, value] of Object.entries({
+    location,
+    window: {
+      setTimeout() {},
+      navigator: { locks: { request: (_slot, action) => {
+        const result = queue.then(action);
+        queue = result.catch(() => {});
+        return result;
+      } } },
+    },
+    document: { body: { classList: { add() {} } }, getElementById: () => null },
+    localStorage: storage,
+  })) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => previous ? Object.defineProperty(globalThis, key, previous) : delete globalThis[key]);
+  }
+  return { stored, writes, storage, location };
+}
+
+const upgrade = (attribute, expectedTier, board = STARTER_BOARD, slot = "production") =>
+  transactEquipment(slot, { kind: "upgrade", board, attribute, expectedTier });
+
+test("garage distinguishes a quick horizontal swipe from rotation and vertical drags", () => {
+  assert.equal(swipeBoardDirection(-66, 8, 180, 375), 1);
+  assert.equal(swipeBoardDirection(66, -8, 180, 375), -1);
+  assert.equal(swipeBoardDirection(66, 54, 180, 375), 0);
+  assert.equal(swipeBoardDirection(66, 8, 470, 375), 0);
+  assert.equal(swipeBoardDirection(18, 5, 75, 375), 0);
+});
+
+test("garage readiness displays an actionable progress meter for the same soft and hard rules", t => {
+  const fakeElement = () => ({
+    children: [], classList: { toggle() {} }, setAttribute() {},
+    replaceChildren(...children) { this.children = children; },
+    append(...children) { this.children.push(...children); },
+  });
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: fakeElement } });
+  t.after(() => previous ? Object.defineProperty(globalThis, "document", previous) : delete globalThis.document);
+  const host = fakeElement();
+  renderRaceReadiness(host, qualifyEquipment(400, { mode: "hard", minimumPR: 460, recommendedPR: 500 }));
+  assert.equal(host.hidden, false);
+  assert.equal(host.children[0].textContent, "Upgrade your skateboard");
+  assert.equal(host.children[1].value, 400 / 460);
+  renderRaceReadiness(host, qualifyEquipment(400, { mode: "soft", recommendedPR: 500 }));
+  assert.equal(host.children[0].textContent, "Upgrades recommended");
+  assert.equal(host.children[1].value, 400 / 500);
+  renderRaceReadiness(host, qualifyEquipment(500));
+  assert.equal(host.hidden, true);
+  assert.equal(host.children.length, 0);
+});
+
+test("equipment migration grants the starter, retains legacy progress and sanitizes corrupt owned tiers", t => {
+  const progress = { stars: 2, bestTime: 44, status: "completed" };
+  const legacy = { coins: 2345, bonusStars: 12, inventory: { speedBoosters: 3 }, muted: true, levels: { 9: progress } };
+  const { stored, writes } = equipmentStorage(t, { [productionSaveKey]: JSON.stringify(legacy) });
+  assert.deepEqual(loadSave().equipment, { equipped: STARTER_BOARD, owned: { [STARTER_BOARD]: {} } });
+  assert.equal(writes.length, 0);
+  stored.set(productionSaveKey, JSON.stringify({ ...legacy, equipment: {
+    equipped: "constructor",
+    owned: {
+      longboard: { handling: 2, stability: 51, acceleration: -1, recovery: 1.5, landingControl: "1", fake: 5 },
+      speed: [], unknown: {},
+    },
+  } }));
+  const repaired = loadSave();
+  assert.deepEqual(repaired.equipment, {
+    equipped: STARTER_BOARD,
+    owned: { longboard: { maxNormalSpeed: 0, acceleration: 0, handling: 2, stability: 0, recovery: 0, landingControl: 0 } },
+  });
+  assert.deepEqual(repaired.levels[9], progress);
+  assert.deepEqual(repaired.inventory, legacy.inventory);
+  assert.equal(repaired.coins, legacy.coins);
+  assert.equal(repaired.bonusStars, legacy.bonusStars);
+  assert.equal(repaired.muted, true);
+});
+
+test("equipment purchase validates milestones and uses an atomic coin and ownership update", async t => {
+  const { writes } = equipmentStorage(t);
+  const purchase = board => transactEquipment("production", { kind: "buy", board });
+  const equip = board => transactEquipment("production", { kind: "equip", board });
+  assert.equal((await purchase("speed")).ok, false);
+  assert.equal((await equip("speed")).ok, false);
+  assert.equal((await purchase("constructor")).ok, false);
+  assert.equal(writes.length, 0);
+  const requirements = purchaseRequirements(loadSave(), "speed");
+  assert.ok(requirements.some(check => check.label === "Buy 2 speed upgrades for Alpine Longboard"));
+  assert.ok(requirements.some(check => check.performance?.target === 455 && !check.met));
+  assert.ok(requirements.every(check => !/\b(PR|tier)\b/i.test(check.label)));
+
+  const save = defaultSave();
+  const required = { maxNormalSpeed: 2, handling: 2, acceleration: 2 };
+  save.coins = SKATEBOARDS.speed.price - 1;
+  save.bonusStars = 8;
+  save.equipment = { ...save.equipment, owned: { longboard: required } };
+  save.levels[9].status = "locked";
+  writeSave(save);
+  assert.equal(purchaseRequirements(loadSave(), "speed")[0].met, false);
+  save.levels[9].status = "current";
+  writeSave(save);
+  assert.ok(purchaseRequirements(loadSave(), "speed").every(check => check.met));
+  assert.ok(purchaseRequirements(loadSave(), "handling").some(check => !check.met));
+  assert.equal((await purchase("speed")).ok, false);
+  assert.equal(loadSave().coins, save.coins);
+  assert.equal(loadSave().equipment.owned.speed, undefined);
+
+  save.coins++;
+  writeSave(save);
+  const both = await Promise.all([purchase("speed"), purchase("speed")]);
+  assert.deepEqual(both.map(result => result.ok), [true, false]);
+  assert.equal(loadSave().coins, 0);
+  assert.ok(loadSave().equipment.owned.speed);
+  assert.equal(loadSave().equipment.equipped, STARTER_BOARD);
+  assert.equal((await equip("speed")).ok, true);
+  assert.equal(loadSave().equipment.equipped, "speed");
+  assert.equal((await upgrade("handling", 0, "speed")).ok, false);
+  assert.equal(loadSave().coins, 0);
+});
+
+test("equipment upgrades commit each attribute independently with stale-click, write-failure and cap protection", async t => {
+  const { storage, writes } = equipmentStorage(t);
+  const save = defaultSave();
+  save.coins = 10000;
+  save.inventory.speedBoosters = 4;
+  writeSave(save);
+  const before = resolveBoardPerformance(equippedBoard(loadSave()));
+  const duplicate = await Promise.all([upgrade("maxNormalSpeed", 0), upgrade("maxNormalSpeed", 0)]);
+  assert.deepEqual(duplicate.map(result => result.ok), [true, false]);
+  const after = resolveBoardPerformance(equippedBoard(loadSave()));
+  assert.equal(after.maxNormalSpeed, resolveBoardPerformance(upgradedBoard(STARTER_BOARD, { maxNormalSpeed: 1 })).maxNormalSpeed);
+  for (const attribute of BOARD_ATTRIBUTE_KEYS.slice(1)) assert.equal(after[attribute], before[attribute]);
+  assert.equal(loadSave().coins, save.coins - upgradePrice(STARTER_BOARD, "maxNormalSpeed", 1));
+
+  const originalWrite = storage.setItem;
+  storage.setItem = () => { throw new Error("quota"); };
+  assert.equal((await upgrade("handling", 0)).ok, false);
+  assert.equal(loadSave().equipment.owned.longboard.handling, 0);
+  storage.setItem = originalWrite;
+  assert.equal((await upgrade("no-attribute", 0)).ok, false);
+  assert.equal((await upgrade("handling", 1.25)).ok, false);
+  let spent = upgradePrice(STARTER_BOARD, "maxNormalSpeed", 1);
+  for (const attribute of BOARD_ATTRIBUTE_KEYS) {
+    const firstTier = loadSave().equipment.owned.longboard[attribute];
+    const { maxTier } = SKATEBOARDS.longboard.upgrades[attribute];
+    for (let tier = firstTier; tier < maxTier; tier++) {
+      const result = await upgrade(attribute, tier);
+      assert.equal(result.ok, true);
+      spent += upgradePrice(STARTER_BOARD, attribute, tier + 1);
+    }
+    const previousWrites = writes.length;
+    assert.equal((await upgrade(attribute, maxTier)).ok, false);
+    assert.equal(writes.length, previousWrites);
+    assert.equal(loadSave().equipment.owned.longboard[attribute], maxTier);
+  }
+  assert.equal(loadSave().coins, save.coins - spent);
+  assert.equal(loadSave().inventory.speedBoosters, 4);
+});
+
+test("equipment PR reflects bounded simulation values and each configured upgrade increases the rating", () => {
+  for (const board of SKATEBOARD_IDS) {
+    const stock = boardRating(upgradedBoard(board));
+    assert.ok(stock > 0 && stock < PERFORMANCE_RATING.maximum);
+    for (const attribute of BOARD_ATTRIBUTE_KEYS) {
+      let previous = stock;
+      for (let tier = 1; tier <= SKATEBOARDS[board].upgrades[attribute].maxTier; tier++) {
+        const rating = boardRating(upgradedBoard(board, { [attribute]: tier }));
+        assert.ok(rating > previous && rating <= PERFORMANCE_RATING.maximum, `${board} ${attribute} ${tier}`);
+        previous = rating;
+      }
+    }
+  }
+  assert.equal(boardRating({ board: STARTER_BOARD, attributes: { maxNormalSpeed: NaN } }), boardRating(upgradedBoard(STARTER_BOARD)));
+  const maximums = Object.fromEntries(BOARD_ATTRIBUTE_KEYS.map(attribute => [attribute, 999]));
+  assert.equal(boardRating({ board: STARTER_BOARD, attributes: maximums }), PERFORMANCE_RATING.maximum);
+  assert.equal(qualifyEquipment(400, { mode: "soft", minimumPR: 500, recommendedPR: 520 }).allowed, true);
+  assert.equal(qualifyEquipment(400, { mode: "hard", minimumPR: 500, recommendedPR: 520 }).allowed, false);
+  assert.equal(qualifyEquipment(500, { mode: "hard", minimumPR: 500, recommendedPR: 520 }).allowed, true);
+  assert.equal(qualifyEquipment(500, { mode: "hard", minimumPR: 500, recommendedPR: 520 }).belowRecommended, true);
+});
+
+test("equipment race entry uses saved upgrades, tests soft and hard PR and keeps debug wallets isolated", async t => {
+  const production = JSON.stringify({ coins: 500, levels: { 9: { stars: 1, bestTime: 57, status: "completed" } } });
+  const { stored, writes, location } = equipmentStorage(t, { [productionSaveKey]: production });
+  const home = { setState(state) { this.state = state; } };
+
+  location.search = "?debug=1&course=zones&equipment=hard";
+  const hard = new Game(home);
+  hard.resize = () => {};
+  hard.bindHome();
+  assert.equal(home.state.raceEquipment.allowed, false);
+  assert.equal(home.state.raceEquipment.rating, boardRating(upgradedBoard(STARTER_BOARD)));
+  await hard.beginRace();
+  assert.equal(hard.mode, "boot");
+
+  location.search = "?debug=1&course=zones&equipment=soft";
+  const soft = new Game(home);
+  soft.resize = () => {};
+  soft.bindHome();
+  assert.equal(home.state.raceEquipment.belowRecommended, true);
+  assert.equal(home.state.raceEquipment.allowed, true);
+  await soft.beginRace();
+  assert.equal(soft.mode, "countdown");
+  const rivals = soft.sim.racers.slice(1).map(racer => racer.performance);
+  for (const attribute of BOARD_ATTRIBUTE_KEYS) {
+    for (let tier = 0; tier < 2; tier++) await home.onEquipment({ kind: "upgrade", board: STARTER_BOARD, attribute, expectedTier: tier });
+  }
+  await home.onEquipment({ kind: "buy", board: "speed" });
+  await home.onEquipment({ kind: "equip", board: "speed" });
+  const save = loadSave("equipment");
+  const rating = boardRating(equippedBoard(save));
+  assert.equal(save.equipment.equipped, "speed");
+  assert.equal(rating, home.state.raceEquipment.rating);
+  await hard.beginRace();
+  assert.equal(hard.mode, "countdown");
+  assert.equal(hard.sim.player.board, "speed");
+  assert.deepEqual(hard.sim.player.performance, resolveBoardPerformance(equippedBoard(save)));
+  assert.deepEqual(hard.sim.racers.slice(1).map(racer => racer.performance), rivals);
+  Object.assign(hard.sim.player, { finished: true, place: 1, finishTime: 52, finishElapsed: PHYSICS.finish.sequenceSeconds });
+  const beforeResult = writes.length;
+  hard.checkEnd();
+  assert.equal(writes.length, beforeResult);
+
+  location.search = "?debug=1&course=zones&equipment=hard&wallet=low";
+  const low = new Game(home);
+  low.bindHome();
+  assert.equal(home.state.coins, 0);
+  const lowBalance = await home.onEquipment({ kind: "upgrade", board: STARTER_BOARD, attribute: "handling", expectedTier: 0 });
+  assert.equal(lowBalance.ok, false);
+  assert.match(lowBalance.message, /more coins/i);
+  assert.equal(stored.get(productionSaveKey), production);
+  assert.equal(writes.includes(productionSaveKey), false);
+
+  location.search = "?equipment=hard";
+  const productionGame = new Game(home);
+  productionGame.resize = () => {};
+  productionGame.bindHome();
+  assert.equal(home.state.raceEquipment.minimumPR, undefined);
+  assert.equal(home.state.coins, 500);
+  const productionUpgrade = await upgrade("acceleration", 0);
+  assert.equal(productionUpgrade.ok, true);
+  await productionGame.beginRace();
+  assert.equal(productionGame.sim.player.performance.acceleration, resolveBoardPerformance(equippedBoard(loadSave())).acceleration);
+  assert.equal(home.state.garage.isFixture, false);
+});
+
+test("equipment spending and concurrent race rewards update the same production save", async t => {
+  equipmentStorage(t);
+  const game = new Game({});
+  game.resize = () => {};
+  await game.beginRace();
+  Object.assign(game.sim.player, { finished: true, place: 2, finishTime: 51, finishElapsed: PHYSICS.finish.sequenceSeconds });
+  game.sim.coins = 30;
+  const spending = upgrade("handling", 0);
+  game.checkEnd();
+  const next = await upgrade("landingControl", 0);
+  assert.equal((await spending).ok, true);
+  assert.equal(next.ok, true);
+  const { finish, perStar, perPickup } = RACE_RULES.reward;
+  assert.equal(loadSave().coins, defaultSave().coins + finish + 2 * perStar + 30 * perPickup
+    - upgradePrice(STARTER_BOARD, "handling", 1) - upgradePrice(STARTER_BOARD, "landingControl", 1));
+  assert.equal(loadSave().levels[9].stars, 2);
+  assert.equal(loadSave().equipment.owned.longboard.handling, 1);
+  assert.equal(loadSave().equipment.owned.longboard.landingControl, 1);
+});
+
+test("equipment performance debug comparison changes one attribute and never writes to saves", async t => {
+  const production = JSON.stringify({ coins: 72 });
+  const { stored, writes, location } = equipmentStorage(t, { [productionSaveKey]: production });
+  const base = "?debug=1&course=zones&board=speed&rivals=1";
+  location.search = base;
+  const stock = new Game({});
+  for (const attribute of BOARD_ATTRIBUTE_KEYS) {
+    location.search = `${base}&maxAttribute=${attribute}`;
+    const game = new Game({});
+    const expected = upgradedBoard("speed", { [attribute]: SKATEBOARDS.speed.upgrades[attribute].maxTier });
+    assert.equal(game.sim.player.board, "speed");
+    assert.deepEqual(game.sim.player.performance, resolveBoardPerformance(expected));
+    assert.deepEqual(game.sim.racers[1].performance, stock.sim.racers[1].performance);
+  }
+  const comparison = new Game({});
+  comparison.resize = () => {};
+  await comparison.beginRace();
+  assert.equal(comparison.sim.player.performance.landingControl,
+    resolveBoardPerformance(upgradedBoard("speed", { landingControl: SKATEBOARDS.speed.upgrades.landingControl.maxTier })).landingControl);
+  Object.assign(comparison.sim.player, { finished: true, place: 1, finishTime: 41, finishElapsed: PHYSICS.finish.sequenceSeconds });
+  comparison.checkEnd();
+  assert.equal(writes.length, 0);
+  assert.equal(stored.get(productionSaveKey), production);
+
+  location.search = `${base}&maxAttribute=constructor`;
+  assert.deepEqual(new Game({}).sim.player.performance, stock.sim.player.performance);
+  location.search = "?course=zones&board=speed&maxAttribute=handling";
+  assert.deepEqual(new Game({}).sim.player.performance, SKATEBOARDS.longboard.base);
+  location.search = `${base}&equipment=soft&maxAttribute=handling`;
+  assert.deepEqual(new Game({}).sim.player.performance, SKATEBOARDS.longboard.base);
+});
+
+test("equipment stock and max presets use the same seeded grid and ignore saved tiers while production uses them", async t => {
+  const save = defaultSave();
+  save.equipment = { equipped: "handling", owned: { longboard: { recovery: 4 }, handling: { handling: 3, acceleration: 2 } } };
+  const garageSave = defaultSave("equipment");
+  garageSave.equipment = { equipped: "speed", owned: { longboard: { handling: 4 }, speed: { maxNormalSpeed: 4, acceleration: 2 } } };
+  const fixtureKey = "downhill-legends-equipment-test-v1";
+  const { stored, writes, location } = equipmentStorage(t, {
+    [productionSaveKey]: JSON.stringify(save),
+    [fixtureKey]: JSON.stringify(garageSave),
+  });
+  const presets = [];
+  for (const preset of ["stock", "max"]) {
+    location.search = `?debug=1&course=zones&equipment=${preset}&board=handling&maxAttribute=recovery`;
+    const game = new Game({});
+    game.resize = () => {};
+    await game.beginRace();
+    const first = { ...game.sim.player.performance };
+    game.sim.player.speed = 18;
+    await game.beginRace();
+    assert.equal(game.sim.player.board, STARTER_BOARD);
+    assert.equal(game.sim.player.speed, 0);
+    assert.deepEqual(game.sim.player.performance, first);
+    assert.equal(game.sim.maxRaceSpeed, undefined);
+    presets.push(game);
+    Object.assign(game.sim.player, { finished: true, place: 1, finishTime: 45, finishElapsed: PHYSICS.finish.sequenceSeconds });
+    game.checkEnd();
+  }
+  const [stock, maxed] = presets.map(game => game.sim);
+  const fullTiers = Object.fromEntries(BOARD_ATTRIBUTE_KEYS.map(attribute => [attribute, SKATEBOARDS[STARTER_BOARD].upgrades[attribute].maxTier]));
+  assert.deepEqual(stock.player.performance, SKATEBOARDS[STARTER_BOARD].base);
+  assert.deepEqual(maxed.player.performance, resolveBoardPerformance(upgradedBoard(STARTER_BOARD, fullTiers)));
+  assert.equal(stock.course.definition, maxed.course.definition);
+  const grid = sim => sim.racers.slice(1).map(racer => [racer.id, racer.s, racer.lat, racer.board, racer.performance, racer.random()]);
+  assert.deepEqual(grid(stock), grid(maxed));
+  assert.equal(writes.length, 0);
+  assert.equal(stored.get(productionSaveKey), JSON.stringify(save));
+  assert.equal(stored.get(fixtureKey), JSON.stringify(garageSave));
+
+  for (const [search, expectedSave] of [["?equipment=max", save], ["?debug=1&course=zones&equipment=soft", garageSave]]) {
+    location.search = search;
+    const game = new Game({});
+    game.resize = () => {};
+    await game.beginRace();
+    assert.equal(game.sim.player.board, expectedSave.equipment.equipped);
+    assert.deepEqual(game.sim.player.performance, resolveBoardPerformance(equippedBoard(expectedSave)));
+  }
+});
+
+for (const board of SKATEBOARD_IDS) test(`equipment performance isolates each upgrade on ${board}`, () => {
+  const stock = upgradedBoard(board);
+  const pair = (attribute, measure, benefit) => {
+    const base = resolveBoardPerformance(stock);
+    const before = measure(stock);
+    let last = before;
+    for (let tier = 1; tier <= SKATEBOARDS[board].upgrades[attribute].maxTier; tier++) {
+      const setup = upgradedBoard(board, { [attribute]: tier });
+      const upgraded = resolveBoardPerformance(setup);
+      for (const other of BOARD_ATTRIBUTE_KEYS) {
+        if (other !== attribute) assert.equal(upgraded[other], base[other]);
+      }
+      const current = measure(setup);
+      assert.ok(benefit(current) > benefit(last), `${board} ${attribute} upgrade ${tier} must improve physical performance`);
+      last = current;
+    }
+    return [before, last];
+  };
+  const { step } = PHYSICS;
+  const straight = cleanCourse({ ramp: null, spline: { ...alpine.spline, descent: alpine.spline.segments * alpine.spline.stride * 0.3 } });
+  const wide = cleanCourse({ ramp: null, fenceOffset: 120 });
+  const staged = new RaceCourse(zoneDebugCourse(0, true));
+  const downhill = setup => {
+    const sim = start(straight, true, setup);
+    const cap = sim.player.performance.maxNormalSpeed;
+    let secondsTo95 = 0;
+    while (sim.time < 15 && sim.player.speed < cap) {
+      sim.update(step, neutral, false);
+      if (!secondsTo95 && sim.player.speed >= 0.95 * cap) secondsTo95 = sim.time;
+    }
+    return { cap, speed: sim.player.speed, secondsTo95, secondsToCap: sim.time };
+  };
+  const speed = pair("maxNormalSpeed", downhill, result => result.speed);
+  const acceleration = pair("acceleration", downhill, result => -result.secondsToCap);
+  const handling = pair("handling", setup => {
+    const turn = (entrySpeed, seconds) => {
+      const sim = start(wide, true, setup);
+      placeRider(sim, 90, 0, entrySpeed);
+      sim.player.tuckAmount = 1;
+      advance(sim, seconds, { steer: 1 }, 120);
+      return { speed: sim.player.speed, heading: Math.abs(sim.player.heading) };
+    };
+    return { cruise: turn(26, 1.2), hard: turn(30, 0.65) };
+  }, result => result.hard.speed);
+  const stability = pair("stability", setup => {
+    const sim = start(wide, false, setup);
+    sim.racers.splice(2);
+    sim.aiSteer = () => 0;
+    arrangeRider(sim, sim.player, 100, -0.43, 22);
+    arrangeRider(sim, sim.racers[1], 100, 0.43, 22);
+    sim.update(step, neutral, false);
+    assert.equal(sim.events.filter(event => event.type === "bump" && event.id === "hero" && event.source === "rider").length, 1);
+    assert.ok(Math.hypot(sim.player.s - sim.racers[1].s, sim.player.lat - sim.racers[1].lat) >= PHYSICS.collision.riderRadius * 2 - 1e-4);
+    return { speed: sim.player.speed, drift: sim.player.drift.length() };
+  }, result => -result.drift);
+  const recovery = pair("recovery", setup => {
+    const course = cleanCourse({ ramp: null });
+    const sim = start(course, true, setup);
+    placeRider(sim, 100, 0, 22);
+    addObstacle(course, "barrier", 106, 0);
+    const original = sim.resolveContact.bind(sim);
+    let hit = 0, incoming = 0, outgoing = 0, secondsToRegain = 0, speedAtOneSecond = 0, clearanceTime = 0, impacts = 0;
+    sim.resolveContact = (racer, obstacle, contact, ...args) => {
+      const first = obstacle && !racer.obstacleContacts.has(obstacle);
+      if (first) incoming = racer.speed;
+      original(racer, obstacle, contact, ...args);
+      if (first) {
+        outgoing = racer.speed;
+        assert.equal(outgoing, incoming * 0.5);
+        hit = sim.time;
+        impacts++;
+      }
+    };
+    for (let i = 0; i < 4 / step; i++) {
+      sim.update(step, neutral, false);
+      assert.equal(sim.player.crashed || sim.player.remounting, false);
+      if (!hit) continue;
+      const elapsed = sim.time - hit;
+      if (!clearanceTime && !sim.player.deflection) clearanceTime = elapsed;
+      if (!speedAtOneSecond && elapsed >= 1 - step / 2) speedAtOneSecond = sim.player.speed;
+      if (!secondsToRegain && sim.player.speed >= outgoing + 0.8 * (incoming - outgoing)) secondsToRegain = elapsed;
+    }
+    assert.equal(impacts, 1);
+    assert.equal(sim.player.contactCooldown, 0);
+    assert.equal(sim.player.obstacleDriveTime, 0);
+    assert.ok(secondsToRegain > 0 && clearanceTime > 0 && clearanceTime < 1);
+    return { incoming, outgoing, clearanceTime, speedAtOneSecond, secondsToRegain };
+  }, result => result.speedAtOneSecond);
+  const [left, right] = staged.ramps.filter(ramp => ramp.advanced);
+  const [snow, desert] = staged.gaps;
+  const landing = pair("landingControl", setup => Object.fromEntries([
+    ["straight", staged.rampEnd - 6, 27, 0.4],
+    ["leftRoll", left.end - 5, 25, 0],
+    ["rightRoll", right.end - 5, 25, 0],
+    ["snowGap", snow.start - 6, 26, 0],
+    ["desertGap", desert.start - 6, 26, -0.65],
+  ].map(([name, s, entrySpeed, lat]) => {
+    const sim = start(staged, true, setup);
+    sim.player.nextGap = staged.gaps.filter(gap => gap.end <= s).length;
+    placeRider(sim, s, lat, entrySpeed);
+    let landing;
+    const original = sim.land.bind(sim);
+    sim.land = (racer, impact) => {
+      const incoming = racer.speed;
+      original(racer, impact);
+      landing = { incoming, outgoing: racer.speed, flightTime: racer.flightTime };
+    };
+    for (let i = 0; i < 4 / step && !landing; i++) sim.update(step, neutral, false);
+    assert.ok(landing && !sim.player.crashed && landing.flightTime > 0.5, name);
+    return [name, landing];
+  })), result => Math.min(...Object.values(result).map(touchdown => touchdown.outgoing)));
+  console.log("Phase 6A.3 independent equipment", JSON.stringify({ board, speed, acceleration, handling, stability, recovery, landing },
+    (_key, value) => typeof value === "number" ? +value.toFixed(3) : value));
+
+  for (const entry of [...speed, ...acceleration]) assert.equal(entry.speed, entry.cap);
+  assert.ok(speed[1].speed >= speed[0].speed + 2);
+  assert.equal(acceleration[1].cap, acceleration[0].cap);
+  assert.ok(acceleration[1].secondsTo95 < acceleration[0].secondsTo95 - 0.18);
+  assert.ok(acceleration[1].secondsToCap < acceleration[0].secondsToCap - 0.2);
+  assert.ok(handling[1].cruise.heading > handling[0].cruise.heading + 0.10);
+  assert.ok(handling[1].hard.speed > handling[0].hard.speed + 0.4);
+  assert.ok(stability[1].speed > stability[0].speed + 0.3 && stability[1].drift < stability[0].drift * 0.9);
+  assert.equal(recovery[1].incoming, recovery[0].incoming);
+  assert.equal(recovery[1].outgoing, recovery[0].outgoing);
+  assert.ok(recovery[1].speedAtOneSecond > recovery[0].speedAtOneSecond + 2.5);
+  assert.ok(recovery[1].secondsToRegain < recovery[0].secondsToRegain - 0.4);
+  for (const [name, base] of Object.entries(landing[0])) {
+    assert.equal(landing[1][name].incoming, base.incoming, name);
+    assert.equal(landing[1][name].flightTime, base.flightTime, name);
+    assert.ok(landing[1][name].outgoing > base.outgoing + 0.4, name);
+  }
+});
+
+test("equipment performance preserves the exact obstacle penalty with every track maxed", () => {
+  const fullyUpgraded = Object.fromEntries(BOARD_ATTRIBUTE_KEYS.map(attribute => [attribute, SKATEBOARDS.speed.upgrades[attribute].maxTier]));
+  const obstacleSim = start(cleanCourse({ ramp: null }), true, upgradedBoard("speed", fullyUpgraded));
+  placeRider(obstacleSim, 40, 0, 29);
+  addObstacle(obstacleSim.course, "barrier", 46, 0);
+  const resolve = obstacleSim.resolveContact.bind(obstacleSim);
+  let impacts = 0;
+  obstacleSim.resolveContact = (racer, obstacle, hit, ...args) => {
+    const first = obstacle && !racer.obstacleContacts.has(obstacle);
+    const preImpact = racer.speed;
+    resolve(racer, obstacle, hit, ...args);
+    if (first) {
+      assert.equal(racer.speed, preImpact * 0.5);
+      assert.equal(racer.crashed, false);
+      impacts++;
+    }
+  };
+  advance(obstacleSim, 1.2);
+  assert.equal(impacts, 1);
+});
+
+test("equipment benchmark separates starter presets and preserves Tier 2 specialties on existing courses", () => {
+  function replay(definition, setup) {
+    const sim = start(new RaceCourse(definition), false, setup);
+    const hits = { obstacle: 0, boundary: 0, rider: 0 };
+    let peak = 0;
+    for (let i = 0; i < 100 / PHYSICS.step && !sim.player.finished; i++) {
+      sim.update(PHYSICS.step, { steer: benchmarkSteer(sim) }, false);
+      for (const event of sim.events) if (event.id === "hero" && event.type === "bump") hits[event.source]++;
+      peak = Math.max(peak, sim.player.speed);
+    }
+    assert.ok(sim.player.finished);
+    const stars = starsForPlace(sim.player.place);
+    const { finish, perStar, perPickup } = RACE_RULES.reward;
+    return {
+      s: +sim.player.finishTime.toFixed(2), peak: +peak.toFixed(2), place: sim.player.place,
+      pickups: sim.coins, coins: stars ? finish + perStar * stars + perPickup * sim.coins : 0, hits,
+    };
+  }
+  const results = {};
+  for (const board of SKATEBOARD_IDS) {
+    results[board] = [];
+    for (const targetTier of [0, 2, Infinity]) {
+      const tiers = Object.fromEntries(BOARD_ATTRIBUTE_KEYS.map(attribute => [attribute, Math.min(SKATEBOARDS[board].upgrades[attribute].maxTier, targetTier)]));
+      const setup = upgradedBoard(board, tiers);
+      const sim = start(cleanCourse({ ramp: null, fenceOffset: 120 }), true, setup);
+      advance(sim, 3);
+      const launchSpeed = +sim.player.speed.toFixed(2);
+      placeRider(sim, 70, 0, 26);
+      sim.player.tuckAmount = 1;
+      advance(sim, 1.2, { steer: 1 });
+      const cornerSpeed = +sim.player.speed.toFixed(2);
+      let cost = 0;
+      for (const attribute of BOARD_ATTRIBUTE_KEYS) {
+        for (let tier = 1; tier <= tiers[attribute]; tier++) cost += upgradePrice(board, attribute, tier);
+      }
+      const result = {
+        board, tier: Number.isFinite(targetTier) ? targetTier : "max", pr: boardRating(setup), cost,
+        maxSpeed: sim.player.performance.maxNormalSpeed, launchSpeed, cornerSpeed,
+        alpine: replay(alpine, setup), zones: replay(ZONE_DEBUG_COURSE, setup),
+      };
+      results[board].push(result);
+      console.log("Phase 6A.3 equipment benchmark", JSON.stringify(result));
+    }
+  }
+  const [stock, , maxed] = results.longboard;
+  const [summit, summitPartial, summitMax] = results.speed;
+  const [carver, , carverMax] = results.handling;
+  assert.ok(stock.zones.s - maxed.zones.s >= 6);
+  assert.ok(stock.alpine.s - maxed.alpine.s >= 6);
+  assert.ok(maxed.zones.peak - stock.zones.peak >= 4);
+  assert.ok(summit.maxSpeed > maxed.maxSpeed && summit.launchSpeed > maxed.launchSpeed);
+  assert.ok(summitPartial.zones.s < maxed.zones.s && summitMax.zones.s < summitPartial.zones.s);
+  assert.ok(carver.cornerSpeed > maxed.cornerSpeed && carverMax.cornerSpeed > carver.cornerSpeed + 2);
+  assert.ok(carverMax.zones.s < maxed.zones.s);
 });

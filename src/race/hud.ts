@@ -194,11 +194,13 @@ export class RaceHud {
         <button type="button" class="gloss-btn gloss-btn--green" id="resume-btn">RESUME</button>
         <button type="button" class="gloss-btn gloss-btn--blue" id="quality-btn">${low ? "QUALITY: LOW" : "QUALITY: HIGH"}</button>
         <button type="button" class="gloss-btn gloss-btn--blue" id="pause-retry">RETRY</button>
+        <button type="button" class="gloss-btn gloss-btn--blue" id="pause-map">BACK TO MAP</button>
       </div>
     `;
     this.bindTap(this.overlay.querySelector("#resume-btn")!, () => this.handlers.onResume());
     this.bindTap(this.overlay.querySelector("#quality-btn")!, () => this.handlers.onQuality());
     this.bindTap(this.overlay.querySelector("#pause-retry")!, () => this.handlers.onRetry());
+    this.bindTap(this.overlay.querySelector("#pause-map")!, () => this.handlers.onNext());
   }
 
   showLost(place: number, time: number, best: boolean): void {
@@ -211,9 +213,11 @@ export class RaceHud {
         <div class="finish-time">${formatTime(time)}</div>
         ${best ? `<div class="best-flag">NEW BEST TIME</div>` : ""}
         <button type="button" class="gloss-btn gloss-btn--green" id="lost-retry">RETRY</button>
+        <button type="button" class="gloss-btn gloss-btn--blue" id="lost-map">BACK TO MAP</button>
       </div>
     `;
     this.bindTap(this.overlay.querySelector("#lost-retry")!, () => this.handlers.onRetry());
+    this.bindTap(this.overlay.querySelector("#lost-map")!, () => this.handlers.onNext());
   }
 
   showWin(levelId: number, place: number, time: number, stars: number, coins: number, best: boolean): void {

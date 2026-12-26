@@ -4,7 +4,7 @@ import type { CoinPickup, ConnectedRamp, PickupCell, RaceCourse } from "./course
 import { sweepObstacle, withinObstacle, type Obstacle, type ObstacleHit } from "./obstacles";
 import type { InputState } from "./input";
 import { DEFAULT_RIVALS, PLAYER_ENTRY, type RacerEntry, type RacerId } from "../content/roster";
-import { SKATEBOARDS, type SkateboardId } from "../content/equipment";
+import { SKATEBOARDS, resolveBoardPerformance, type BoardSetup, type SkateboardId } from "../content/equipment";
 import { COLLECTIBLES, PHYSICS, POWER_UPS, RIVAL_PROFILES, type RivalDrivingProfile } from "../config/gameplay";
 import { departure, flightPoint, inLandingZone, intersectionTime, landingFrame, type Gap } from "./stages";
 
@@ -21,7 +21,7 @@ export type RaceEvent =
 
 export class RaceSim {
   readonly racers: Racer[];
-  private readonly entries: readonly RacerEntry[];
+  private readonly entries: RacerEntry[];
   time = 0;
   running = false;
   coins = 0;
@@ -34,11 +34,11 @@ export class RaceSim {
 
   constructor(
     readonly course: RaceCourse,
-    playerBoard?: SkateboardId,
+    playerBoard?: SkateboardId | BoardSetup,
     readonly maxRaceSpeed?: number,
   ) {
     const grid = course.definition.raceGrid;
-    const playerSetup = playerBoard ? { board: playerBoard } : grid?.player;
+    const playerSetup = typeof playerBoard === "string" ? { board: playerBoard } : playerBoard ?? grid?.player;
     this.entries = [
       { ...PLAYER_ENTRY, ...playerSetup },
       ...(grid?.rivals ?? DEFAULT_RIVALS).map(entry => ({ ...entry, isPlayer: false })),
@@ -57,7 +57,8 @@ export class RaceSim {
     this.reset();
   }
 
-  reset(): void {
+  reset(playerSetup?: BoardSetup): void {
+    if (playerSetup) this.entries[0] = { ...PLAYER_ENTRY, ...playerSetup };
     this.time = this.accumulated = this.coins = 0;
     this.running = false;
     this.events.length = 0;
@@ -190,6 +191,7 @@ export class RaceSim {
     }
 
     racer.contactCooldown = Math.max(0, racer.contactCooldown - dt);
+    racer.obstacleDriveTime = Math.max(0, racer.obstacleDriveTime - dt);
     racer.boost = Math.max(0, racer.boost - dt);
     racer.jumpTimer = Math.max(0, racer.jumpTimer - dt);
     racer.landTimer = Math.max(0, racer.landTimer - dt);
@@ -497,8 +499,9 @@ export class RaceSim {
     const grade = (heightChange / (this.course.gaps.length ? Math.max(0.01, spanEnd - spanStart) : 1)
       - this.course.rampGrade(racer.s, racer.lat)) * alongRoad;
     const boardMax = performance.maxNormalSpeed;
-    const physicalLimit = Math.max(p.speed.maximum, boardMax);
-    const normalLimit = Math.min(physicalLimit, boardMax + (racer.drafting ? p.draft.speedBonus : 0));
+    const draftLimit = Math.max(p.speed.maximum, boardMax);
+    const trackBoostLimit = Math.min(p.speed.maximumBoardSpeed, Math.max(draftLimit, boardMax + racer.trackBoostHeadroom));
+    const normalLimit = Math.min(draftLimit, boardMax + (racer.drafting ? p.draft.speedBonus : 0));
     const target = Math.min(turnLimit, normalLimit, pace);
     const aero = THREE.MathUtils.lerp(p.drag.upright, p.drag.tucked, racer.tuckAmount)
       * (racer.drafting ? p.draft.dragFactor : 1);
@@ -508,7 +511,9 @@ export class RaceSim {
     let drive = grounded ? governor : 0;
     if (grounded && phase >= 0) drive = p.launch.idleAcceleration + (kicking ? p.launch.acceleration : 0);
     if (drive > 0) {
-      const recovering = racer.deflection ? 1 : racer.contactCooldown / p.collision.cooldown;
+      // The power increase can outlast a quick lateral exit. Separate timers keep it independent of contact poses and booster eligibility.
+      const obstacleDrive = racer.obstacleDriveTime > 0 ? racer.obstacleDriveTime / p.collision.obstacleDriveSeconds : 0;
+      const recovering = racer.deflection ? 1 : Math.max(obstacleDrive, racer.contactCooldown / p.collision.cooldown);
       const recovery = lerp(1, performance.recovery, recovering);
       drive *= performance.acceleration * recovery;
     }
@@ -530,7 +535,7 @@ export class RaceSim {
     }
     // Let temporary excess speed bleed off through the governor and drag when a bonus ends.
     const speedLimit = boosterDriving ? boardMax
-      : racer.boost > 0 ? physicalLimit : Math.min(physicalLimit, Math.max(normalLimit, racer.speed));
+      : racer.boost > 0 ? trackBoostLimit : Math.min(trackBoostLimit, Math.max(normalLimit, racer.speed));
     racer.speed = clamp(racer.speed + acceleration * dt, 0, Math.min(speedLimit, this.maxRaceSpeed ?? Infinity));
   }
 
@@ -695,7 +700,7 @@ export class RaceSim {
     const ratio = racer.speed / Math.max(speed, 1e-6);
     flight.velocity.x *= ratio;
     flight.velocity.z *= ratio;
-    flight.velocity.addScaledVector(normal, PHYSICS.collision.lateralBump);
+    flight.velocity.addScaledVector(normal, PHYSICS.collision.lateralBump / racer.performance.stability);
     racer.speed = Math.hypot(flight.velocity.x, flight.velocity.z);
   }
 
@@ -961,6 +966,7 @@ export class RaceSim {
     }
     if (firstContact) {
       racer.speed *= 1 - PHYSICS.collision.obstacleSpeedLoss;
+      racer.obstacleDriveTime = PHYSICS.collision.obstacleDriveSeconds;
       racer.drift.set(0, 0, 0);
       this.events.push({ type: "bump", id: racer.id, source: obstacle ? "obstacle" : "boundary" });
     }
@@ -979,7 +985,7 @@ export class RaceSim {
     racer.contactCooldown = c.cooldown;
     racer.impactLean = -side * c.bumpLean;
     racer.speed *= 1 - Math.min(1, c.riderLoss / racer.performance.stability);
-    racer.drift.addScaledVector(this.course.sample(racer.s).normal, side * c.lateralBump);
+    racer.drift.addScaledVector(this.course.sample(racer.s).normal, side * c.lateralBump / racer.performance.stability);
     this.events.push({ type: "bump", id: racer.id, source: "rider" });
   }
 
@@ -1025,6 +1031,7 @@ export class RaceSim {
     racer.obstacleContacts.clear();
     racer.riderContacts.clear();
     racer.contactCooldown = 0;
+    racer.obstacleDriveTime = 0;
   }
 
   private checkPickups(racer: Racer, dt: number): void {
@@ -1163,25 +1170,18 @@ function compareRacers(a: Racer, b: Racer): number {
 
 function makeRacer(entry: RacerEntry, grid: number, seed = 811, commonLaunch = false) {
   const profile = RIVAL_PROFILES[entry.personality];
-  const { maxNormalSpeed, acceleration, handling, stability, recovery, landingControl } = { ...SKATEBOARDS[entry.board], ...entry.attributes };
-  const { min, max } = PHYSICS.boardMultiplier;
-  const performance = {
-    maxNormalSpeed: clamp(maxNormalSpeed, PHYSICS.speed.minimumBoardSpeed, PHYSICS.speed.maximumBoardSpeed),
-    acceleration: clamp(acceleration, min, max),
-    handling: clamp(handling, min, max),
-    stability: clamp(stability, min, max),
-    recovery: clamp(recovery, min, max),
-    landingControl: clamp(landingControl, min, max),
-  };
+  const performance = resolveBoardPerformance(entry);
+  // Pads and near misses keep the stock board's speed allowance above its normal cap.
+  const trackBoostHeadroom = Math.max(PHYSICS.speed.minimumTrackBoostHeadroom, PHYSICS.speed.maximum - SKATEBOARDS[entry.board].base.maxNormalSpeed);
   const standardLaunch = entry.isPlayer || commonLaunch;
   const pushPeriod = PHYSICS.launch.period * (standardLaunch ? 1 : profile.launchPeriod);
   const kicks = standardLaunch ? 3 : profile.kicks;
   return {
-    id: entry.id, name: entry.name, isPlayer: entry.isPlayer, character: entry.character, grid, board: entry.board, performance,
+    id: entry.id, name: entry.name, isPlayer: entry.isPlayer, character: entry.character, grid, board: entry.board, performance, trackBoostHeadroom,
     s: entry.start[0], lat: entry.start[1], heading: 0, drift: new THREE.Vector3(), speed: 0, y: 0, vy: 0,
     air: false, rampAir: false, steer: 0, tuck: false, tuckAmount: 0, braking: "none" as Braking,
     crashed: false, fenceContact: false, riderContacts: new Set<RacerId>(), recovery: 0, remounting: false, recoveryOffRoad: false,
-    contactCooldown: 0, impactLean: 0,
+    contactCooldown: 0, impactLean: 0, obstacleDriveTime: 0,
     finished: false, finishLocked: false, finishTime: 0, finishElapsed: 0, coastRate: 0, place: grid + 1,
     boost: 0, speedBooster: 0, magnet: 0, nearMiss: 0, drafting: false, pad: null as RaceCourse["boosts"][number] | null,
     push: kicks * pushPeriod, kicks, pushPeriod, pushCooldown: kicks * pushPeriod + PHYSICS.riding.pushCooldown,

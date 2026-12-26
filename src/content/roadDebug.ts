@@ -218,7 +218,7 @@ export const ZONE_DEBUG_COURSE = {
   environments,
   raceGrid: {
     commonLaunch: true,
-    rivals: DEFAULT_RIVALS.map(entry => ({ ...entry, board: "longboard", driving: BENCHMARK_RIVALS[entry.personality] })),
+    rivals: DEFAULT_RIVALS.map(entry => ({ ...entry, board: "longboard", attributes: undefined, driving: BENCHMARK_RIVALS[entry.personality] })),
   },
   ramp: { ...POWER_UP_TEST_COURSE.ramp, fraction: rampStation / length },
   obstacles: POWER_UP_TEST_COURSE.obstacles,

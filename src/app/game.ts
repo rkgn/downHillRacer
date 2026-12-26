@@ -12,16 +12,18 @@ import { RaceInput } from "../race/input";
 import { clamp } from "../shared/math";
 import { RaceSim } from "../race/race";
 import { RiderView, type RiderClip } from "../rendering/rider";
-import { changeSpeedBoosterQuantity, loadSave, writeSave, type SaveData } from "../persistence/save";
+import { changeSpeedBoosterQuantity, loadSave, withSaveLock, writeSave, type SaveData, type SaveSlot } from "../persistence/save";
+import { equippedBoard, transactEquipment } from "../persistence/equipment";
 import { RaceWorld } from "../rendering/world";
 import { loadAlpineAssets } from "../rendering/alpineAssets";
 
 import { RaceCamera } from "../rendering/camera";
-import { debugPlayerBoard, debugRaceSpeedLimit, debugRivalCount, FrameDiagnostics, installDebug, type DebugShot } from "./debug";
+import { debugPlayerSetup, debugRaceSpeedLimit, debugRivalCount, FrameDiagnostics, installDebug, type DebugShot } from "./debug";
 import { PLAYABLE_LEVEL } from "../content/levels";
 import { ROAD_DEBUG_COURSE, zoneDebugCourse } from "../content/roadDebug";
 import { POWER_UP_TEST_COURSE, POWER_UP_TEST_SPEED_BOOSTERS } from "../content/powerUpTest";
-import { CHARACTERS, SKATEBOARDS } from "../content/equipment";
+import { CHARACTERS, SKATEBOARDS, boardRating, qualifyEquipment, type BoardSetup, type SkateboardId } from "../content/equipment";
+import { EQUIPMENT_TEST } from "../content/equipmentTest";
 
 export class Game {
   private readonly params = new URLSearchParams(location.search);
@@ -29,12 +31,19 @@ export class Game {
   private readonly roadTest = this.debug && this.params.get("course") === "road";
   private readonly zoneTest = this.debug && this.params.get("course") === "zones";
   private readonly powerUpTest = this.debug && !this.roadTest && (this.zoneTest || this.params.has("boosters"));
-  private save: SaveData = loadSave();
+  private readonly equipmentTest = this.zoneTest ? this.params.get("equipment") : null;
+  private readonly saveSlot: SaveSlot = this.equipmentTest === "soft" || this.equipmentTest === "hard"
+    ? (this.params.get("wallet") === "low" ? "equipmentLow" : "equipment") : "production";
+  private readonly garageEnabled = !this.debug || this.saveSlot !== "production";
+  private readonly qualification = this.equipmentTest === "hard" || this.equipmentTest === "soft"
+    ? EQUIPMENT_TEST.qualification[this.equipmentTest] : this.debug ? undefined : PLAYABLE_LEVEL.equipment;
+  private save: SaveData = loadSave(this.saveSlot);
+  private readonly lowQuality = this.params.get("quality") === "low" || (this.save.lowQuality && !(this.debug && this.params.get("quality") === "high"));
   private readonly audio = new GameAudio();
   private readonly course = new RaceCourse(this.zoneTest ? zoneDebugCourse(debugRivalCount(this.params), this.params.get("stages") === "1") : this.roadTest ? ROAD_DEBUG_COURSE
     : this.powerUpTest ? POWER_UP_TEST_COURSE : PLAYABLE_LEVEL.course);
   private readonly requestedSpeedLimit = debugRaceSpeedLimit(this.params);
-  private readonly sim = new RaceSim(this.course, debugPlayerBoard(this.params),
+  private readonly sim = new RaceSim(this.course, this.selectedBoard(),
     this.course.gaps.some(gap => (this.requestedSpeedLimit ?? Infinity) < gap.definition.speed[0])
       ? undefined : this.requestedSpeedLimit);
   private renderer: THREE.WebGLRenderer | null = null;
@@ -57,6 +66,8 @@ export class Game {
   private ended = false;
   private readonly debugShot: DebugShot = { locked: false, clip: null };
   private suppressPlayUntil = 0;
+  private startingRace = false;
+  private run = 0;
 
   constructor(private readonly home: HomeScreen) {}
 
@@ -67,6 +78,13 @@ export class Game {
     this.showHome();
     const boot = document.getElementById("boot-screen");
     if (boot) boot.hidden = true;
+    if (this.garageEnabled) {
+      window.addEventListener("storage", event => {
+        if (this.mode !== "home" || event.storageArea !== localStorage) return;
+        this.save = loadSave(this.saveSlot);
+        this.refreshHome();
+      });
+    }
     if (this.debug) {
       installDebug({
         sim: this.sim,
@@ -93,7 +111,15 @@ export class Game {
   }
 
   private bindHome(): void {
-    this.home.setState(homeStateFromSave(this.save));
+    this.refreshHome();
+    if (this.garageEnabled) {
+      this.home.onEquipment = async action => {
+        const result = await transactEquipment(this.saveSlot, action);
+        this.save = result.save;
+        this.refreshHome();
+        return { ok: result.ok, message: result.message };
+      };
+    }
     this.home.onPlay = () => {
       // NEXT hides the race overlay and can leave PLAY under the same finger.
       // Swallow that delayed click so returning home does not start another race.
@@ -103,23 +129,32 @@ export class Game {
     };
   }
 
+  private selectedBoard(): BoardSetup | undefined {
+    return this.garageEnabled ? equippedBoard(this.save) : debugPlayerSetup(this.params);
+  }
+
+  private refreshHome(): void {
+    this.home.setState(homeStateFromSave(this.save, this.garageEnabled, this.qualification, this.saveSlot !== "production"));
+  }
+
   private async loadRiders(): Promise<void> {
-    await Promise.all(this.sim.racers.map(async ({ id, character, board }) => {
-      const { model, boardTint } = CHARACTERS[character];
-      const rider = new RiderView(id, boardTint);
-      await rider.load(model, SKATEBOARDS[board].model);
-      this.riders.set(id, rider);
-      this.scene.add(rider.root);
-    }));
+    await Promise.all(this.sim.racers.map(({ id, character, board }) => this.loadRider(id, character, board)));
+  }
+
+  private async loadRider(id: string, character: keyof typeof CHARACTERS, board: SkateboardId): Promise<void> {
+    const { model, boardTint } = CHARACTERS[character];
+    const rider = new RiderView(id, boardTint);
+    await rider.load(model, SKATEBOARDS[board].model);
+    this.riders.get(id)?.root.removeFromParent();
+    this.riders.set(id, rider);
+    this.scene.add(rider.root);
   }
 
   private async buildRaceView(): Promise<void> {
     const stage = document.getElementById("race-stage")!;
     const canvas = document.querySelector<HTMLCanvasElement>("#view")!;
     const ui = document.querySelector<HTMLElement>("#race-ui")!;
-    const quality = this.params.get("quality");
-    const low = quality === "low" || (this.save.lowQuality && !(this.debug && quality === "high"));
-    this.save.lowQuality = low;
+    const low = this.lowQuality;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -184,6 +219,7 @@ export class Game {
   private showHome(): void {
     this.mode = "home";
     this.ended = false;
+    if (this.garageEnabled) this.save = loadSave(this.saveSlot);
     document.body.classList.remove("racing");
     const home = document.getElementById("home-screen");
     const stage = document.getElementById("race-stage");
@@ -191,12 +227,42 @@ export class Game {
     if (stage) stage.hidden = true;
     this.hud?.hideOverlay();
     this.hud?.setHudVisible(false);
-    this.home.setState(homeStateFromSave(this.save));
-    this.audio.setSpeed(0, 1);
+    this.refreshHome();
+    this.audio.setSpeed(0);
   }
 
   private async beginRace(): Promise<void> {
-    this.sim.reset();
+    if (this.startingRace) return;
+    let setup: BoardSetup | undefined;
+    if (this.garageEnabled) {
+      this.save = loadSave(this.saveSlot);
+      setup = equippedBoard(this.save);
+      const rating = boardRating(setup);
+      const qualification = qualifyEquipment(rating, this.qualification);
+      if (!qualification.allowed) {
+        this.refreshHome();
+        this.home.notice?.("Upgrade your skateboard or equip a stronger board.");
+        return;
+      }
+    }
+    this.startingRace = true;
+    try {
+      const { player } = this.sim;
+      if (setup && this.riders.has(player.id) && SKATEBOARDS[player.board].model !== SKATEBOARDS[setup.board].model) {
+        await this.loadRider(player.id, player.character, setup.board);
+      }
+      this.enterCountdown(setup);
+    } catch (error) {
+      this.home.notice?.("The race could not start. Try again.");
+      console.error(error);
+    } finally {
+      this.startingRace = false;
+    }
+  }
+
+  private enterCountdown(setup?: BoardSetup): void {
+    this.sim.reset(setup);
+    this.run++;
     if (this.debug) this.testSpeedBoosters = this.powerUpTest ? POWER_UP_TEST_SPEED_BOOSTERS : this.save.inventory.speedBoosters;
     this.runCoins = this.debug ? 0 : this.save.coins;
     this.ended = false;
@@ -209,6 +275,7 @@ export class Game {
     document.body.classList.add("racing");
     const home = document.getElementById("home-screen");
     const stage = document.getElementById("race-stage");
+    this.home.closeGarage?.();
     if (home) home.hidden = true;
     if (stage) stage.hidden = false;
     this.resize();
@@ -228,8 +295,8 @@ export class Game {
     this.mode = "pause";
     this.input?.reset();
     this.updatePowerUpHud();
-    this.audio.setSpeed(0, RENDERING.maxVisualSpeed);
-    this.hud?.showPause(this.save.lowQuality);
+    this.audio.setSpeed(0);
+    this.hud?.showPause(this.lowQuality);
   }
 
   private resume(): void {
@@ -241,11 +308,25 @@ export class Game {
 
   private activateSpeedBooster = (): void => {
     if (this.mode !== "race" || this.debugShot.locked) return;
+    if (this.debug) {
+      this.applySpeedBooster();
+      return;
+    }
+    const run = this.run;
+    void Promise.resolve(withSaveLock("production", () => {
+      if (this.run !== run || this.mode !== "race" || this.debugShot.locked) return;
+      this.save = loadSave();
+      this.applySpeedBooster();
+      this.updatePowerUpHud();
+    })).catch(() => this.updatePowerUpHud());
+  };
+
+  private applySpeedBooster(): void {
     if (!this.sim.activateSpeedBooster(this.speedBoosterQuantity, this.spendSpeedBooster)) return;
     const { position, tangent } = this.sim.worldOf(this.sim.player);
     this.effects?.speedBooster(position, tangent);
     this.updatePowerUpHud();
-  };
+  }
 
   private get speedBoosterQuantity(): number {
     return this.roadTest ? 0 : this.debug ? this.testSpeedBoosters : this.save.inventory.speedBoosters;
@@ -262,15 +343,18 @@ export class Game {
     this.hud?.updatePowerUps(this.sim.player, quantity, this.mode === "race" && this.sim.canActivateSpeedBooster(quantity));
   }
 
-  private toggleQuality(): void {
+  private async toggleQuality(): Promise<void> {
     if (this.debug) {
-      this.params.set("quality", this.save.lowQuality ? "high" : "low");
+      this.params.set("quality", this.lowQuality ? "high" : "low");
       location.search = this.params.toString();
       return;
     }
-    this.save.lowQuality = !this.save.lowQuality;
-    writeSave(this.save);
-    location.reload();
+    try {
+      await withSaveLock("production", () => writeSave({ ...loadSave(), lowQuality: !this.lowQuality }));
+      location.reload();
+    } catch (error) {
+      console.error(error);
+    }
   }
 
   private frame = (now: number): void => {
@@ -310,7 +394,7 @@ export class Game {
       const player = this.sim.player;
       this.hud?.update(player.finished ? player.finishTime : this.sim.time, player.place, this.runCoins + this.sim.coins, player);
       this.updatePowerUpHud();
-      this.audio.setSpeed(this.sim.player.speed, RENDERING.maxVisualSpeed);
+      this.audio.setSpeed(this.sim.player.speed);
       this.checkEnd();
       this.render(dt);
     } else if (this.mode === "win" || this.mode === "lost" || this.mode === "pause") {
@@ -367,29 +451,48 @@ export class Game {
     const { place, finishTime } = player;
     const stars = starsForPlace(place);
     const level = String(PLAYABLE_LEVEL.id);
-    const previous = this.save.levels[level];
-    const best = previous.bestTime === null || finishTime < previous.bestTime;
     const gained = stars > 0
       ? RACE_RULES.reward.finish + stars * RACE_RULES.reward.perStar + this.sim.coins * RACE_RULES.reward.perPickup
       : 0;
-    if (!this.debug && (stars > 0 || best)) {
-      const nextSave: SaveData = {
-        ...this.save,
-        coins: this.save.coins + gained,
-        levels: {
-          ...this.save.levels,
-          [level]: {
-            ...previous,
-            stars: Math.max(previous.stars, stars),
-            bestTime: best ? finishTime : previous.bestTime,
-            status: stars > 0 ? "completed" : previous.status,
+    const finish = (persist: boolean) => {
+      if (persist) this.save = loadSave();
+      const previous = this.save.levels[level];
+      const best = previous.bestTime === null || finishTime < previous.bestTime;
+      if (persist && (stars > 0 || best)) {
+        const nextSave: SaveData = {
+          ...this.save,
+          coins: Math.min(Number.MAX_SAFE_INTEGER, this.save.coins + gained),
+          levels: {
+            ...this.save.levels,
+            [level]: {
+              ...previous,
+              stars: Math.max(previous.stars, stars),
+              bestTime: best ? finishTime : previous.bestTime,
+              status: stars > 0 ? "completed" : previous.status,
+            },
           },
-        },
+        };
+        writeSave(nextSave);
+        this.save = nextSave;
+      }
+      this.showResult(place, finishTime, stars, gained, best);
+    };
+    if (this.debug) finish(false);
+    else {
+      const retryResult = (error: unknown) => {
+        console.error(error);
+        this.showResult(place, finishTime, stars, 0, false);
       };
-      writeSave(nextSave);
-      this.save = nextSave;
+      try {
+        void Promise.resolve(withSaveLock("production", () => finish(true))).catch(retryResult);
+      } catch (error) {
+        retryResult(error);
+      }
     }
-    this.audio.setSpeed(0, RENDERING.maxVisualSpeed);
+  }
+
+  private showResult(place: number, finishTime: number, stars: number, gained: number, best: boolean): void {
+    this.audio.setSpeed(0);
     this.hud?.setHudVisible(false);
     if (stars > 0) {
       this.mode = "win";
@@ -474,6 +577,6 @@ export class Game {
     this.effects?.showMagnetField(pose.position, player.magnet > 0 && !player.crashed, this.sim.time);
     this.effects?.update(dt);
     this.renderer.render(this.scene, this.raceCamera.camera);
-    if (this.speedLines) drawSpeedLines(this.speedLines, player.speed, RENDERING.maxVisualSpeed, player.speedBooster > 0);
+    if (this.speedLines) drawSpeedLines(this.speedLines, player.speed, player.speedBooster > 0);
   }
 }

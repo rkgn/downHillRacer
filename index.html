@@ -40,6 +40,49 @@
           <stop offset="0%" stop-color="#ffd53b"/>
           <stop offset="100%" stop-color="#df8604"/>
         </linearGradient>
+        <symbol id="coin-icon" viewBox="0 0 48 48">
+          <circle cx="24" cy="24" r="20.5" fill="url(#coinGoldOuter)" stroke="#753d00" stroke-width="2.8"/>
+          <circle cx="24" cy="24" r="15.2" fill="url(#coinGoldInner)" stroke="#b35f00" stroke-width="1.6"/>
+          <path d="M13 18c3-7 12-10 20-6-5 1-11 4-15 9z" fill="rgba(255,255,255,0.45)"/>
+          <path d="M14.5 29.5L13 19.5l6.2 4.5L24 16.5l4.8 7.5 6.2-4.5-1.5 10z"
+                fill="#fff18a" stroke="#8a4700" stroke-width="1.8" stroke-linejoin="round"/>
+          <rect x="14.5" y="29.5" width="19" height="3.2" rx="1.4" fill="#ffe054" stroke="#8a4700" stroke-width="1.5"/>
+        </symbol>
+        <symbol id="garage-back" viewBox="0 0 24 24">
+          <path d="M12 3 2 12l10 9v-5h9v-8h-9z" fill="currentColor"/>
+        </symbol>
+        <symbol id="garage-chevron" viewBox="0 0 24 24">
+          <path d="m9 4 8 8-8 8" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        </symbol>
+        <symbol id="garage-flag" viewBox="0 0 32 24">
+          <path d="M4 2h9v7H4zm18 0h9v7h-9zm-9 7h9v7h-9zM4 16h9v7H4zm18 0h9v7h-9z" fill="currentColor"/>
+        </symbol>
+        <symbol id="garage-speed" viewBox="0 0 32 32">
+          <path d="M4 25a12 12 0 1 1 24 0M7 16l3 2m6-7v4m9 1-3 2" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+          <path class="garage-icon__warm" d="m22 16-4 8a2.6 2.6 0 1 1-3.6-3.6z" fill="currentColor"/>
+        </symbol>
+        <symbol id="garage-acceleration" viewBox="0 0 32 32">
+          <path d="M28 3C19 2 12 9 9 15l7 7c7-3 13-10 12-19ZM12 11l-6 2-3 6 7-2m11 3-2 6-6 3 2-7" fill="currentColor"/>
+          <circle cx="21.5" cy="9.5" r="2.7" class="garage-icon__ink" fill="currentColor"/>
+          <path class="garage-icon__warm" d="m8 20-6 10 10-6-2-1z" fill="currentColor"/>
+        </symbol>
+        <symbol id="garage-handling" viewBox="0 0 32 32">
+          <circle cx="16" cy="16" r="12" fill="none" stroke="currentColor" stroke-width="4"/>
+          <path d="M5 14h22m-14 1 3 4v8m3-12-3 4" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>
+          <circle cx="16" cy="16" r="2.6" class="garage-icon__ink" fill="currentColor"/>
+        </symbol>
+        <symbol id="garage-stability" viewBox="0 0 32 32">
+          <path d="M3 17v4l13 7 13-7v-4l-13 7zM3 11v4l13 7 13-7v-4l-13 7z" class="garage-icon__cool" fill="currentColor"/>
+          <path d="m3 10 13-7 13 7-13 7z" fill="currentColor"/>
+        </symbol>
+        <symbol id="garage-recovery" viewBox="0 0 32 32">
+          <path d="M25 12A10.5 10.5 0 1 0 26 21" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+          <path d="m26 3 2 13-12-2z" fill="currentColor"/>
+        </symbol>
+        <symbol id="garage-landing" viewBox="0 0 32 32">
+          <path d="M3 24h7m12 0h7M3 29h26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+          <path class="garage-icon__warm" d="M12 3h8v10h6L16 24 6 13h6z" fill="currentColor"/>
+        </symbol>
       </defs>
     </svg>
 
@@ -61,12 +104,7 @@
         </button>
         <button type="button" class="hud-pill hud-pill--coins" id="hud-coins-btn" aria-label="Coins">
           <svg class="hud-icon" viewBox="0 0 48 48" aria-hidden="true">
-            <circle cx="24" cy="24" r="20.5" fill="url(#coinGoldOuter)" stroke="#753d00" stroke-width="2.8"/>
-            <circle cx="24" cy="24" r="15.2" fill="url(#coinGoldInner)" stroke="#b35f00" stroke-width="1.6"/>
-            <path d="M13 18c3-7 12-10 20-6-5 1-11 4-15 9z" fill="rgba(255,255,255,0.45)"/>
-            <path d="M14.5 29.5L13 19.5l6.2 4.5L24 16.5l4.8 7.5 6.2-4.5-1.5 10z"
-                  fill="#fff18a" stroke="#8a4700" stroke-width="1.8" stroke-linejoin="round"/>
-            <rect x="14.5" y="29.5" width="19" height="3.2" rx="1.4" fill="#ffe054" stroke="#8a4700" stroke-width="1.5"/>
+            <use href="#coin-icon"/>
           </svg>
           <span class="hud-value" id="hud-coins">1,245</span>
           <span class="hud-plus">+</span>
@@ -105,6 +143,7 @@
         <div id="nodes-container"></div>
       </section>
       <div class="play-wrap">
+        <p class="race-equipment" id="race-equipment" hidden></p>
         <button type="button" class="play-btn" id="play-btn" aria-label="Play Level">
           <span class="play-btn__inner">
             <svg class="play-btn__icon" viewBox="0 0 64 64" aria-hidden="true">
@@ -169,6 +208,58 @@
           <span class="tab-btn__label">Shop</span>
         </button>
       </nav>
+      <dialog class="garage" id="garage" aria-labelledby="garage-title">
+        <header class="garage__header">
+          <button type="button" class="garage__chrome garage__back" id="garage-back-button" aria-label="Back to map" autofocus>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#garage-back"/></svg>
+          </button>
+          <span class="garage__brand">Downhill <strong>Legends</strong></span>
+          <div class="garage__chrome garage__wallet" id="garage-wallet" role="group">
+            <svg viewBox="0 0 48 48" aria-hidden="true"><use href="#coin-icon"/></svg>
+            <span id="garage-coins"></span>
+          </div>
+        </header>
+        <div class="garage__scroll">
+          <div class="garage__content">
+            <section class="garage__showcase" aria-label="Skateboard selection">
+              <div class="garage__stage">
+                <div class="garage__workshop" aria-hidden="true">
+                  <span class="garage__window"></span><span class="garage__tools"></span><span class="garage__lamp"></span>
+                </div>
+                <h1 id="garage-title">Garage</h1>
+                <span id="garage-fixture" class="garage__fixture" hidden>Test save</span>
+                <div id="garage-preview" class="garage__preview" aria-label="Skateboard preview. Drag to rotate, or swipe quickly to browse."></div>
+                <button type="button" class="garage__chrome garage__arrow garage__arrow--prev" id="garage-prev" aria-label="Previous skateboard">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#garage-chevron"/></svg>
+                </button>
+                <button type="button" class="garage__chrome garage__arrow garage__arrow--next" id="garage-next" aria-label="Next skateboard">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#garage-chevron"/></svg>
+                </button>
+              </div>
+              <div class="garage__identity">
+                <div id="garage-catalog" class="garage__catalog" role="group" aria-label="Choose a skateboard"></div>
+                <p class="garage__status" id="garage-status"></p>
+                <h2 class="garage__board-name" id="garage-board-name" aria-live="polite"></h2>
+              </div>
+            </section>
+            <details class="garage__requirements" id="garage-requirements" hidden>
+              <summary>Unlock requirements</summary>
+              <ul id="garage-goals"></ul>
+            </details>
+            <section class="garage__panel" aria-label="Skateboard upgrades" id="garage-upgrades"></section>
+          </div>
+        </div>
+        <footer class="garage__footer">
+          <div class="garage__readiness" id="garage-readiness" hidden></div>
+          <div class="garage__actions">
+            <div id="garage-action" class="garage__board-action" hidden></div>
+            <button type="button" class="garage__race garage__button" id="garage-race">
+              <span>Race</span><svg viewBox="0 0 32 24" aria-hidden="true"><use href="#garage-flag"/></svg>
+            </button>
+          </div>
+          <p id="garage-message" class="garage__message" role="status" aria-live="polite"></p>
+        </footer>
+      </dialog>
     </main>
 
     <div class="phone-stage race-stage" id="race-stage" hidden>

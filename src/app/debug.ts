@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { PHYSICS } from "../config/gameplay";
 import { ALPINE_ART } from "../config/rendering";
-import { SKATEBOARDS, type SkateboardId } from "../content/equipment";
+import { BOARD_ATTRIBUTE_KEYS, SKATEBOARDS, STARTER_BOARD, isBoardAttribute, isSkateboardId, upgradedBoard, type BoardSetup, type SkateboardId } from "../content/equipment";
 import type { RaceCourse } from "../race/course";
 import type { RaceHud } from "../race/hud";
 import type { RaceSim } from "../race/race";
@@ -63,14 +63,33 @@ export function installDebug(context: DebugContext): void {
 export function debugPlayerBoard(params: URLSearchParams): SkateboardId | undefined {
   if (!params.has("debug")) return;
   const requested = params.get("board");
-  const board = requested === "starter" ? "longboard" : requested;
-  if (board !== null && Object.hasOwn(SKATEBOARDS, board)) return board as SkateboardId;
+  const board = requested === "starter" ? STARTER_BOARD : requested;
+  if (isSkateboardId(board)) return board;
+}
+
+export function debugPlayerSetup(params: URLSearchParams): BoardSetup | undefined {
+  if (!params.has("debug")) return;
+  const board = debugPlayerBoard(params);
+  if (params.get("course") === "zones") {
+    const preset = params.get("equipment");
+    if (preset === "stock") return upgradedBoard(STARTER_BOARD);
+    if (preset === "max") {
+      const tracks = SKATEBOARDS[STARTER_BOARD].upgrades;
+      return upgradedBoard(STARTER_BOARD, Object.fromEntries(BOARD_ATTRIBUTE_KEYS.map(attribute => [attribute, tracks[attribute].maxTier])));
+    }
+    const attribute = params.get("maxAttribute");
+    if (isBoardAttribute(attribute)) {
+      const id = board ?? STARTER_BOARD;
+      return upgradedBoard(id, { [attribute]: SKATEBOARDS[id].upgrades[attribute].maxTier });
+    }
+  }
+  return board && { board };
 }
 
 export function debugRaceSpeedLimit(params: URLSearchParams): number | undefined {
   if (!params.has("debug")) return;
   const speed = Number(params.get("maxSpeed")) / 3.6;
-  if (speed > 0 && speed <= PHYSICS.speed.maximum) return speed;
+  if (speed > 0 && speed <= PHYSICS.speed.maximumBoardSpeed) return speed;
 }
 
 export function debugRivalCount(params: URLSearchParams): number | undefined {
@@ -180,6 +199,8 @@ function createDebugApi(context: DebugContext) {
         context.sim.player.push = context.sim.player.landTimer = 0;
         context.sim.player.air = context.sim.player.rampAir = false;
         context.sim.player.deflection = undefined;
+        context.sim.player.contactCooldown = 0;
+        context.sim.player.obstacleDriveTime = 0;
         context.sim.player.fenceContact = false;
         context.sim.player.obstacleContacts.clear();
       }

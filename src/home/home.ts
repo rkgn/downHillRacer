@@ -1,5 +1,8 @@
 import { CHAPTER_MAP, LEVEL_MAP, PLAYABLE_LEVEL } from "../content/levels";
+import { SKATEBOARDS, boardRating, qualifyEquipment, type EquipmentQualification } from "../content/equipment";
+import { equippedBoard, type EquipmentAction } from "../persistence/equipment";
 import { defaultSave, totalStars, type SaveData } from "../persistence/save";
+import { initGarage, renderRaceReadiness, type GarageResult } from "./garage";
 
 type HomeTab = 'boards' | 'daily' | 'shop';
 
@@ -23,6 +26,8 @@ export type HomeState = {
   gateRequiredStars: number;
   activeTab: HomeTab;
   levels: HomeLevel[];
+  garage?: { save: SaveData; isFixture: boolean };
+  raceEquipment?: ReturnType<typeof qualifyEquipment> & { boardName: string };
 };
 
 export type HomeScreen = {
@@ -30,6 +35,9 @@ export type HomeScreen = {
   onPlay?: (levelId: number) => void;
   onSelectLevel?: (levelId: number, level: HomeLevel) => void;
   onTabChange?: (tab: HomeTab) => void;
+  onEquipment?: (action: EquipmentAction) => Promise<GarageResult>;
+  closeGarage?: () => void;
+  notice?: (message: string) => void;
 };
 
 
@@ -41,6 +49,12 @@ function requireElement(id: string): HTMLElement {
 
 export function initHome(initialState: HomeState): HomeScreen {
   const state = initialState;
+  const garageDialog = requireElement("garage") as HTMLDialogElement;
+  const garage = initGarage(garageDialog,
+    action => home.onEquipment?.(action) ?? Promise.resolve({ ok: false, message: "Garage is unavailable." }),
+    report => startSelectedRace(report),
+  );
+  let previousTab: HomeTab = "boards";
 
   function starSvg(earned: boolean, isMid: boolean) {
     const cls = 'level-star' + (isMid ? ' level-star--mid' : '');
@@ -71,6 +85,18 @@ export function initHome(initialState: HomeState): HomeScreen {
     requireElement('hud-coins').textContent = state.coins.toLocaleString('en-US');
     requireElement('gate-label').textContent = `${state.gateRequiredStars} stars needed`;
     requireElement('locked-gate').setAttribute('aria-label', `Gate for Level ${state.gateLevel}, ${state.gateRequiredStars} stars needed`);
+    const equipment = requireElement("race-equipment");
+    renderRaceReadiness(equipment, state.raceEquipment);
+    if (equipment.hidden && state.raceEquipment) {
+      equipment.hidden = false;
+      equipment.classList.remove("is-locked");
+      equipment.textContent = state.raceEquipment.boardName;
+    }
+    const play = requireElement("play-btn");
+    if (equipment.hidden) play.removeAttribute("aria-describedby");
+    else play.setAttribute("aria-describedby", "race-equipment");
+    if (state.raceEquipment && !state.raceEquipment.allowed) play.setAttribute("aria-disabled", "true");
+    else play.removeAttribute("aria-disabled");
   }
 
   function renderNodes() {
@@ -145,18 +171,22 @@ export function initHome(initialState: HomeState): HomeScreen {
     home.onSelectLevel?.(levelId, lvl);
   }
 
+  function startSelectedRace(report: (message: string) => void) {
+    const locked = state.levels.find(level => level.id === state.selectedLevel && level.starsNeeded > 0)
+      ?? state.levels.find(level => level.id === PLAYABLE_LEVEL.id && level.starsNeeded > 0);
+    if (locked) {
+      report(`Collect ${locked.starsNeeded} more stars to unlock Level ${locked.id}.`);
+      return;
+    }
+    if (state.raceEquipment && !state.raceEquipment.allowed) {
+      report("Upgrade your skateboard or equip a stronger board.");
+      return;
+    }
+    home.onPlay?.(state.selectedLevel);
+  }
+
   function setupInteractions() {
-    requireElement('play-btn').addEventListener('click', () => {
-      const locked = state.levels.find(level => level.id === state.selectedLevel && level.starsNeeded > 0)
-        ?? state.levels.find(level => level.id === PLAYABLE_LEVEL.id && level.starsNeeded > 0);
-      if (locked) {
-        showToast(`Collect ${locked.starsNeeded} more stars to unlock Level ${locked.id}.`);
-        return;
-      }
-      console.log('[DownhillHome] PLAY level', state.selectedLevel);
-      showToast(`Starting Level ${state.selectedLevel}...`);
-      home.onPlay?.(state.selectedLevel);
-    });
+    requireElement('play-btn').addEventListener('click', () => startSelectedRace(showToast));
 
     requireElement('boss-node').addEventListener('click', () => {
       const needed = Math.max(0, state.gateRequiredStars - state.totalStars);
@@ -176,11 +206,19 @@ export function initHome(initialState: HomeState): HomeScreen {
       btn.addEventListener('click', () => {
         const tab = btn.dataset.tab;
         if (tab !== 'boards' && tab !== 'daily' && tab !== 'shop') return;
+        if (tab === "shop" && state.garage && home.onEquipment) {
+          previousTab = state.activeTab;
+          garage.open();
+        }
         state.activeTab = tab;
         renderTabs();
         console.log('[DownhillHome] tab', state.activeTab);
         home.onTabChange?.(state.activeTab);
       });
+    });
+    garageDialog.addEventListener("close", () => {
+      state.activeTab = previousTab;
+      renderTabs();
     });
   }
 
@@ -240,14 +278,18 @@ export function initHome(initialState: HomeState): HomeScreen {
   }
 
   const home: HomeScreen = {
+    notice: message => garageDialog.open ? garage.notice(message, true) : showToast(message),
+    closeGarage: garage.close,
     setState(next) {
-      Object.assign(state, next);
+      Object.assign(state, garageDialog.open ? { ...next, activeTab: state.activeTab, selectedLevel: state.selectedLevel } : next);
+      if (state.garage) garage.setSave(state.garage.save, state.garage.isFixture, state.raceEquipment);
       renderHud();
       renderNodes();
       renderTabs();
     }
   };
 
+  if (state.garage) garage.setSave(state.garage.save, state.garage.isFixture, state.raceEquipment);
   renderHud();
   renderNodes();
   renderTabs();
@@ -256,7 +298,9 @@ export function initHome(initialState: HomeState): HomeScreen {
   return home;
 }
 
-export function homeStateFromSave(data: SaveData): HomeState {
+export function homeStateFromSave(
+  data: SaveData, garageEnabled = true, qualification = PLAYABLE_LEVEL.equipment, isFixture = false,
+): HomeState {
   const stars = totalStars(data);
   const chapterStars = CHAPTER_MAP.unlock?.totalStars ?? 0;
   const levels = LEVEL_MAP.map(({ id, x, y, isBoss, unlock }) => {
@@ -274,6 +318,7 @@ export function homeStateFromSave(data: SaveData): HomeState {
     };
   });
   const current = levels.find((level) => level.status === "current")?.id ?? PLAYABLE_LEVEL.id;
+  const equipment = equippedBoard(data);
   return {
     totalStars: stars,
     coins: data.coins,
@@ -283,5 +328,7 @@ export function homeStateFromSave(data: SaveData): HomeState {
     gateRequiredStars: Math.max(chapterStars, CHAPTER_MAP.boss.unlock.totalStars),
     activeTab: "boards",
     levels,
+    garage: garageEnabled ? { save: data, isFixture } : undefined,
+    raceEquipment: garageEnabled ? { ...qualifyEquipment(boardRating(equipment), qualification), boardName: SKATEBOARDS[equipment.board].name } : undefined,
   };
 }

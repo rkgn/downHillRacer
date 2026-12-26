@@ -34,4 +34,40 @@
   --shadow-stage: 0 24px 64px rgba(0, 0, 0, 0.65);
   --shadow-race-hud: 0 4px 0 rgba(0, 0, 0, 0.22), inset 0 2px 0 rgba(255, 255, 255, 0.28);
   --shadow-race-hud-text: 0 2px 0 rgba(0, 0, 0, 0.35);
+
+  /* Garage */
+  --garage-ink: #04101e;
+  --garage-navy: #06192c;
+  --garage-petrol: #0d3a50;
+  --garage-panel: #071e34;
+  --garage-line: #26628a;
+  --garage-line-muted: #1a415e;
+  --garage-slate: #8baabc;
+  --garage-cyan: #28e8ff;
+  --garage-cyan-dark: #0094b9;
+  --garage-lime: #caff24;
+  --garage-lime-dark: #75b906;
+  --garage-gold: #ffcd32;
+  --garage-gold-dark: #dd8000;
+  --garage-gold-light: #fff3ac;
+  --garage-orange: #ff8e22;
+  --garage-warm: #ffc879;
+  --garage-paper: #f5fbff;
+  --garage-corner: 13px;
+  --garage-cut: polygon(var(--garage-corner) 0, calc(100% - var(--garage-corner)) 0, 100% var(--garage-corner), 100% calc(100% - var(--garage-corner)),
+    calc(100% - var(--garage-corner)) 100%, var(--garage-corner) 100%, 0 calc(100% - var(--garage-corner)), 0 var(--garage-corner));
+  --garage-edge: clamp(8px, 2.5cqw, 15px);
+  --garage-gap: clamp(4px, 0.8cqh, 8px);
+  --garage-touch: 44px;
+  --garage-display-min: 144px;
+  --garage-display-compact: 92px;
+  --garage-display-short: 72px;
+  --garage-pressed: .96;
+  --garage-fast: 115ms;
+  --garage-fill: 260ms;
+  --garage-confirm: 360ms;
+  --garage-chrome: linear-gradient(160deg, var(--garage-petrol), var(--garage-ink) 72%);
+  --garage-price: linear-gradient(171deg, var(--garage-gold-light) 0%, var(--garage-gold) 53%, var(--garage-orange) 100%);
+  --garage-race: linear-gradient(164deg, #f3ff90 0%, var(--garage-lime) 28%, var(--garage-lime) 72%, #9ce600 100%);
+  --garage-shadow: 0 5px 0 rgb(0 8 18 / 77%), 0 8px 19px rgb(0 8 18 / 44%);
 }

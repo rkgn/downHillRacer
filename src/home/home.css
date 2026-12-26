@@ -594,6 +594,27 @@ html, body {
   z-index: 30;
 }
 
+.race-equipment {
+  width: max-content;
+  max-width: 100%;
+  margin: 0 auto 7px;
+  padding: 4px 11px;
+  border-radius: 12px;
+  color: var(--garage-paper);
+  background: var(--garage-navy);
+  text-align: center;
+  font-size: clamp(12px, 3.2cqw, 15px);
+  line-height: 1.2;
+}
+
+.race-equipment .equipment-meter {
+  display: block;
+  margin-top: 4px;
+}
+
+.race-equipment.is-locked { outline: 1px solid var(--garage-warm); color: var(--garage-warm); }
+.play-btn[aria-disabled="true"] { filter: saturate(.55); }
+
 .play-btn {
   position: relative;
   width: 100%;

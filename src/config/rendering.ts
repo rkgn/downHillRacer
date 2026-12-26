@@ -1,5 +1,9 @@
 import { PHYSICS } from "./gameplay";
 
+export function speedCueRatio(speed: number): number {
+  return Math.min(PHYSICS.speed.maximumBoardSpeed, Math.max(0, speed)) / PHYSICS.speed.maximum;
+}
+
 export const CAMERA = {
   perspective: { fov: 58, aspect: 9 / 16, near: 0.1, far: 980 },
   snap: { back: 6.4, height: 3.15, lookAhead: 8, lookHeight: 1.1 },
@@ -16,7 +20,7 @@ export const CAMERA = {
 
 export const RENDERING = {
   maxVisualSpeed: PHYSICS.speed.maximum,
-  speedLines: { start: 0.7, opacity: 0.22 },
+  speedLines: { start: 0.7, opacity: 0.22, highSpeedGain: 1.3 },
   rider: {
     roll: 0.22, slideYaw: 0.37, airPitch: 0.16, aerialTweak: 0.24, poseResponse: 11,
     carveEnter: 0.28, carveExit: 0.18, carveMinSpeed: 3, steerLean: 0.16, deflectionLean: 0.35,
@@ -32,6 +36,21 @@ export const RENDERING = {
   exposure: 1.05,
   clearColor: 0x8ec8f5,
   particles: { low: 48, high: 90 },
+} as const;
+
+export const GARAGE_PREVIEW = {
+  camera: { fov: 36, minDistance: 2.95, elevation: 0.43, compactElevation: 0.25, aimHeight: 0.26, horizontalFill: 0.84 },
+  board: { length: 2.38, height: 0.51, yaw: 1.0, pitch: -0.25, maxPitch: 0.42 },
+  platform: {
+    radius: 1.47, sides: 48, top: 0x183846, edge: 0x163f56, base: 0x0c2338,
+    warmLight: 0xffad36, coolLight: 0x32edff,
+  },
+  light: {
+    sky: 0xc9ebff, ground: 0x75727c, ambient: 1.9,
+    key: 0xfff0d6, keyIntensity: 3.2, rim: 0x78dfff, rimIntensity: 2.7,
+  },
+  motion: { maxFps: 30, yawPerSecond: 0.31, radiansPerPixel: 0.009, switchSeconds: 0.24, switchDistance: 0.62, switchYaw: 0.22, feedbackMs: 2500 },
+  swipe: { minDistance: 42, maxDistance: 78, widthFactor: 0.16, axisRatio: 1.45, maxMs: 310 },
 } as const;
 
 export const TRICKS = {
