@@ -1,6 +1,5 @@
 type CharacterDefinition = Readonly<{ model: string; boardTint: number | null }>;
-type SkateboardDefinition = Readonly<{
-  model: string;
+export type SkateboardAttributes = Readonly<{
   maxNormalSpeed: number;
   acceleration: number;
   handling: number;
@@ -8,6 +7,7 @@ type SkateboardDefinition = Readonly<{
   recovery: number;
   landingControl: number;
 }>;
+type SkateboardDefinition = SkateboardAttributes & Readonly<{ model: string }>;
 
 export const CHARACTERS = {
   hero: { model: "./models/hero.glb", boardTint: null },
@@ -34,3 +34,4 @@ export const SKATEBOARDS = {
 } as const satisfies Record<string, SkateboardDefinition>;
 
 export type SkateboardId = keyof typeof SKATEBOARDS;
+export type BoardSetup = Readonly<{ board: SkateboardId; attributes?: Partial<SkateboardAttributes> }>;

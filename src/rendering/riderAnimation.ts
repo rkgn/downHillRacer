@@ -1,5 +1,6 @@
 import { PHYSICS } from "../config/gameplay";
-import { RENDERING } from "../config/rendering";
+import { RENDERING, TRICKS } from "../config/rendering";
+import { MathUtils } from "three";
 import type { Racer } from "../race/race";
 
 type ClipSettings = { fade: number; once?: boolean; seconds?: number };
@@ -22,7 +23,35 @@ export type RiderClip = keyof typeof RIDER_CLIPS;
 export type FaceName = "Determined" | "Surprised" | "Excited" | "Worried" | "Disappointed" | "Neutral";
 
 export type RideState = Pick<Racer, "crashed" | "remounting" | "finished" | "place" | "finishElapsed"
-  | "air" | "jumpTimer" | "landTimer" | "braking" | "tuck" | "steer" | "speed">;
+  | "flightTime" | "flightBudget" | "takeoffLat" | "rampAir"
+  | "air" | "jumpTimer" | "landTimer" | "landingImpact" | "braking" | "tuck" | "steer" | "speed">;
+
+export type Trick = "Ollie" | "Indy" | "Melon" | "Kickflip" | "Heelflip";
+
+export function selectTrick(seconds: number, offset: number): Trick {
+  if (seconds < TRICKS.grabSeconds) return "Ollie";
+  if (seconds >= TRICKS.flipSeconds && Math.abs(offset) < TRICKS.flipHalfWidth) {
+    return offset < 0 ? "Heelflip" : "Kickflip";
+  }
+  return offset < 0 ? "Melon" : "Indy";
+}
+
+export function trickPose(racer: RideState) {
+  if (!racer.air || !racer.rampAir || !(racer.flightBudget > 0)) return;
+  const name = selectTrick(racer.flightBudget, racer.takeoffLat);
+  const t = racer.flightTime / racer.flightBudget;
+  const { ollie, grab, flip } = TRICKS;
+  const ease = (a: number, b: number) => MathUtils.smoothstep(t, a, b);
+  const grabWeight = name === "Indy" || name === "Melon"
+    ? ease(grab.start, grab.hold) * (1 - ease(grab.release, grab.ready)) : 0;
+  const direction = name === "Kickflip" ? 1 : name === "Heelflip" ? -1 : 0;
+  const release = direction ? ease(flip.start, flip.rollStart) * (1 - ease(flip.rollEnd, flip.catch)) : 0;
+  const roll = direction * ease(flip.rollStart, flip.rollEnd) * 2 * Math.PI;
+  const flick = direction * ease(flip.start, flip.rollStart) * (1 - ease(flip.rollStart, flip.flickEnd));
+  const tuck = name === "Ollie" ? ease(0, ollie.peak) * (1 - ease(ollie.peak, ollie.release))
+    * MathUtils.smoothstep(racer.flightBudget, PHYSICS.jump.animationSeconds, 2 * PHYSICS.jump.animationSeconds) : 0;
+  return { name, grabWeight, release, roll, flick, tuck };
+}
 
 export function selectRiderClip(racer: RideState, phase: number, countdown: number | null, previous: RiderClip | ""): RiderClip {
   if (racer.crashed && !racer.remounting) return "Crash";

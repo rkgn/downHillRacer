@@ -1,6 +1,6 @@
 # Configurable Road System
 
-Open `http://127.0.0.1:4173/?debug=1&course=road` and select PLAY. The debug course is isolated from production progression.
+Use the [unified race](http://127.0.0.1:4173/?debug=1&course=zones) for full-race review. The separate `?debug=1&course=road` geometry fixture below retains its original sections and diagnostic HUD. Both isolate production progression.
 
 ## Authoring
 
@@ -8,8 +8,10 @@ Supply a `SectionedRoad` as `CourseDefinition.road`. Set the course's sampling s
 
 - Give each section a unique, durable ID. An optional name appears in the debug HUD. Changing its length moves the stations of later sections.
 - Omit `controls` for a straight. For a curve, provide the first handle length, second handle position and end position of a local cubic Bézier. The compiler scales the curve to the section length and aligns its entry with the previous exit heading.
+- Set `turn: { degrees, ease }` in place of `controls` for a curve with a signed heading change up to 180°. Positive angles turn right. `ease` is the fraction of length spent easing curvature in and again easing it out, up to 0.5 on each end. Longer lengths make the same turn gentler. Join opposite turns for an S-curve. Check that the available width and board steering authority suit the resulting radius.
 - Specify the entry width, grade and bank in `initial`. Each section inherits its predecessor’s exit profile. Use increasing profile positions in `(0, 1]`, ending at 1. Each knot sets paved half-width, signed rise per horizontal metre and bank angle in degrees. Negative grade descends and positive bank raises the right edge. Elevation integrates grade from the course origin.
-- Choose a material ID to set the deck appearance. Traction and speed rules apply across all materials.
+- Set `surface` on each section. Use `alpine-asphalt` or `highway-asphalt` for textured pavement. The other IDs are `concrete`, `compacted-dirt`, `gravel`, `sand` and `snow`. The latter five use procedural shading on a smooth deck. Only pavement and concrete receive road paint. Configure grain, wear, colour, paint and roughness in `ROAD_SURFACES`. All materials share the same handling and speed rules.
+- Set `boundary` on a section to one style for both sides or a pair ordered left, then right. Choose `timber`, `metal`, `stone`, `rock`, `snowbank`, `terrain` or `invisible`. Timber is the default. An imported fence kit supplies the visible faces for its section. The preset dimensions and colours are in `ROAD_BOUNDARIES`. The collision position comes from road width and course `fenceClearance`. Reserve invisible boundaries for readable edges such as the firm sand meeting the darker wash shoulder.
 - A section can include a static glTF or GLB kit. After optional yaw, local +Z runs from 0 to `sourceLength` and `baseY` is the height reference. Set the target repetition distance through `tileLength`. For deck kits, `sourceHalfWidth` scales to the paved half-width. For fence kits, it identifies the absolute local X of each road-facing surface. That face follows the shared collision edge, and rail thickness stays in metres as width changes.
 - For `replacesDeck`, author a continuous top at `baseY` across the tile's full width and length. Tessellate the mesh for the tightest curves and changes in width or bank where it will be used. The renderer deforms its vertices onto the shared road frame. Mesh relief and arbitrary mesh colliders require a separate surface model.
 
@@ -36,11 +38,13 @@ Use `window.__DL.roadProbe()` in DevTools to compare rendered deck and terrain w
 
 For a controlled manual rail hit, start the debug race and call `window.__DL.skipTo(505, 25, 6.4)`, then steer toward the right rail. Watch the board clear the rail face, move back onto the pavement and accelerate. You can repeat on the other side with lateral position `-6.4`.
 
-The roadside regressions check imported rail alignment and both contact sides on flat and banked roads. The roadside fix has been manually approved. Visual verification of the latest width changes and HUD remains pending.
+The former wider-road fix was approved before penetration recurred. Phase 4G replaces the single estimated rail direction with finite spans through profile knots and kit divisions. Set `faceSegments` to the number of equal longitudinal spans in each imported fence tile. The current CC0 kit has 16. Use sufficient mesh divisions to follow bends and width transitions. The collider, posts and rails share `RaceCourse.fenceRows`. The raised fence footprint includes extra room for rider poses. Obstacle dimensions and the single half-speed response remain unchanged. Rendered clearance still needs review.
 
-## Phase 4E environment zones
+## Environment zones and unified benchmark
 
-Start with `npm.cmd run dev`, then open the [unified debug race](http://127.0.0.1:4173/?debug=1&course=zones) and select PLAY. The 828 m route has six configurable road sections, four riders, obstacles, barriers, the automatic ramp, track boost pads, coins, magnets, and the regular countdown, animations and finish sequence. It gives the player five purchased-booster test charges on entry and retry. Activate them with B or the existing HUD button. Debug finishes and spending leave production rewards and inventory intact.
+Start with `npm.cmd run dev`, then open the [unified debug race](http://127.0.0.1:4173/?debug=1&course=zones) and select PLAY. The 1,332 m route has 14 sections, four riders, obstacles, roadside boundaries, the automatic ramp, pads, coins and magnets. It gives the player five purchased-booster test charges on entry and retry. Activate them with B or the existing HUD button. Debug finishes and spending leave production rewards and inventory intact.
+
+The same route has dense ground trails, three airborne trails and a midair magnet at the existing ramp. Use the normal-speed route for the reference flight. [Jump and collectible checks](RACING-MECHANICS.md#jump-and-collectible-experience-acceptance)
 
 | URL or option | Behavior |
 | --- | --- |
@@ -68,16 +72,29 @@ environments: [
 ]
 ```
 
-Presets in `src/content/environments.ts` define road tint and roughness over the selected section asphalt, terrain colors and relief, roadside palette and scale, vegetation and rock density, sky colors, sun, hemisphere and ambient lighting, and fog. Density ranges from 0 to 2 relative to the graphics preset's spacing. The incoming zone's blend defaults to 56 metres centred on its boundary. The compiler shortens windows on short zones so adjacent blends cannot overlap.
+Presets in `src/content/environments.ts` define road tint and roughness over the selected section material, terrain colours and relief, mountain slope, canyon height, farm fields, snowbanks, roadside palette and scale, vegetation and rock density, sky, lights and fog. Density ranges from 0 to 2 relative to the graphics preset's spacing. The incoming zone's blend defaults to 56 metres centred on its boundary. The compiler shortens windows on short zones so adjacent blends cannot overlap.
 
-The demonstration in `src/content/roadDebug.ts` runs through Alpine, desert, green countryside and snow, with boundaries at 190.44, 380.88 and 604.44 m. One continuous deck and terrain use the existing course geometry. Static scenery is seeded and batched by distance. Lights and fog blend with the player's station. The existing Alpine course uses its original single-environment setup.
+The unified fixture assembles `ENVIRONMENT_ROUTES` in `src/content/roadDebug.ts` and derives each zone's start and end from its sections. Edit the group order to move scenery and geometry together. Each section inherits the previous heading, width, grade, bank and elevation. Recheck fraction-based ramp and pickup placement after changing lengths or order. Production Alpine keeps its approved layout.
+
+| Station | Route | Road experience |
+| --- | --- | --- |
+| 0–392 m | Alpine | Ridge straight, cliffs, 22.5% descent and a banked 174° hairpin, with metal and stone at the exposed edges |
+| 392–712 m | Desert | Rolling open sand wash with invisible boundaries, then a rocky dirt canyon and straight ramp run-out |
+| 712–1,024 m | Countryside | Narrow rolling S-bends, field berms, a concrete bridge widening to 14 m and a gravel descent |
+| 1,024–1,332 m | Snow | Steep snowy bends, exposed asphalt through the cleared traverse, snowbanks and a straight finish |
+
+Terrain profile overrides include hill relief, mountain slope, canyon height, dunes, farm fields and roadside snow. These shape terrain outside the riding surface. Smooth road grades and banks are authored separately in the section profiles.
 
 ### Manual acceptance
 
+Phase 4G.2 protects the entire road and barrier corridor, including other legs of the route near a hairpin. Terrain cells that overlap the corridor are capped below the lowest relevant banked edge. Decorative meshes use their transformed bounds and move outward when those bounds would overlap a road section. The existing hills and mountain assets remain in use.
+
+Configure `ALPINE_ART.clearance` in `src/config/rendering.ts`. Defaults protect 0.75 m beyond the road and barrier for terrain and hold terrain at least 0.30 m below the protected surface. Scenery uses a 1.8 m side margin and warning signs use 0.35 m. Placement checks the whole route before retrying outward in 3 m steps, with a maximum of 100 retries. The bounds are conservative and can relocate scenery that would clear with a tighter mesh test.
+
 1. Run the full demo with and without `&maxSpeed=40`. Watch all four riders launch, then continue through the ramp and finish. Activate a purchased boost below board maximum, collect a magnet and coins, and retry to confirm the five test charges reset.
 2. Steer alongside rivals and into a passing attempt. Check board and body clearance, visible lean, and continued movement under sustained steering. Repeat beside a barrier and watch both AI riders and the player take contact.
-3. Compare low and high quality near the three zone boundaries. Check gradual vegetation, surface and sky changes, steady lighting and fog, and ground joining both shoulders. In DevTools, `window.__DL.state()` lists the transition ranges and `window.__DL.roadProbe()` measures deck and terrain height around them. With the race active, `window.__DL.skipTo(155, 14)`, `skipTo(345, 14)` or `skipTo(570, 14)` on the same object gives a rolling start before a transition. Speed arguments to `skipTo` are in m/s.
+3. Compare low and high quality near the three zone boundaries. In DevTools, `window.__DL.state()` lists the sections, boundary styles and transition ranges. `window.__DL.roadProbe()` measures deck and terrain height around them. With the race active, use `window.__DL.skipTo(365, 14)`, `skipTo(685, 14)` or `skipTo(997, 14)` on the same object for a rolling start before a transition. Speed arguments are in m/s.
 
-The automated checks exercise collision, the normal and capped demos, configuration validation, and geometry at the transitions. Rendered appearance and mobile frame timing await manual testing.
-
-For the collision and jump regression checks, use the same unified race. With the race active, use `window.__DL.skipTo(505, 20, 6.3)` and steer toward the bridge rail. Repeat with `-6.3` for the left rail. Use `window.__DL.skipTo(196.72, 14, -1.85)` for a direct hit on the banked obstacle. Check that the speed halves once and the rider moves sideways and continues. For the ramp, use `window.__DL.skipTo(window.__DL.state().rampStart - 6, 18)` and hold the approach near the middle of the ramp.
+4. Check the bridge joins at 872 and 936 m. Start with `window.__DL.skipTo(904, 20, 6.3)` and steer toward the right rail. Repeat with `-6.3` for the left rail. In the open wash, check that the dark shoulder and rising sand make the playable edge readable. Check entry to the hairpin and the transition onto exposed asphalt in the snow zone.
+5. Approach the existing ramp with `window.__DL.skipTo(window.__DL.state().rampStart - 6, 18)` and hold near the middle. The five controlled trick approaches are in the racing mechanics guide.
+6. For clearance review at both graphics presets, approach the Alpine hairpin with `window.__DL.skipTo(155, 17)` and the snow descent with `window.__DL.skipTo(1005, 17)`. Steer through both and look across the neighboring road legs. Check for clear pavement and rail faces, with slopes and ridges still visible beyond the shoulder.

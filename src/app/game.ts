@@ -4,7 +4,7 @@ import { PHYSICS, RACE_RULES } from "../config/gameplay";
 import { homeStateFromSave, type HomeScreen } from "../home/home";
 import { GameAudio } from "../audio/audio";
 import { RaceCourse } from "../race/course";
-import { drawSpeedLines, Effects, poseAttractedCoin } from "../rendering/effects";
+import { drawSpeedLines, Effects } from "../rendering/effects";
 import { RaceHud } from "../race/hud";
 import { starsForTime } from "../race/scoring";
 import { RaceInput } from "../race/input";
@@ -21,7 +21,6 @@ import { PLAYABLE_LEVEL } from "../content/levels";
 import { ROAD_DEBUG_COURSE, ZONE_DEBUG_COURSE } from "../content/roadDebug";
 import { POWER_UP_TEST_COURSE, POWER_UP_TEST_SPEED_BOOSTERS } from "../content/powerUpTest";
 import { CHARACTERS, SKATEBOARDS } from "../content/equipment";
-import { RACE_ROSTER } from "../content/roster";
 
 export class Game {
   private readonly params = new URLSearchParams(location.search);
@@ -49,8 +48,6 @@ export class Game {
   private autopilot = false;
   private runCoins = 0;
   private testSpeedBoosters = 0;
-  private readonly coinViews: { mesh: THREE.Object3D; origin: THREE.Vector3; index: number }[] = [];
-  private readonly previousCoinPosition = new THREE.Vector3();
   private readonly footContact = new THREE.Vector3();
   private speedLines: HTMLCanvasElement | null = null;
   private ended = false;
@@ -103,10 +100,10 @@ export class Game {
   }
 
   private async loadRiders(): Promise<void> {
-    await Promise.all(RACE_ROSTER.map(async ({ id, character, isPlayer, board }) => {
+    await Promise.all(this.sim.racers.map(async ({ id, character, board }) => {
       const { model, boardTint } = CHARACTERS[character];
       const rider = new RiderView(id, boardTint);
-      await rider.load(model, SKATEBOARDS[isPlayer ? this.sim.player.board : board].model);
+      await rider.load(model, SKATEBOARDS[board].model);
       this.riders.set(id, rider);
       this.scene.add(rider.root);
     }));
@@ -141,10 +138,6 @@ export class Game {
     const assets = await loadAlpineAssets(low, this.renderer.capabilities.getMaxAnisotropy(), roadUrls);
     this.world = new RaceWorld(this.course, { low }, environment, assets, this.scene.fog);
     this.scene.add(this.world.group);
-    this.course.coins.forEach((_, index) => {
-      const mesh = this.world?.group.getObjectByName("coin-" + index);
-      if (mesh) this.coinViews.push({ mesh, origin: mesh.position.clone(), index });
-    });
     this.speedLines = document.querySelector<HTMLCanvasElement>("#speedlines");
     this.effects = new Effects(low);
     this.scene.add(this.effects.group);
@@ -347,8 +340,8 @@ export class Game {
         this.effects?.confetti(pose.position.clone().addScaledVector(pose.tangent, 0.9));
       } else if (event.type === "coin") {
         collectedCoin = true;
-        const momentum = pose.tangent.clone().multiplyScalar(event.attracted ? player.speed * COIN_EFFECTS.collection.riderCarry : 0);
-        this.effects?.coin(event.position, momentum);
+        const carry = event.attracted ? player.speed * COIN_EFFECTS.collection.riderCarry : 0;
+        this.effects?.coin(event.position, pose.tangent, carry, event.airborne);
       } else if (event.type === "crash" && event.id === "hero") {
         this.audio.crash();
         this.raceCamera.setShake(CAMERA.shake.crash);
@@ -408,20 +401,30 @@ export class Game {
       view.root.position.copy(pose.position);
       view.root.rotation.y = pose.yaw;
       const phase = this.sim.pushPhase(racer);
-      const airPitch = racer.air
-        ? -clamp(racer.vy / Math.max(racer.speed, 5), -RENDERING.rider.airPitch, RENDERING.rider.airPitch)
-        : null;
       const surface = pose.surface ?? this.course.surfaceSlopes(racer.s, racer.lat, pose.yaw);
+      const riderArt = RENDERING.rider;
+      const pitchBlend = racer.rampAir && racer.vy < 0
+        ? 1 - THREE.MathUtils.smoothstep(racer.y - this.course.groundHeight(racer.s, racer.lat), 0, riderArt.touchdownBlendHeight) : 0;
+      const airPitch = racer.air
+        ? THREE.MathUtils.lerp(-clamp(racer.vy / Math.max(racer.speed, 5), -riderArt.airPitch, riderArt.airPitch),
+          -Math.atan(surface.forward), pitchBlend)
+        : null;
+      const lip = this.course.rampEnd;
+      const prepare = !racer.air && !racer.crashed && !racer.finished && this.mode !== "countdown"
+        && racer.speed > PHYSICS.ramp.minSpeed && racer.s <= lip && this.course.rampLift(lip, racer.lat) > 0
+        ? THREE.MathUtils.smoothstep(racer.s, Math.max(this.course.rampStart, lip - riderArt.rampApproachMetres), lip) : 0;
       const deflection = (racer.deflection?.lateralSpeed ?? 0) / PHYSICS.collision.deflectionSpeed;
       const impact = racer.impactLean * racer.contactCooldown / PHYSICS.collision.cooldown;
       const steer = racer.crashed ? 0 : clamp(racer.steer + impact + deflection * RENDERING.rider.deflectionLean, -1, 1);
-      view.setSteerVisual(steer, racer.braking === "slide", airPitch, racer.rampAir, dt, surface, racer.speed);
+      const fence = racer.air && !pitchBlend ? undefined
+        : this.course.fenceVector(racer.s, racer.lat, pose.position, riderArt.fenceBrace.start);
+      view.setSteerVisual(steer, racer.braking === "slide", airPitch, racer.rampAir, dt, surface, racer.speed, fence);
       if (this.debugShot.clip) {
         view.play(this.debugShot.clip as RiderClip, 0);
         view.update(dt, racer.speed);
         continue;
       }
-      const contact = view.driveRace(racer, phase, this.mode === "countdown" ? this.countdown : null, dt);
+      const contact = view.driveRace(racer, phase, this.mode === "countdown" ? this.countdown : null, dt, prepare);
       const heightAt = contact ? (x: number, z: number) => {
         const { s, lat } = this.course.projectPosition(racer.s, this.footContact.set(x, pose.position.y, z));
         // Simulation board height sits 1 cm above the road.
@@ -431,19 +434,7 @@ export class Game {
         ? { place: racer.place, elapsed: racer.finishElapsed } : undefined;
       view.update(dt, racer.speed, heightAt, finish);
     }
-    for (const { mesh, origin, index } of this.coinViews) {
-      const coin = this.course.coins[index];
-      mesh.visible = !coin.taken;
-      if (coin.attraction) {
-        this.previousCoinPosition.copy(mesh.position);
-        poseAttractedCoin(mesh, coin.attraction);
-        this.effects?.addCoinTrail(mesh.position, this.previousCoinPosition);
-      } else {
-        mesh.position.copy(origin);
-        mesh.rotation.y = 0;
-      }
-    }
-    this.effects?.commitCoinTrails();
+    this.world?.animateCoins(this.sim.time, this.effects ?? undefined);
   }
 
   private snapCamera(): void {

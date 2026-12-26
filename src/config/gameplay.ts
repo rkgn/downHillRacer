@@ -8,7 +8,7 @@ export const PHYSICS = {
   minimumSteering: 0.65,
   jump: { animationSeconds: 0.24, landSeconds: 0.38, landingLoss: [0.045, 0.16], landingImpactSpeed: 12 },
   // Course distances use metres (the longboard is approximately one metre long).
-  speed: { minimumBoardSpeed: 18, maximum: 30 },
+  speed: { minimumBoardSpeed: 18, maximum: 30, maximumBoardSpeed: 35 },
   boardMultiplier: { min: 0.75, max: 1.5 },
   acceleration: { drive: 6.2, governor: 1.1, gravityAlongRoad: 9.81, boost: 7.5 },
   drag: { rolling: 0.22, upright: 0.006, tucked: 0.002 },
@@ -19,6 +19,8 @@ export const PHYSICS = {
   collision: {
     riderRadius: 0.48, riderLoss: 0.12, lateralBump: 1.8, cooldown: 0.65,
     riderHalfWidth: 0.28, riderHalfLength: 0.5, cornerBevel: 0.23, cornerSlope: 0.55, skin: 0.005,
+    // The raised rails also meet the rider's leaning torso, pushing foot and slide pose.
+    fenceHalfWidth: 0.42, fenceHalfLength: 0.56,
     airSeparation: 0.65, riderRelease: 0.28, riderSolverPasses: 8, contactRelease: 0.24,
     obstacleSpeedLoss: 0.5, deflectionSpeed: 7, deflectionResponse: 16,
     fenceExitAngle: 0.07,
@@ -42,6 +44,8 @@ export const PHYSICS = {
     avoidanceWeight: 2, obstacleWeight: 8, obstacleRange: 2.4,
     laneStep: 0.66, lineFrequency: 0.018, lineAmplitude: 0.48,
     mistakeInterval: [3, 7], mistakeSeconds: 0.55,
+    cornerSample: 5, planningDeceleration: 3.5, cornerPreviewSeconds: 1.75, cornerPressure: 0.024,
+    lapseSeconds: 0.65, lapseAnticipation: 0.52, lapseAim: 1.05, lapsePace: 0.13, lapseReaction: 1.75,
   },
 } as const;
 
@@ -50,6 +54,23 @@ export const RIVAL_PROFILES = {
   technical: { lookSeconds: 1.05, clearance: 0.92, mistakeChance: 0.08, launchPeriod: 0.94, kicks: 2 },
   aggressive: { lookSeconds: 0.51, clearance: 0.24, mistakeChance: 0.25, launchPeriod: 0.87, kicks: 3 },
 } as const;
+
+export type RivalDrivingProfile = Readonly<{
+  reactionSeconds: number;
+  aimError: number;
+  anticipation: number;
+  risk: number;
+  cornering: number;
+  preferredSpeed: number;
+  /** Steering response multiplier during the contact exit. Physical drive uses the board's recovery. */
+  exitSteering: number;
+}>;
+
+export const BENCHMARK_RIVALS = {
+  balanced: { reactionSeconds: 0.195, aimError: 0.42, anticipation: 0.9, risk: 0.23, cornering: 0.88, preferredSpeed: 0.90, exitSteering: 1 },
+  technical: { reactionSeconds: 0.14, aimError: 0.23, anticipation: 1.06, risk: 0.12, cornering: 0.80, preferredSpeed: 0.92, exitSteering: 1.16 },
+  aggressive: { reactionSeconds: 0.20, aimError: 0.60, anticipation: 0.64, risk: 0.38, cornering: 1.02, preferredSpeed: 0.95, exitSteering: 0.90 },
+} as const satisfies Record<keyof typeof RIVAL_PROFILES, RivalDrivingProfile>;
 
 export const INPUT = {
   left: ["ArrowLeft", "a"],
@@ -64,10 +85,21 @@ export const POWER_UPS = {
   magnet: {
     duration: 6,
     pickupRadius: 1.2,
+    height: 1.02,
     attractionRadius: 12,
     attractionSpeed: 44,
     repeat: "refresh" as "refresh" | "extend" | "ignore",
   },
+} as const;
+
+export const COLLECTIBLES = {
+  coinHeight: 0.63,
+  coinRadius: 0.28,
+  pickupTargetHeight: 0.63,
+  edgeClearance: 0.24,
+  obstacleClearance: 0.1,
+  rampLandingClearance: 0.3,
+  cellSize: 12,
 } as const;
 
 export const RACE_RULES = {

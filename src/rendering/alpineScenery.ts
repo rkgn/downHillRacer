@@ -7,7 +7,7 @@ import type { AlpineAssets, SceneryPart } from "./alpineAssets";
 import { makeInstances, useZoneRoughness } from "./alpineRoad";
 import { blendScatter, ZONE_SCATTER_STEP } from "../content/environments";
 
-const { terrain, fence, chunkLength } = ALPINE_ART;
+const { terrain, fence, chunkLength, clearance } = ALPINE_ART;
 type Detail = EnvironmentSettings["detail"]["high"];
 
 export function makeAlpineTerrain(course: RaceCourse, segments: number, shadows: boolean) {
@@ -18,6 +18,7 @@ export function makeAlpineTerrain(course: RaceCourse, segments: number, shadows:
   const centerX = sectioned ? (bounds.min.x + bounds.max.x) / 2 : 0;
   const depth = (sectioned ? bounds.max.z - bounds.min.z : course.length) + terrain.padding;
   const centerZ = sectioned ? (bounds.max.z + bounds.min.z) / 2 : course.length * 0.45;
+  const minX = centerX - width / 2;
   const minZ = centerZ - depth / 2;
   const geometry = new THREE.PlaneGeometry(width, depth, segments, segments);
   geometry.rotateX(-Math.PI / 2);
@@ -72,14 +73,52 @@ export function makeAlpineTerrain(course: RaceCourse, segments: number, shadows:
     pos.setY(i, bed + (hills + valley) * blend * relief);
     if (zone) {
       const { from, to, mix } = zone;
+      const mountain = lerp(from.terrain.mountain, to.terrain.mountain, mix);
+      const canyon = lerp(from.terrain.canyon, to.terrain.canyon, mix);
+      const fields = lerp(from.terrain.fields, to.terrain.fields, mix);
+      const dunes = lerp(from.terrain.dunes, to.terrain.dunes, mix);
+      // Cut into one slope, leaving the opposite side open to the valley.
+      const rise = Math.min(62, Math.max(0, distance - vergeEdge));
+      const slope = lateral > 0 ? 0.93 + patch * 0.36 : -0.44 + patch * 0.24;
+      const wall = THREE.MathUtils.smoothstep(rise + patch * 3.5, 1, 9);
+      const ledge = THREE.MathUtils.smoothstep(rise + hills, 14, 21);
+      const boundary = course.boundaryAt(nearest.s, lateral);
+      // Open washes have broad dunes. Canyon walls rise beside the rock edge,
+      // with end fades so the shoulder stays clear where the two meet.
+      const section = course.sectionAt(nearest.s);
+      const cut = section && boundary === "rock"
+        ? THREE.MathUtils.smoothstep(Math.min(nearest.s - section.start, section.end - nearest.s), 0, 18) : 0;
+      const swell = Math.sin(x * 0.095 + z * 0.038 + Math.sin(z * 0.041)) * 0.64
+        + Math.cos(z * 0.088 - x * 0.025) * 0.36;
+      pos.setY(i, pos.getY(i) + blend * (mountain * rise * slope
+        + canyon * cut * (wall * 0.67 + ledge * 0.33) + dunes * swell * (1 - cut)));
       grass.setHex(from.terrain.light).lerp(other.setHex(to.terrain.light), mix);
       meadow.setHex(from.terrain.dark).lerp(other.setHex(to.terrain.dark), mix);
+      const parcel = Math.floor((x + z * 0.3) / 33) + Math.floor((z - x * 0.3) / 48);
+      if (parcel % 2 === 0) grass.lerp(other.setHex(0xe4bd56), fields * blend);
+      meadow.lerp(grass, fields * blend * (0.5 + 0.45 * Math.sin(x * 1.2 + z * 0.36)));
+      meadow.lerp(other.setHex(0x9c5132), canyon / 24 * cut * wall * blend * (0.6 + 0.4 * Math.sin(pos.getY(i) * 1.3)));
       verge.setHex(from.terrain.verge).lerp(other.setHex(to.terrain.verge), mix);
       roughness.push(lerp(from.terrain.roughness, to.terrain.roughness, mix));
     }
     color.copy(grass).lerp(meadow, THREE.MathUtils.clamp(0.48 + patch * 0.34 + rng() * 0.13, 0, 1));
     color.lerp(verge, (1 - blend) * 0.58);
     colors.push(color.r, color.g, color.b);
+  }
+  // Protect entire grid cells. Capping only the nearest vertex can leave a
+  // terrain triangle sloping across the road from an adjacent hillside.
+  const cellWidth = width / segments, cellDepth = depth / segments;
+  const rowWidth = segments + 1;
+  for (const { min, max } of course.clearanceSpans(clearance.terrainSide)) {
+    const firstCol = Math.max(0, Math.floor((min.x - minX) / cellWidth));
+    const lastCol = Math.min(segments - 1, Math.floor((max.x - minX) / cellWidth));
+    const firstRow = Math.max(0, Math.floor((min.z - minZ) / cellDepth));
+    const lastRow = Math.min(segments - 1, Math.floor((max.z - minZ) / cellDepth));
+    const ceiling = min.y - clearance.belowRoad;
+    for (let row = firstRow; row <= lastRow + 1; row++) for (let col = firstCol; col <= lastCol + 1; col++) {
+      const i = row * rowWidth + col;
+      pos.setY(i, Math.min(pos.getY(i), ceiling));
+    }
   }
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   if (roughness.length) geometry.setAttribute("zoneRoughness", new THREE.Float32BufferAttribute(roughness, 1));
@@ -89,7 +128,6 @@ export function makeAlpineTerrain(course: RaceCourse, segments: number, shadows:
   group.name = "terrain";
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: roughness.length ? 1 : 0.99 });
   if (roughness.length) useZoneRoughness(material);
-  const rowWidth = segments + 1;
   const rowsPerChunk = Math.max(1, Math.round(chunkLength / depth * segments));
   const index = geometry.getIndex()!;
   for (let row = 0; row < segments; row += rowsPerChunk) {
@@ -132,12 +170,14 @@ export function makeAlpineScenery(
 ) {
   const group = new THREE.Group();
   const dummy = new THREE.Object3D();
+  const protectedRoad = course.clearanceSpans(clearance.scenerySide);
   const zoned = !!course.environments;
   const scatter = (key: Parameters<typeof blendScatter>[1], name: string, parts: readonly SceneryPart[],
     spacing: number, seed: number, cast: boolean,
     place: (s: number, rng: () => number, add: (lat: number, size: number, yaw: number, width?: number) => void) => void) => {
     const rng = mulberry32(seed);
     const population = mulberry32(seed + 101);
+    const bounds = partBounds(parts);
     const chunks = new Map<number, { matrices: THREE.Matrix4[]; colors: THREE.Color[] }>();
     for (let s = 11; s < course.length - 4; s += zoned ? spacing * ZONE_SCATTER_STEP : spacing) {
       const chunk = Math.floor(s / chunkLength);
@@ -146,10 +186,12 @@ export function makeAlpineScenery(
       if (art && population() >= art.density * ZONE_SCATTER_STEP) continue;
       place(s, rng, (lat, size, yaw, width = 1) => {
         size *= art?.scale ?? 1;
-        dummy.position.copy(course.worldPosition(s, lat));
-        dummy.position.y = height(dummy.position.x, dummy.position.z) - 0.07;
         dummy.rotation.set(0, yaw, 0);
         dummy.scale.set(size * width, size, size * width);
+        const sample = course.sample(s);
+        dummy.position.copy(course.offsetPosition(sample, lat));
+        if (!moveClear(dummy, bounds, protectedRoad, sample.normal.multiplyScalar(Math.sign(lat)))) return;
+        dummy.position.y = height(dummy.position.x, dummy.position.z) - 0.07;
         dummy.updateMatrix();
         let batch = chunks.get(chunk);
         if (!batch) chunks.set(chunk, batch = { matrices: [], colors: [] });
@@ -202,14 +244,18 @@ export function makeAlpineScenery(
     });
   }
 
-  const signMatrices = fence.signs.map(([fraction, side]) => {
+  const signBounds = partBounds(assets.sign);
+  const signRoad = course.clearanceSpans(clearance.signSide);
+  const signMatrices = fence.signs.flatMap(([fraction, side]) => {
     const sample = course.sample(course.length * fraction);
     course.offsetPosition(sample, side * (course.fenceOffset(sample.s) + 0.56), -0.1, dummy.position);
     // The warning sign's front faces -X in the source file.
     dummy.rotation.set(0, Math.atan2(sample.tangent.x, sample.tangent.z) - Math.PI / 2, 0);
     dummy.scale.setScalar(1.75);
+    if (!moveClear(dummy, signBounds, signRoad, sample.normal.multiplyScalar(side))) return [];
+    dummy.position.y = Math.max(dummy.position.y, height(dummy.position.x, dummy.position.z));
     dummy.updateMatrix();
-    return dummy.matrix.clone();
+    return [dummy.matrix.clone()];
   });
   for (const { geometry, material } of assets.sign) {
     const signs = makeInstances(geometry, material, signMatrices, shadows);
@@ -247,6 +293,8 @@ export function makeAlpineMountains(course: RaceCourse, peak: SceneryPart) {
   const end = course.samples[course.samples.length - 1].position;
   const rng = mulberry32(71);
   const dummy = new THREE.Object3D();
+  const bounds = partBounds([peak]);
+  const protectedRoad = course.clearanceSpans(clearance.scenerySide);
   for (const layer of [
     { offset: 310, step: 177, elevation: -27, size: 125, tint: 0xd9e7f5 },
     { offset: 176, step: 138, elevation: -25, size: 83, tint: 0xb9cdd5 },
@@ -258,6 +306,7 @@ export function makeAlpineMountains(course: RaceCourse, peak: SceneryPart) {
       dummy.position.set(x, elevation + layer.elevation, z);
       dummy.rotation.set(0, rng() * Math.PI * 2, 0);
       dummy.scale.set(size * (2.2 + rng() * 0.78), size, size * 1.5);
+      if (!moveClear(dummy, bounds, protectedRoad, new THREE.Vector3(x < 0 ? -1 : 1, 0, 0))) return;
       dummy.updateMatrix();
       matrices.push(dummy.matrix.clone());
     };
@@ -273,4 +322,27 @@ export function makeAlpineMountains(course: RaceCourse, peak: SceneryPart) {
     group.add(ridge);
   }
   return group;
+}
+
+function partBounds(parts: readonly SceneryPart[]): THREE.Box3 {
+  const bounds = new THREE.Box3();
+  for (const { geometry } of parts) {
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    bounds.union(geometry.boundingBox!);
+  }
+  return bounds;
+}
+
+function moveClear(object: THREE.Object3D, local: THREE.Box3, road: readonly THREE.Box3[], outward: THREE.Vector3): boolean {
+  if (local.isEmpty()) return false;
+  object.updateMatrix();
+  const footprint = local.clone().applyMatrix4(object.matrix);
+  const step = outward.clone().multiplyScalar(clearance.placementStep);
+  for (let i = 0; i <= clearance.placementSteps; i++) {
+    if (!road.some(({ min, max }) => footprint.min.x <= max.x && footprint.max.x >= min.x
+      && footprint.min.z <= max.z && footprint.max.z >= min.z)) return true;
+    footprint.translate(step);
+    object.position.add(step);
+  }
+  return false;
 }

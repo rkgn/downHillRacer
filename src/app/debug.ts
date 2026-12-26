@@ -92,10 +92,17 @@ function createDebugApi(context: DebugContext) {
         return { id: racer.id, board: racer.board, speed: racer.speed, s: racer.s, lat: racer.lat, crashed: racer.crashed, finished: racer.finished, x: +pose.position.x.toFixed(2), z: +pose.position.z.toFixed(2), roadX: +road.x.toFixed(2), roadZ: +road.z.toFixed(2) };
       }),
       length: context.course.length,
-      sections: context.course.sections.map(({ id, start, end, surface }) => ({ id, start, end, surface })),
+      sections: context.course.sections.map(({ id, start, end, surface, boundary }) => ({ id, start, end, surface, boundary })),
       environments: context.course.environments?.zones.map(({ environment, start, end }) => ({ environment, start, end })),
       environmentTransitions: context.course.environments?.transitions.map(({ start, end }) => ({ start, end })),
       rampStart: context.course.rampStart,
+      rampEnd: context.course.rampEnd,
+      pickups: {
+        coins: context.course.coins.length, collected: context.sim.coins,
+        airborneCoins: context.course.coins.filter(coin => coin.airborne).length,
+        airborneCollected: context.course.coins.filter(coin => coin.airborne && coin.taken).length,
+        airborneMagnet: context.course.magnets.find(magnet => magnet.airborne)?.taken ?? null,
+      },
     }),
     wipeout: () => {
       context.sim.recover(context.sim.player);

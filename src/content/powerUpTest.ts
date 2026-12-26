@@ -5,6 +5,8 @@ export const POWER_UP_TEST_SPEED_BOOSTERS = 5;
 
 export const POWER_UP_TEST_COURSE = {
   ...PLAYABLE_LEVEL.course,
+  groundCoinTrails: undefined,
+  rampCoinTrails: undefined,
   magnets: [
     [0.025, 0], [0.12, 0.65], [0.21, -0.65], [0.30, 0],
     [0.39, 0], [0.48, 0.65], [0.57, -0.65], [0.66, 0],

@@ -18,6 +18,8 @@ export class RaceCamera {
   private shake = 0;
   private phase = 0;
   private finishBlend = 0;
+  private airBlend = 0;
+  private readonly chaseTangent = new THREE.Vector3();
   private readonly desired = new THREE.Vector3();
   private readonly look = new THREE.Vector3();
   private readonly worldUp = new THREE.Vector3(0, 1, 0);
@@ -33,6 +35,7 @@ export class RaceCamera {
 
   snap(pose: CameraPose): void {
     this.finishBlend = 0;
+    this.airBlend = 0;
     this.camera.fov = CAMERA.perspective.fov;
     this.camera.updateProjectionMatrix();
     this.camPos.copy(pose.position).addScaledVector(pose.tangent, -CAMERA.snap.back);
@@ -48,14 +51,18 @@ export class RaceCamera {
     const chase = CAMERA.chase;
     const finish = CAMERA.finish;
     this.finishBlend = damp(this.finishBlend, player.finished ? 1 : 0, finish.blendResponse, dt);
+    this.airBlend = damp(this.airBlend, player.air ? 1 : 0, chase.airResponse, dt);
     const blend = this.finishBlend;
+    const tangent = this.chaseTangent.copy(pose.tangent);
+    tangent.y *= 1 - this.airBlend * (1 - chase.airTangentScale);
+    tangent.normalize();
     const back = chase.back + clamp(player.speed, 0, chase.backSpeedLimit) * chase.backSpeedGain;
     const desired = this.desired.copy(pose.position)
-      .addScaledVector(pose.tangent, -THREE.MathUtils.lerp(back, finish.back, blend))
+      .addScaledVector(tangent, -THREE.MathUtils.lerp(back, finish.back, blend))
       .addScaledVector(travelRight, THREE.MathUtils.lerp(chase.sideOffset, finish.side, blend));
-    desired.y += THREE.MathUtils.lerp(chase.height + (player.air ? chase.airHeight : 0), finish.height, blend);
-    const look = this.look.copy(pose.position).addScaledVector(pose.tangent, chase.lookAhead * (1 - blend));
-    look.y += THREE.MathUtils.lerp(chase.lookHeight, finish.lookHeight, blend);
+    desired.y += THREE.MathUtils.lerp(chase.height + this.airBlend * chase.airHeight, finish.height, blend);
+    const look = this.look.copy(pose.position).addScaledVector(tangent, chase.lookAhead * (1 - blend));
+    look.y += THREE.MathUtils.lerp(chase.lookHeight - this.airBlend * chase.airLookLower, finish.lookHeight, blend);
     this.camPos.lerp(desired, 1 - Math.exp(-chase.positionResponse * dt));
     this.camLook.lerp(look, 1 - Math.exp(-chase.lookResponse * dt));
     this.shake = Math.max(0, this.shake - dt);

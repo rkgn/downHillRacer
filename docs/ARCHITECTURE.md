@@ -42,15 +42,35 @@ Snapshot: 25 December 2026. Verify current interfaces before changing their call
 - `src/rendering/rider.ts` samples Jump and Land one-shots from simulation timers. The ramp surface uses the shared course height and the rider view solves deck contact.
 - `src/app/game.ts` selects the full-race zones fixture from `src/content/roadDebug.ts`. `src/app/debug.ts` parses the optional speed cap and exposes diagnostics. The normal race and HUD handle all four riders and test booster stock. Debug rewards and inventory spending are isolated from production saves.
 
+## Phase 4G
+
+- `ENVIRONMENT_ROUTES` in `src/content/roadDebug.ts` supplies the unified race's section groups. Their lengths determine the zone boundaries. The independent road and environment data types still support custom combinations. `ROAD_SURFACES` in `src/content/environments.ts` drives material detail and paint. The terrain uses the same blend timeline for mountain slopes, canyon walls, farm parcels and snowbanks.
+- `RaceCourse.fenceRows` stores both inner faces in world space. The renderer extrudes timber and posts outward from them and fits the existing rail kit at its actual mesh divisions. The fixed step sweeps an oriented rider footprint against finite segments. Rider correction and coasting use the same lateral limits. The view uses the closest face to limit slide and lean and bring extended arms in.
+- `RaceSim` records launch offset, elapsed flight time and a conservative airtime estimate for the existing downhill ramps. `riderAnimation.ts` selects a pose from those values using `TRICKS` in `src/config/rendering.ts`. `RiderView` retains the native clip mixer, solves arm and leg reach and rolls only the deck assembly. The presentation layer never changes flight, score or pickups.
+
+## Phase 4G.1 terrain and rival driving
+
+- Phase 4G.1 compiles turns from heading change and eased curvature over horizontal station. Section profiles still supply width, grade and banking. Visible boundary styles attach to the existing sampled faces, with per-side selection from section content.
+- The benchmark opts into configurable rival driving. The fixed step samples upcoming curvature to set a pace goal, updates lane planning at the profile's reaction interval and blends steering commands. Seeded variation changes aim and anticipation. The shared simulation resolves all physical hits.
+
+## Phase 4G.3 race grids and contact
+
+- `CourseDefinition.raceGrid` resolves the player and individual rivals in `RaceSim`. Character identity selects the existing rig. Board ID selects the asset and base attributes. Optional attribute overrides feed the same player and rival physics. `Game` loads views from the resolved participants.
+- Obstacle sweeps use world-space movement and the rider's changing heading. Rider separation checks hazard clearance at the same predicted elevation as normal movement. Finish coasting uses the shared hazard sweep. Bump events identify obstacle, boundary or rider contact for diagnostics.
+
 ## Planned Phase 4 extensions
 
 - Keep typed road sections and environment zones independently reorderable and reusable by the future editor. Continue to share geometry queries across rendering, contact, AI, terrain placement, barriers and camera. Preserve the approved Alpine baseline.
 - Represent disconnected takeoff and landing geometry explicitly. Simulation owns flight, progress and race state. Missed-jump outcomes, air steering and safe trajectory rules require approval before implementation.
-- Evaluate separate board and rider animation layers for tricks, with selective hand and foot contact. Validate all four native rigs. Zip has different rest transforms and may require retargeting. Check actual clip capabilities before choosing authoring or reuse.
-- Extend collectible data to configurable ground and 3D airborne trails. Reuse pickup queries, magnet state and the exactly-once claim path. Drive visual feedback from simulation events and use batching or pooling where appropriate.
+
+## Jump and Collectible Experience
+
+- `src/content/collectibles.ts` defines reusable ground and ramp trail data. Ground offsets use fractions of usable paved width. Ramp samples use takeoff offsets in metres and seconds along a neutral reference flight. Course compilation clips placement to road clearance, checks obstacles, and uses the same ramp impulse calculation as the simulation.
+- `RaceCourse` indexes static pickup positions by world X/Z cell. `RaceSim` checks candidate pickup heights in 3D and updates only the active attraction list outside the static query. A single claim records the pickup and emits its reward event. Expiry stops new acquisitions while existing pulls finish.
+- `RaceWorld` batches the original coin geometry into cullable instances by course station. `Effects` draws attraction tails together and batches pickup sparks in a fixed-size instance pool. Magnet feedback and camera framing read simulation state. The rider uses its native clips, the existing foot solver, and pose-only preparation and impact compression.
 
 ## Known historical debt (verify current status before tackling)
 - Home map initially routed all PLAY actions to level 9; scalable level routing/progression deferred.
 - Save validation, asset cache lifecycle, listener/renderer teardown were reported open in the architecture pass.
 - Vite public font stylesheet runtime warning and JS chunk >500 kB were reported; not immediate blockers.
-- Verify clip availability and feasibility for planned grabs and flips against the current GLBs.
+- Check grab silhouettes, shoe contact, replant timing and rail clearance in motion on each rig.

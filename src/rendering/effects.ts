@@ -24,15 +24,20 @@ export class Effects {
   private dustCooldown = 0;
   private readonly speedBoosterMat = new THREE.MeshBasicMaterial({ color: 0x6ef4ff, transparent: true, depthWrite: false });
   private readonly magnetMat = new THREE.MeshBasicMaterial({ color: 0xff517c, transparent: true, depthWrite: false });
-  private readonly coinSparkMat = new THREE.MeshBasicMaterial({ color: COIN_EFFECTS.collection.color, transparent: true, depthWrite: false });
+  private readonly coinSparks: THREE.InstancedMesh;
+  private readonly coinSparkPool: { position: THREE.Vector3; velocity: THREE.Vector3; life: number; size: number }[];
+  private readonly coinSparkPose = new THREE.Object3D();
+  private nextCoinSpark = 0;
   private readonly coinTrailPositions: THREE.BufferAttribute;
   private readonly coinTrails: THREE.LineSegments;
   private readonly coinTrailTail = new THREE.Vector3();
   private coinTrailCount = 0;
   private readonly magnetField = new THREE.Mesh(
     new THREE.RingGeometry(0.86, 0.92, 24),
-    new THREE.MeshBasicMaterial({ color: 0xff7198, transparent: true, side: THREE.DoubleSide, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: COIN_EFFECTS.magnet.color, transparent: true, side: THREE.DoubleSide, depthWrite: false }),
   );
+  private readonly magnetPulse = new THREE.Mesh(this.magnetField.geometry, this.magnetField.material.clone());
+  private magnetPulseRemaining = 0;
 
   constructor(private readonly low: boolean) {
     const trail = COIN_EFFECTS.trail;
@@ -53,7 +58,19 @@ export class Effects {
     this.group.add(this.coinTrails);
     this.magnetField.rotation.x = -Math.PI / 2;
     this.magnetField.visible = false;
-    this.group.add(this.magnetField);
+    this.magnetPulse.rotation.x = -Math.PI / 2;
+    this.magnetPulse.visible = false;
+    this.group.add(this.magnetField, this.magnetPulse);
+    const sparkCount = low ? COIN_EFFECTS.collection.poolLow : COIN_EFFECTS.collection.poolHigh;
+    this.coinSparks = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1),
+      new THREE.MeshBasicMaterial({ color: COIN_EFFECTS.collection.color }), sparkCount);
+    this.coinSparks.count = 0;
+    this.coinSparks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.coinSparks.frustumCulled = false;
+    this.coinSparkPool = Array.from({ length: sparkCount }, () => ({
+      position: new THREE.Vector3(), velocity: new THREE.Vector3(), life: 0, size: 1,
+    }));
+    this.group.add(this.coinSparks);
     const geo = new THREE.SphereGeometry(0.08, 5, 4);
     const count = low ? RENDERING.particles.low : RENDERING.particles.high;
     for (let i = 0; i < count; i++) {
@@ -67,6 +84,11 @@ export class Effects {
   clear(): void {
     this.commitCoinTrails();
     this.dustCooldown = 0;
+    this.magnetPulseRemaining = 0;
+    this.magnetPulse.visible = this.magnetField.visible = false;
+    this.nextCoinSpark = 0;
+    this.coinSparks.count = 0;
+    for (const spark of this.coinSparkPool) spark.life = 0;
     for (const p of this.pool) {
       p.life = 0;
       p.mesh.visible = false;
@@ -85,6 +107,32 @@ export class Effects {
       const mat = p.mesh.material as THREE.MeshBasicMaterial;
       mat.opacity = t * 0.85;
       if (p.life <= 0) p.mesh.visible = false;
+    }
+    const sparkSettings = COIN_EFFECTS.collection;
+    const pose = this.coinSparkPose;
+    let sparkCount = 0;
+    for (const spark of this.coinSparkPool) {
+      if (spark.life <= 0) continue;
+      spark.life = Math.max(0, spark.life - dt);
+      if (!spark.life) continue;
+      spark.position.addScaledVector(spark.velocity, dt);
+      spark.velocity.y -= sparkSettings.gravity * dt;
+      const progress = 1 - spark.life / sparkSettings.life;
+      pose.position.copy(spark.position);
+      pose.rotation.set(progress * 4, progress * 3, progress * 2);
+      pose.scale.setScalar(spark.size * Math.min(1, (1 - progress) * 2.4));
+      pose.updateMatrix();
+      this.coinSparks.setMatrixAt(sparkCount++, pose.matrix);
+    }
+    this.coinSparks.count = sparkCount;
+    if (sparkCount) this.coinSparks.instanceMatrix.needsUpdate = true;
+    if (this.magnetPulseRemaining > 0) {
+      const { activationSeconds, activationScale } = COIN_EFFECTS.magnet;
+      this.magnetPulseRemaining = Math.max(0, this.magnetPulseRemaining - dt);
+      const remaining = this.magnetPulseRemaining / activationSeconds;
+      this.magnetPulse.scale.setScalar(0.45 + activationScale * (1 - remaining * remaining));
+      this.magnetPulse.material.opacity = remaining * 0.85;
+      this.magnetPulse.visible = remaining > 0;
     }
   }
 
@@ -111,19 +159,25 @@ export class Effects {
   }
 
   magnet(position: THREE.Vector3): void {
-    for (let i = 0; i < 8; i++) {
-      const angle = i * Math.PI / 4;
+    const count = this.low ? 5 : 8;
+    for (let i = 0; i < count; i++) {
+      const angle = i * Math.PI * 2 / count;
       this.spawn(position, this.magnetMat, 0.5, new THREE.Vector3(Math.cos(angle) * 3, 1.4, Math.sin(angle) * 3));
     }
+    this.magnetPulse.position.copy(position);
+    this.magnetPulse.position.y += COIN_EFFECTS.magnet.height;
+    this.magnetPulseRemaining = COIN_EFFECTS.magnet.activationSeconds;
+    this.magnetPulse.visible = true;
   }
 
   showMagnetField(position: THREE.Vector3, active: boolean, time: number): void {
     this.magnetField.visible = active;
     if (!active) return;
-    const pulse = (time * 1.6) % 1;
+    const { height, pulseRate, pulseScale } = COIN_EFFECTS.magnet;
+    const pulse = (time * pulseRate) % 1;
     this.magnetField.position.copy(position);
-    this.magnetField.position.y += 0.28;
-    this.magnetField.scale.setScalar(1 + pulse * 1.4);
+    this.magnetField.position.y += height;
+    this.magnetField.scale.setScalar(1 + pulse * pulseScale);
     this.magnetField.material.opacity = (1 - pulse) * 0.75;
   }
 
@@ -151,13 +205,17 @@ export class Effects {
     }
   }
 
-  coin(position: THREE.Vector3, momentum: THREE.Vector3): void {
-    const { low, high, life, spread, lift, size } = COIN_EFFECTS.collection;
+  coin(position: THREE.Vector3, forward: THREE.Vector3, carry: number, airborne: boolean): void {
+    const { low, high, life, spread, lift, size, airScale } = COIN_EFFECTS.collection;
     const count = this.low ? low : high;
     for (let i = 0; i < count; i++) {
       const angle = i * Math.PI * 2 / count;
-      const velocity = momentum.clone().add(new THREE.Vector3(Math.cos(angle) * spread, lift, Math.sin(angle) * spread));
-      this.spawn(position, this.coinSparkMat, life, velocity, size);
+      const spark = this.coinSparkPool[this.nextCoinSpark];
+      this.nextCoinSpark = (this.nextCoinSpark + 1) % this.coinSparkPool.length;
+      spark.position.copy(position);
+      spark.velocity.set(Math.cos(angle) * spread, lift, Math.sin(angle) * spread).addScaledVector(forward, carry);
+      spark.life = life;
+      spark.size = size * (airborne ? airScale : 1);
     }
   }
 
@@ -192,14 +250,15 @@ export class Effects {
   }
 }
 
-export function poseAttractedCoin(mesh: THREE.Object3D, flight: CoinAttraction): void {
+export function poseAttractedCoin(mesh: THREE.Object3D, flight: CoinAttraction, yaw = 0): void {
   const { initialFollow, lift, sweep, fullArcDistance, spinTurns } = COIN_EFFECTS.flight;
   const progress = flight.progress;
   const arc = Math.sin(Math.PI * progress) ** 2 * Math.min(1, flight.initialDistance / fullArcDistance);
   mesh.position.copy(flight.origin).lerp(flight.position, THREE.MathUtils.lerp(initialFollow, 1, progress));
-  mesh.position.x += flight.side * sweep * arc;
+  mesh.position.x += flight.rightX * flight.side * sweep * arc;
+  mesh.position.z += flight.rightZ * flight.side * sweep * arc;
   mesh.position.y += lift * arc;
-  mesh.rotation.y = progress * spinTurns * Math.PI * 2;
+  mesh.rotation.y = yaw + progress * spinTurns * Math.PI * 2;
 }
 
 export function drawSpeedLines(canvas: HTMLCanvasElement, speed: number, maxSpeed: number, boosterActive = false): void {

@@ -1,5 +1,19 @@
 import { ENVIRONMENTS, type EnvironmentSettings } from "../config/rendering";
 import { lerp } from "../shared/math";
+import type { RoadSurfaceId } from "../race/road";
+
+// Metre-scale finish on a smooth riding plane. Surface IDs have no physics properties.
+export const ROAD_SURFACES = {
+  "alpine-asphalt": { color: 0xc4cbd5, roughness: 0.88, paint: true, finish: "asphalt" },
+  "highway-asphalt": { color: 0x919da9, roughness: 0.88, paint: true, finish: "asphalt" },
+  concrete: { color: 0xb5b3aa, roughness: 0.83, paint: true, finish: "slab", grain: 0.08, scale: 24, tracks: 0 },
+  "compacted-dirt": { color: 0xb98358, roughness: 0.97, paint: false, finish: "packed", grain: 0.2, scale: 20, tracks: 0.14 },
+  gravel: { color: 0xa89983, roughness: 1, paint: false, finish: "aggregate", grain: 0.48, scale: 16, tracks: 0.09 },
+  sand: { color: 0xe5bb7a, roughness: 1, paint: false, finish: "wind", grain: 0.11, scale: 32, tracks: 0.12 },
+  snow: { color: 0xd8e9f6, roughness: 0.89, paint: false, finish: "packed", grain: 0.08, scale: 26, tracks: 0.085 },
+} as const satisfies Record<RoadSurfaceId, {
+  color: number; roughness: number; paint: boolean; finish: string; grain?: number; scale?: number; tracks?: number;
+}>;
 
 type Scatter = Readonly<{ tint: number; density: number; scale: number }>;
 type ZoneLighting = Pick<EnvironmentSettings, "fog" | "hemisphere" | "ambient"> & Readonly<{
@@ -7,7 +21,8 @@ type ZoneLighting = Pick<EnvironmentSettings, "fog" | "hemisphere" | "ambient"> 
 }>;
 type EnvironmentProfile = Readonly<{
   road: Readonly<{ tint: number; roughness: number }>;
-  terrain: Readonly<{ light: number; dark: number; verge: number; roughness: number; relief: number }>;
+  terrain: Readonly<{ light: number; dark: number; verge: number; roughness: number; relief: number;
+    mountain: number; canyon: number; snowbank: number; fields: number; dunes: number }>;
   trees: Scatter;
   bushes: Scatter;
   rocks: Scatter;
@@ -22,7 +37,8 @@ const lighting = ENVIRONMENTS.alpine;
 const scatter = (tint: number, density: number, scale = 1): Scatter => ({ tint, density, scale });
 const alpine: EnvironmentProfile = {
   road: { tint: 0xffffff, roughness: 1 },
-  terrain: { light: 0x80954d, dark: 0x516c3d, verge: 0x9b9869, roughness: 0.99, relief: 1 },
+  terrain: { light: 0x80954d, dark: 0x516c3d, verge: 0x9b9869, roughness: 0.99, relief: 1,
+    mountain: 1.15, canyon: 0, snowbank: 0, fields: 0, dunes: 0 },
   trees: scatter(0xffffff, 0.85),
   bushes: scatter(0xffffff, 0.85),
   rocks: scatter(0xffffff, 0.75),
@@ -37,8 +53,9 @@ export const ZONE_ENVIRONMENTS: Readonly<Record<"alpine" | "desert" | "countrysi
   alpine,
   desert: {
     ...alpine,
-    road: { tint: 0xe2b48c, roughness: 0.88 },
-    terrain: { light: 0xdfac72, dark: 0xac6947, verge: 0xcf9a69, roughness: 1, relief: 1.7 },
+    road: { tint: 0xfff6e7, roughness: 1 },
+    terrain: { light: 0xdfac72, dark: 0xac6947, verge: 0xa77e56, roughness: 1, relief: 1.2,
+      mountain: 0, canyon: 21, snowbank: 0, fields: 0, dunes: 9 },
     trees: scatter(0xffffff, 0),
     bushes: scatter(0xc1a865, 0.35, 0.72),
     rocks: scatter(0xe8a376, 1.35, 2.45),
@@ -56,7 +73,8 @@ export const ZONE_ENVIRONMENTS: Readonly<Record<"alpine" | "desert" | "countrysi
   countryside: {
     ...alpine,
     road: { tint: 0xe0eee2, roughness: 0.8 },
-    terrain: { light: 0x8bb654, dark: 0x4f863f, verge: 0x879c55, roughness: 0.96, relief: 0.63 },
+    terrain: { light: 0x8bb654, dark: 0x4f863f, verge: 0x879c55, roughness: 0.96, relief: 1.0,
+      mountain: 0, canyon: 0, snowbank: 0, fields: 0.8, dunes: 0 },
     trees: scatter(0xbde4a9, 0.2, 0.71),
     bushes: scatter(0xb1d194, 1.15, 1.1),
     rocks: scatter(0xb7b7a2, 0.36),
@@ -72,8 +90,9 @@ export const ZONE_ENVIRONMENTS: Readonly<Record<"alpine" | "desert" | "countrysi
   },
   snow: {
     ...alpine,
-    road: { tint: 0xb4c9e6, roughness: 0.67 },
-    terrain: { light: 0xf2f7ff, dark: 0xa7c1d7, verge: 0xdbe8f2, roughness: 0.8, relief: 1.26 },
+    road: { tint: 0xe2efff, roughness: 0.83 },
+    terrain: { light: 0xf2f7ff, dark: 0xa7c1d7, verge: 0xdbe8f2, roughness: 0.8, relief: 1.26,
+      mountain: 1.34, canyon: 0, snowbank: 0.72, fields: 0, dunes: 0 },
     trees: scatter(0xccdeed, 1, 0.92),
     bushes: scatter(0xc8d9e8, 0.25, 0.73),
     rocks: scatter(0xc5d6ed, 0.85, 1.45),

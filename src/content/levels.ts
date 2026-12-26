@@ -1,6 +1,8 @@
 import type { ENVIRONMENTS } from "../config/rendering";
 import type { SectionedRoad } from "../race/road";
+import type { RaceGrid } from "./roster";
 import type { EnvironmentZoneDefinition } from "./environments";
+import { benchmarkCoinTrails, BENCHMARK_RAMP_TRAILS, type GroundCoinTrail, type RampCoinTrails } from "./collectibles";
 
 export type ObstacleKind = "barrier" | "cone" | "log" | "hay" | "rock";
 
@@ -16,6 +18,7 @@ export type CourseDefinition = (AlpineLayout | Readonly<{ road: SectionedRoad; f
   sampleStep: number;
   finishInset: number;
   environments?: readonly EnvironmentZoneDefinition[];
+  raceGrid?: RaceGrid;
   ramp: Readonly<{ fraction: number; length: number; height: number; halfWidth: number; flatHalfWidth: number; edgeWidth: number }> | null;
   obstacles: readonly (readonly [kind: ObstacleKind, fraction: number, lateral: number])[];
   boosts: readonly (readonly [fraction: number, lateral: number])[];
@@ -28,7 +31,9 @@ export type CourseDefinition = (AlpineLayout | Readonly<{ road: SectionedRoad; f
     lengthMetres: number;
     lateralOffsets: readonly number[];
   }>;
-  coins: Readonly<{ seed: number; count: number; first: number; spacing: number; spread: number }>;
+  coins?: Readonly<{ seed: number; count: number; first: number; spacing: number; spread: number }>;
+  groundCoinTrails?: readonly GroundCoinTrail[];
+  rampCoinTrails?: RampCoinTrails;
 }>;
 
 const ALPINE_COURSE = {
@@ -70,7 +75,8 @@ const ALPINE_COURSE = {
   boostHalfWidth: 1.15,
   boostHalfLength: 2.4,
   magnets: [[0.075, 0], [0.435, 0], [0.795, 0]],
-  coins: { seed: 19, count: 14, first: 0.08, spacing: 0.06, spread: 3.2 },
+  groundCoinTrails: benchmarkCoinTrails(5.8),
+  rampCoinTrails: BENCHMARK_RAMP_TRAILS,
 } satisfies CourseDefinition;
 
 type LevelDefinition = Readonly<{ id: number; environment: keyof typeof ENVIRONMENTS; course: CourseDefinition }>;

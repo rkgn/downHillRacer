@@ -1,14 +1,17 @@
 import type { EnvironmentSettings } from "../config/rendering";
-import { ALPINE_ART, OBSTACLE_GEOMETRY } from "../config/rendering";
+import { ALPINE_ART, COIN_EFFECTS, OBSTACLE_GEOMETRY } from "../config/rendering";
+import { COLLECTIBLES, PHYSICS, POWER_UPS } from "../config/gameplay";
 import * as THREE from "three";
 import { lerp, mulberry32 } from "../shared/math";
-import { COIN_HEIGHT, type RaceCourse } from "../race/course";
+import type { CoinPickup, RaceCourse } from "../race/course";
 import type { ObstacleKind } from "../content/levels";
 import type { AlpineAssets } from "./alpineAssets";
 import { makeAlpineFences, makeAlpineRoad } from "./alpineRoad";
 import { makeAlpineMountains, makeAlpineScenery, makeAlpineTerrain } from "./alpineScenery";
+import { poseAttractedCoin, type Effects } from "./effects";
 
 export type Quality = { low: boolean };
+type CoinView = { coin: CoinPickup; yaw: number; previous: THREE.Vector3; taken: boolean; flying: boolean };
 
 export class RaceWorld {
   readonly group = new THREE.Group();
@@ -19,6 +22,8 @@ export class RaceWorld {
   private readonly scenery: THREE.Group;
   private readonly boostMeshes: THREE.Mesh[] = [];
   private readonly magnetViews: THREE.Group[] = [];
+  private readonly coinBatches: { mesh: THREE.InstancedMesh; views: CoinView[] }[] = [];
+  private readonly coinPose = new THREE.Object3D();
   private readonly color = new THREE.Color();
   private readonly skyColors = {
     top: { value: new THREE.Color(0.12, 0.39, 0.71) },
@@ -66,7 +71,7 @@ export class RaceWorld {
     this.group.add(this.makeStartFinish());
     this.group.add(this.makeObstacles());
     this.group.add(this.makeBoosts());
-    this.group.add(this.makeCoins());
+    this.makeCoins();
     this.makeMagnets();
   }
 
@@ -127,12 +132,34 @@ export class RaceWorld {
   }
 
   animateMagnets(time: number): void {
+    const { rotationRate, bobRate, bobHeight } = COIN_EFFECTS.magnet;
     this.magnetViews.forEach((view, i) => {
       const pickup = this.course.magnets[i];
       view.visible = !pickup.taken;
-      view.rotation.y = time * 2 + i;
-      view.position.y = this.course.groundHeight(pickup.s, pickup.lat) + 0.95 + Math.sin(time * 4 + i) * 0.13;
+      view.rotation.y = time * rotationRate + i;
+      view.position.y = pickup.position.y + Math.sin(time * bobRate + i) * bobHeight;
     });
+  }
+
+  animateCoins(time: number, effects?: Effects): void {
+    const pose = this.coinPose;
+    for (const { mesh, views } of this.coinBatches) {
+      let dirty = false;
+      for (let i = 0; i < views.length; i++) {
+        const view = views[i];
+        const { coin } = view;
+        if ((view.taken && coin.taken) || (!coin.airborne && !coin.attraction && !view.flying && coin.taken === view.taken)) continue;
+        this.setCoinPose(view, time);
+        if (coin.attraction && view.flying) effects?.addCoinTrail(pose.position, view.previous);
+        if (coin.attraction) view.previous.copy(pose.position);
+        view.flying = !!coin.attraction;
+        view.taken = coin.taken;
+        mesh.setMatrixAt(i, pose.matrix);
+        dirty = true;
+      }
+      if (dirty) mesh.instanceMatrix.needsUpdate = true;
+    }
+    effects?.commitCoinTrails();
   }
 
   private makeSky(): THREE.Mesh {
@@ -317,18 +344,48 @@ export class RaceWorld {
     return group;
   }
 
-  private makeCoins(): THREE.Group {
-    const group = new THREE.Group();
-    const geo = new THREE.CylinderGeometry(0.28, 0.28, 0.08, 12);
+  private makeCoins(): void {
+    if (!this.course.coins.length) return;
+    const radius = COLLECTIBLES.coinRadius;
+    const geo = new THREE.CylinderGeometry(radius, radius, 0.08, 12);
     const mat = new THREE.MeshStandardMaterial({ color: 0xffd24a, emissive: 0xaa7700, emissiveIntensity: 0.35, metalness: 0.4, roughness: 0.35 });
-    this.course.coins.forEach((coin, index) => {
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.rotation.z = Math.PI / 2;
-      mesh.position.copy(this.course.worldPosition(coin.s, coin.lat, COIN_HEIGHT));
-      mesh.name = `coin-${index}`;
-      group.add(mesh);
-    });
-    return group;
+    const chunks = new Map<number, CoinView[]>();
+    for (const coin of this.course.coins) {
+      const { tangent } = this.course.sample(coin.s);
+      const chunk = Math.floor(coin.s / COIN_EFFECTS.display.chunkLength);
+      const views = chunks.get(chunk) ?? [];
+      views.push({ coin, yaw: Math.atan2(tangent.x, tangent.z) - Math.PI / 2,
+        previous: coin.position.clone(), taken: false, flying: false });
+      chunks.set(chunk, views);
+    }
+    for (const [chunk, views] of chunks) {
+      const mesh = new THREE.InstancedMesh(geo, mat, views.length);
+      mesh.name = `coin-batch-${chunk}`;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      views.forEach((view, i) => {
+        this.setCoinPose(view, 0);
+        mesh.setMatrixAt(i, this.coinPose.matrix);
+      });
+      mesh.computeBoundingSphere();
+      // A pulled coin can leave its static chunk while its slot stays in that batch.
+      const { attractionRadius, attractionSpeed } = POWER_UPS.magnet;
+      const maxFlightDistance = attractionRadius * attractionSpeed / Math.max(1, attractionSpeed - PHYSICS.speed.maximum);
+      mesh.boundingSphere!.radius += maxFlightDistance + COIN_EFFECTS.flight.lift;
+      mesh.instanceMatrix.needsUpdate = true;
+      this.coinBatches.push({ mesh, views });
+      this.group.add(mesh);
+    }
+  }
+
+  private setCoinPose({ coin, yaw }: CoinView, time: number): void {
+    const { airborneScale, airborneSway, airborneSpin } = COIN_EFFECTS.display;
+    const pose = this.coinPose;
+    pose.position.copy(coin.position);
+    pose.rotation.set(0, yaw + (coin.airborne ? airborneSway * Math.sin(time * airborneSpin + coin.s) : 0),
+      Math.PI / 2, "YXZ");
+    pose.scale.setScalar(coin.taken ? 0 : coin.airborne ? airborneScale : 1);
+    if (coin.attraction) poseAttractedCoin(pose, coin.attraction, yaw);
+    pose.updateMatrix();
   }
 
   private makeMagnets(): void {
@@ -346,7 +403,7 @@ export class RaceWorld {
         tip.position.set(side * 0.31, 0.12, 0);
         view.add(tip);
       }
-      view.position.copy(this.course.worldPosition(pickup.s, pickup.lat));
+      view.position.copy(pickup.position);
       this.group.add(view);
       this.magnetViews.push(view);
     }

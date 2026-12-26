@@ -22,6 +22,7 @@ export type Obstacle = {
   lat: number;
   position: THREE.Vector3;
   forward: THREE.Vector3;
+  right: THREE.Vector3;
   rotation: THREE.Quaternion;
   halfWidth: number;
   halfLength: number;
@@ -33,6 +34,8 @@ export type ObstacleHit = {
   fraction: number;
   normal: THREE.Vector3;
   separation: THREE.Vector3;
+  closing: number;
+  fromAbove: boolean;
 };
 
 export function makeObstacle(
@@ -58,23 +61,56 @@ export function makeObstacle(
     }
   }
   planes.push({ normal: new THREE.Vector3(0, 1, 0).applyQuaternion(rotation), limit: height, top: true });
-  return { kind, s, lat, position, forward, rotation, halfWidth, halfLength, height, planes };
+  return { kind, s, lat, position, forward, right: across, rotation, halfWidth, halfLength, height, planes };
 }
 
-export function withinObstacle(obstacle: Obstacle, point: THREE.Vector3, margin: number): boolean {
+function footprintAt(obstacle: Obstacle, heading?: number) {
+  if (heading === undefined) return undefined;
+  const aligned = Math.atan2(obstacle.forward.x, obstacle.forward.z);
+  if (Math.abs(Math.sin(heading - aligned)) < 1e-8) return undefined;
+  const { riderHalfWidth, riderHalfLength } = PHYSICS.collision;
+  const sin = Math.sin(heading), cos = Math.cos(heading);
+  const alignedSin = Math.sin(aligned), alignedCos = Math.cos(aligned);
+  return ({ x, z }: THREE.Vector3) =>
+    riderHalfWidth * (Math.abs(x * cos - z * sin) - Math.abs(x * alignedCos - z * alignedSin))
+    + riderHalfLength * (Math.abs(x * sin + z * cos) - Math.abs(x * alignedSin + z * alignedCos));
+}
+
+export function withinObstacle(obstacle: Obstacle, point: THREE.Vector3, margin: number, heading?: number): boolean {
   const offset = point.clone().sub(obstacle.position);
-  return obstacle.planes.every(({ normal, limit }) => offset.dot(normal) <= limit + margin);
+  const footprint = footprintAt(obstacle, heading);
+  return obstacle.planes.every(({ normal, limit, top }) =>
+    offset.dot(normal) <= limit + margin + (top ? 0 : footprint?.(normal) ?? 0));
 }
 
-export function sweepObstacle(obstacle: Obstacle, from: THREE.Vector3, to: THREE.Vector3, clearance = 0): ObstacleHit | null {
+export function sweepObstacle(
+  obstacle: Obstacle, from: THREE.Vector3, to: THREE.Vector3, clearance = 0, fromHeading?: number, toHeading = fromHeading,
+): ObstacleHit | null {
   const start = from.clone().sub(obstacle.position);
   const delta = to.clone().sub(from);
+  // Test the world sweep against loose slabs in obstacle space. Station
+  // distance can overstate separation on the inside of a tight bend.
+  const { riderHalfWidth, riderHalfLength } = PHYSICS.collision;
+  const rotationReach = Math.hypot(riderHalfWidth, riderHalfLength);
+  const across = start.dot(obstacle.right), forward = start.dot(obstacle.forward);
+  const acrossEnd = across + delta.dot(obstacle.right), forwardEnd = forward + delta.dot(obstacle.forward);
+  const width = obstacle.halfWidth + riderHalfWidth + rotationReach + clearance;
+  const length = obstacle.halfLength + riderHalfLength + rotationReach + clearance;
+  if (Math.min(across, acrossEnd) > width || Math.max(across, acrossEnd) < -width
+    || Math.min(forward, forwardEnd) > length || Math.max(forward, forwardEnd) < -length) return null;
+  const firstFootprint = footprintAt(obstacle, fromHeading);
+  const lastFootprint = toHeading === fromHeading ? firstFootprint : footprintAt(obstacle, toHeading);
+  const extra = (plane: Plane, footprint: ReturnType<typeof footprintAt>) =>
+    plane.top ? 0 : clearance + (footprint?.(plane.normal) ?? 0);
   let enter = 0;
   let exit = 1;
   let enteringPlane: Plane | undefined;
+  let closing = 0;
   for (const plane of obstacle.planes) {
-    const distance = start.dot(plane.normal) - plane.limit - (plane.top ? 0 : clearance);
-    const velocity = delta.dot(plane.normal);
+    // Sweep both translation and the change in board reach over this fixed step.
+    const initial = extra(plane, firstFootprint);
+    const distance = start.dot(plane.normal) - plane.limit - initial;
+    const velocity = delta.dot(plane.normal) - (extra(plane, lastFootprint) - initial);
     if (Math.abs(velocity) < 1e-9) {
       if (distance > 0) return null;
       continue;
@@ -84,6 +120,7 @@ export function sweepObstacle(obstacle: Obstacle, from: THREE.Vector3, to: THREE
     else if (crossing >= enter) {
       enter = crossing;
       enteringPlane = plane;
+      closing = -velocity;
     }
     if (enter > exit) return null;
   }
@@ -91,9 +128,12 @@ export function sweepObstacle(obstacle: Obstacle, from: THREE.Vector3, to: THREE
   const point = start.addScaledVector(delta, enter);
   let nearestSide = obstacle.planes[0];
   let depth = Infinity;
+  const sideDepth = (plane: Plane) => plane.limit + THREE.MathUtils.lerp(
+    extra(plane, firstFootprint), extra(plane, lastFootprint), enter,
+  ) - point.dot(plane.normal);
   for (const plane of obstacle.planes) {
     if (plane.top) continue;
-    const distance = plane.limit + clearance - point.dot(plane.normal);
+    const distance = sideDepth(plane);
     if (distance >= depth) continue;
     depth = distance;
     nearestSide = plane;
@@ -103,6 +143,8 @@ export function sweepObstacle(obstacle: Obstacle, from: THREE.Vector3, to: THREE
   return {
     fraction: enter,
     normal: enteringPlane?.normal ?? side.normal,
-    separation: side.normal.clone().multiplyScalar(Math.max(0, side.limit + clearance - point.dot(side.normal)) + skin),
+    separation: side.normal.clone().multiplyScalar(Math.max(0, sideDepth(side)) + skin),
+    closing,
+    fromAbove: enteringPlane?.top === true,
   };
 }

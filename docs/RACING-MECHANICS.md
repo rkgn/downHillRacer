@@ -1,5 +1,5 @@
 # Downhill Racer — Racing Mechanics and Acceptance
-Snapshot: 25 December 2026. Companion to MASTER_REQUIREMENTS.md.
+Snapshot: 26 December 2026. Companion to MASTER_REQUIREMENTS.md.
 
 ## Locked driving model
 Automatic launch/push, gravity-influenced acceleration and tuck; manual directional control. No automatic path following, no lanes. No mandatory brake/accelerator/tuck/jump buttons. Desktop steering and touch share the simulation. A player must steer through a curve and cannot coast around the bend without input. Steering-related speed loss is proportional to actual turning, with handling as a factor. Preserve current satisfactory straight acceleration.
@@ -67,9 +67,61 @@ Phase 4E preserves takeoff when contact moves a rider over the ramp lip. Jump an
 
 The user performs rendered checks manually. Follow [AGENTS.md](../AGENTS.md) for automated implementation checks and browser authorization.
 
-## Planned jump, trick and collectible acceptance
+## Jump and Collectible Experience acceptance
 
-- Validate a cinematic gap jump once missed-jump outcomes, air steering and safe trajectory rules are approved. Check crouch, takeoff, board alignment in flight, touchdown and knee compression using all four riders.
-- For longer-flight grabs, check hand-to-board contact. For any approved flips, check independent board rotation, believable foot release and replant, and recovery of the riding stance. Trigger, selection and rewards remain pending. Rival kicking remains deferred.
-- Confirm denser ground trails and three airborne coin trails on major jumps. At least one trail should be reachable after a proper approach using free steering. Check airborne magnet pickup and attraction, exactly-once rewards, existing boost behavior and debug save isolation.
+1. Run `npm.cmd run dev`. Open `http://127.0.0.1:4173/?debug=1&course=zones` (use the port Vite prints if different) and select PLAY. Make a normal-speed run across Alpine, desert, countryside and snow. Check straight, curved, staggered and parallel ground trails, with clearance over changes in grade and bank, beside rails and around obstacles. Check that each pickup disappears promptly and adds to the existing HUD count.
+2. For a repeatable uncapped ramp approach, start a fresh run and enter `window.__DL.skipTo(window.__DL.state().rampEnd - 6, 21, 0)` in DevTools. Speed is in m/s. Release steering through the lip from this controlled start. Look for three visible airborne rows, direct centre pickups, midair magnet activation, and curved pulls of ground and airborne coins. Press B or tap the booster button while the magnet is active and the rider is below normal board maximum. Inspect `window.__DL.state().pickups` for the total collected, airborne coins taken and whether the airborne magnet triggered.
+3. Follow all four riders through the ramp in a full run. Check late approach crouch, deck and shoe alignment, airborne posture, landing compression and return to riding or tuck. Verify that the camera keeps the ramp and landing visible without a jolt. Repeat pose review with `&maxSpeed=40`; use uncapped speed for the reference air trail.
+4. Finish and retry. Confirm the booster count returns to five, pickups reset, and debug results leave production inventory and rewards intact. Repeat a dense pickup segment on low graphics and record physical-phone frame timing. Compare coin visibility and feedback in the sand and snow zones as well as on Alpine.
+
+## Phase 4G manual acceptance
+
+Use the [uncapped unified race](http://127.0.0.1:4173/?debug=1&course=zones) and select PLAY. Start each approach on a fresh run for repeatable pickup and boost state. In DevTools call `window.__DL.skipTo(window.__DL.state().rampEnd - 6, 27, 0.4)` and release steering. Substitute the speed and lateral offset below for each case. `window.__DL.stance().hero.local` reports the clip, trick and deck roll.
+
+| Speed (m/s) | Offset (m) | Expected presentation |
+| --- | --- | --- |
+| 11 | 0 | Ollie with knee tuck and both feet close to the board |
+| 21 | 1.25 | Indy with the right hand at the toe edge between the feet |
+| 21 | −1.25 | Melon with the left hand at the heel edge between the feet |
+| 27 | 0.4 | Kickflip with toe-side flick |
+| 27 | −0.4 | Heelflip with opposite flick and roll |
+
+The takeoff estimate uses lip height, vertical impulse and fixed-step gravity. The existing downhill run-outs give extra time for landing. The configurable starting thresholds are 0.91 s for grabs and 1.07 s for flips within 0.95 m of centre. Shorter flights stay simple. This selection is a presentation choice and adds no controls, handling changes or rewards. The 40 km/h cap is useful for the short flight. Use normal speed for longer tricks.
+
+1. Watch all four riders from takeoff through landing. Check the arm approach, fingers, free arm and head during grabs. For flips, check both feet release before the roll, the deck, trucks and wheels turn together, and the rider catches the level board before touchdown. Check compression and the blend into riding.
+2. Repeat the [unified rail checks](CONFIGURABLE_ROAD.md#manual-acceptance) on both sides under steering and alongside rivals. Check that hands, shoulders, pushing foot and deck clear the posts and rail faces through cambers and tapers. Watch for a single half-speed impact and immediate clearance.
+3. Repeat the collectible and finish checks above. Record rendered quality and phone performance separately from the Node geometry checks.
+
+## Phase 4G.3 rival configuration and acceptance
+
+Set `CourseDefinition.raceGrid.rivals` to select the participants. Each entry uses a unique existing rival ID for placement and events, a `character` for the model, and a `board` for equipment. Supply `driving` per rival or reuse a preset such as `BENCHMARK_RIVALS.technical`. The entry's base `personality` supplies its look-ahead, clearance and launch defaults. A course with no race grid uses the original Alpine lineup. Debug autopilot is available for replay comparisons.
+
+Set optional `attributes` on a board selection to override the same six equipment attributes used by the player. `maxNormalSpeed` uses m/s and is capped at 35. Acceleration, handling, stability, recovery and landing control are multipliers relative to the starter board and are bounded from 0.75 to 1.5. For example, a test level can equip the existing `speed` board with `{ maxNormalSpeed: 35, acceleration: 1.35, recovery: 1.24 }`. Recovery helps positive drive during physical clearance and does not change the speed lost at impact. A course can also specify a default `raceGrid.player` board setup.
+
+| Profile field | Effect |
+| --- | --- |
+| `reactionSeconds` | Time between lane and pace updates, and how quickly a steering correction takes effect |
+| `aimError` | Maximum seeded lane bias in metres before a lapse |
+| `anticipation` | Multiplier on how far ahead the rival plans for obstacles and corners |
+| `risk` | From 0 to 1. Controls clearance preferences and the chance of delayed or inaccurate decisions |
+| `cornering` | Multiplier on the curvature-based pace estimate using board handling and steering limits |
+| `preferredSpeed` | Preferred straight-line pace as a fraction of board speed |
+| `exitSteering` | Multiplier on AI steering response during deflection. Physical drive uses the same board recovery rules as the player. |
+
+Set `raceGrid.seed` to replay decisions with a fixed lineup and inputs. The default is 811. Each grid slot gets its own random stream. Risk and upcoming curvature affect lapse likelihood, with higher acceleration and weaker handling increasing cornering pressure. A lapse can reduce preview, exaggerate lane bias, delay steering correction or raise the planned entry pace. Actual position, speed and contact come from shared physics.
+
+Watch an uncapped run through the Alpine hairpin and farm bends. Verify that rivals steer and brake in response to the course. Watch for an angled board clipping an obstacle, a close pass with clear space and a roadside strike. A contact should halve current speed once, steer the rider toward clear space and continue the race in the same sequence. Expect traffic and player inputs to change where those encounters happen.
+
+### Phase 4G.2 benchmark fairness
+
+The benchmark equips all three rivals with the starter longboard and uses `raceGrid.commonLaunch` for three pushes on the same cadence as the default player. Its normal maximum is 26.9 m/s, about 97 km/h. Its acceleration, handling, stability, recovery and landing control multipliers are all 1.0. Production Alpine equips Mia with the starter longboard, Frost with the handling board and Zip with the speed board.
+
+Mia targets 90% of board pace on straights. Frost targets 92% and plans earlier with a more conservative corner pace. Zip targets 95% and carries more pace into turns, with later reactions and less reliable obstacle clearance. These are controller targets. Actual speed still follows board limits, turning, downhill grade, drafting and shared boost rules.
+
+For manual difficulty review, run the uncapped unified benchmark on the default board several times without using the five purchased boosters. Record finish times, places and the section where the lead opens or closes. On another run, use a purchased booster and compare. In the deterministic replay, ordinary steering input finished first at 53.13 s with pads available and 55.12 s in a test fixture with road pads disabled. Both runs had zero obstacle and boundary impacts for the player. Assess human race balance separately.
+
+## Planned gap jumps
+
+- Validate a cinematic gap jump between physically disconnected roads at different elevations once missed-jump outcomes, air steering and safe trajectory rules are approved. Check crouch, takeoff, board alignment in flight, touchdown and knee compression using all four riders.
+- Reassess available airtime for any new landing elevation. Rival kicking remains deferred.
 - Check rapid width transitions for continuous geometry, board and rail clearance, responsive steering, camera framing and AI traversal. Exact production dimensions remain tuning decisions.

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, test } from "node:test";
 import { createServer } from "vite";
-import { AnimationMixer, Group, Mesh, MeshStandardMaterial, Object3D, PlaneGeometry, PropertyBinding, Raycaster, Vector3 } from "three";
+import { AnimationMixer, Box3, Group, Matrix4, Mesh, MeshStandardMaterial, Object3D, PlaneGeometry, PropertyBinding, Raycaster, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const vite = await createServer({
@@ -10,7 +10,8 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true },
 });
 after(() => vite.close());
-const { PHYSICS, POWER_UPS, RACE_RULES } = await vite.ssrLoadModule("/src/config/gameplay.ts");
+const { BENCHMARK_RIVALS, COLLECTIBLES, PHYSICS, POWER_UPS, RACE_RULES } = await vite.ssrLoadModule("/src/config/gameplay.ts");
+const { ALPINE_ART } = await vite.ssrLoadModule("/src/config/rendering.ts");
 const { PLAYABLE_LEVEL } = await vite.ssrLoadModule("/src/content/levels.ts");
 const { ROAD_DEBUG_COURSE, ZONE_DEBUG_COURSE } = await vite.ssrLoadModule("/src/content/roadDebug.ts");
 const { compileEnvironmentZones } = await vite.ssrLoadModule("/src/content/environments.ts");
@@ -22,13 +23,14 @@ const { debugPlayerBoard, debugRaceSpeedLimit } = await vite.ssrLoadModule("/src
 const { Game } = await vite.ssrLoadModule("/src/app/game.ts");
 const { changeSpeedBoosterQuantity, loadSave } = await vite.ssrLoadModule("/src/persistence/save.ts");
 const { poseAttractedCoin } = await vite.ssrLoadModule("/src/rendering/effects.ts");
-const { makeAlpineRoad } = await vite.ssrLoadModule("/src/rendering/alpineRoad.ts");
-const { makeAlpineTerrain } = await vite.ssrLoadModule("/src/rendering/alpineScenery.ts");
+const { makeAlpineRoad, makeAlpineFences } = await vite.ssrLoadModule("/src/rendering/alpineRoad.ts");
+const { makeAlpineTerrain, makeAlpineScenery, makeAlpineMountains } = await vite.ssrLoadModule("/src/rendering/alpineScenery.ts");
 const { RiderView } = await vite.ssrLoadModule("/src/rendering/rider.ts");
-const { RIDER_CLIPS, selectRiderClip } = await vite.ssrLoadModule("/src/rendering/riderAnimation.ts");
+const { RIDER_CLIPS, selectRiderClip, trickPose } = await vite.ssrLoadModule("/src/rendering/riderAnimation.ts");
 const { loadGltf, cloneScene } = await vite.ssrLoadModule("/src/rendering/assets.ts");
 const { RaceWorld } = await vite.ssrLoadModule("/src/rendering/world.ts");
-const { RACE_ROSTER } = await vite.ssrLoadModule("/src/content/roster.ts");
+const { RaceCamera } = await vite.ssrLoadModule("/src/rendering/camera.ts");
+const { DEFAULT_RIVALS, PLAYER_ENTRY } = await vite.ssrLoadModule("/src/content/roster.ts");
 const { CHARACTERS, SKATEBOARDS } = await vite.ssrLoadModule("/src/content/equipment.ts");
 
 const neutral = { steer: 0 };
@@ -37,7 +39,7 @@ const alpine = PLAYABLE_LEVEL.course;
 function cleanCourse(options = {}) {
   return new RaceCourse({
     ...alpine, spline: { ...alpine.spline, descent: 0 }, bends: [[0, 0], [0, 0]],
-    obstacles: [], boosts: [], coins: { ...alpine.coins, count: 0 }, ...options,
+    obstacles: [], boosts: [], groundCoinTrails: undefined, rampCoinTrails: undefined, ...options,
   });
 }
 
@@ -189,10 +191,12 @@ test("environment zones can be reordered independently and reject gaps, overlaps
     environment: "desert", start: 0, end: 1,
     profile: { rocks: { density: 0.5 }, lighting: { fog: { near: 25 } }, road: { roughness: 0.42 } },
   }] }).environmentAt(0).from;
+  const zone = original.environments.zones.find(zone => zone.environment === "desert");
+  const desert = original.environmentAt((zone.start + zone.end) / 2).from;
   assert.equal(custom.rocks.density, 0.5);
-  assert.equal(custom.rocks.scale, original.environmentAt(300).from.rocks.scale);
+  assert.equal(custom.rocks.scale, desert.rocks.scale);
   assert.equal(custom.lighting.fog.near, 25);
-  assert.equal(custom.lighting.fog.highFar, original.environmentAt(300).from.lighting.fog.highFar);
+  assert.equal(custom.lighting.fog.highFar, desert.lighting.fog.highFar);
   assert.equal(custom.road.roughness, 0.42);
   assert.equal(new RaceCourse(alpine).environmentAt(0), undefined);
   for (const definitions of [
@@ -208,6 +212,38 @@ test("environment zones can be reordered independently and reject gaps, overlaps
   }
 });
 
+test("the four routes have distinct grades, surface finishes and paint without surface physics", () => {
+  const course = new RaceCourse(ZONE_DEBUG_COURSE);
+  const { zones } = course.environments;
+  const ranges = zones.map(zone => course.samples.filter(row => row.s >= zone.start && row.s < zone.end));
+  const grades = ranges.map(rows => rows.map(row => row.tangent.y));
+  assert.ok(Math.min(...grades[0]) < -0.18 && Math.min(...grades[3]) < -0.16);
+  assert.ok(Math.max(...grades[2]) > 0.035 && Math.min(...grades[2]) < -0.04);
+  for (const rows of ranges) {
+    assert.ok(new Set(rows.map(row => row.halfWidth)).size > 10);
+    assert.ok(new Set(rows.map(row => row.normal.x)).size > 10);
+  }
+  const bridge = course.sections.find(section => section.asset).asset;
+  const road = makeAlpineRoad(course, { colorMap: null, roughnessMap: null, roadModels: new Map([[bridge.url, new Group()]]) }, false, () => 0);
+  const deck = road.getObjectByName("road").children[0];
+  assert.deepEqual(deck.material.map(mat => mat.name), ["alpine-asphalt", "sand", "compacted-dirt", "concrete", "gravel", "snow", "highway-asphalt"]);
+  const paint = road.getObjectByName("road-markings").geometry.attributes.uv;
+  const { sections } = course;
+  for (let i = 0; i < paint.count; i++) {
+    const s = paint.getY(i) * ALPINE_ART.road.textureMetres;
+    assert.ok(sections.some(section => ["concrete", "alpine-asphalt", "highway-asphalt"].includes(section.surface)
+      && s >= section.start - 0.001 && s <= section.end + 0.001));
+  }
+  const unchanged = start(course);
+  const snow = start(new RaceCourse({ ...ZONE_DEBUG_COURSE, road: { ...ZONE_DEBUG_COURSE.road,
+    sections: ZONE_DEBUG_COURSE.road.sections.map(section => ({ ...section, surface: "snow" })) } }));
+  for (const sim of [snow, unchanged]) {
+    placeRider(sim, 230, 0, 19);
+    advance(sim, 0.5, { steer: -0.4 });
+  }
+  for (const key of ["s", "lat", "heading", "speed"]) assert.equal(snow.player[key], unchanged.player[key]);
+});
+
 test("zone boundaries blend inside one continuous road and terrain at both quality settings", () => {
   const course = new RaceCourse(ZONE_DEBUG_COURSE);
   const bridge = course.sections.find(section => section.asset).asset;
@@ -220,6 +256,15 @@ test("zone boundaries blend inside one continuous road and terrain at both quali
     assert.equal(geometry.getAttribute("color").count, geometry.getAttribute("position").count);
     assert.equal(geometry.getAttribute("zoneRoughness").count, geometry.getAttribute("position").count);
     assert.ok(terrain.group.children.every(mesh => mesh.geometry.getAttribute("zoneRoughness")));
+    for (const row of course.samples) for (const side of [-1, 0, 1]) {
+      const p = course.offsetPosition(row, side * row.halfWidth);
+      assert.ok(terrain.height(p.x, p.z) < p.y, "terrain below deck at " + row.s);
+    }
+    for (let s = 0.19; s < course.length; s += 0.41) for (const side of [-1, 1]) {
+      const face = course.fencePoint(s, side);
+      assert.ok(terrain.height(face.x, face.z) <= face.y - ALPINE_ART.clearance.belowRoad + 0.002,
+        "terrain under the shared boundary at " + s);
+    }
     for (const transition of course.environments.transitions) {
       const { start, end, from, to } = transition;
       const middle = to.start;
@@ -249,6 +294,332 @@ test("zone boundaries blend inside one continuous road and terrain at both quali
         }
       }
     }
+  }
+});
+
+test("the mountain asset clears the entire corridor, including other legs of the hairpin", async () => {
+  const file = await readFile(new URL("../src/assets/alpine/mountain.glb", import.meta.url));
+  const { scene } = await new GLTFLoader().parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), "");
+  const source = new Box3().setFromObject(scene);
+  const center = source.getCenter(new Vector3());
+  const size = source.getSize(new Vector3());
+  scene.updateMatrixWorld(true);
+  let peak;
+  scene.traverse(mesh => {
+    if (mesh.isMesh) peak = { geometry: mesh.geometry.clone().applyMatrix4(mesh.matrixWorld)
+      .translate(-center.x, -source.min.y, -center.z).scale(1 / size.y, 1 / size.y, 1 / size.y), material: mesh.material };
+  });
+  const assets = { peak, trees: [], rocks: [], bushes: [], sign: [] };
+  for (const definition of [ZONE_DEBUG_COURSE, alpine]) {
+    const course = new RaceCourse(definition);
+    const detail = { pineSpacing: 9, rockSpacing: 15, bushSpacing: 13 };
+    const group = course.environments ? makeAlpineScenery(course, assets, detail, false, () => 0)
+      : makeAlpineMountains(course, peak);
+    const blocks = course.clearanceSpans(ALPINE_ART.clearance.scenerySide);
+    const matrix = new Matrix4();
+    const ridges = group.children.filter(child => /ridge/.test(child.name));
+    assert.ok(ridges.reduce((count, mesh) => count + mesh.count, 0) >= 4);
+    for (const mesh of ridges) for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      const footprint = mesh.geometry.boundingBox.clone().applyMatrix4(matrix);
+      footprint.min.y = -Infinity;
+      footprint.max.y = Infinity;
+      assert.ok(blocks.every(box => !footprint.intersectsBox(box)));
+    }
+  }
+});
+
+test("benchmark folds through a continuous hairpin with smooth skateboard grades", () => {
+  const course = new RaceCourse(ZONE_DEBUG_COURSE);
+  const hairpin = course.sections.find(section => section.id === "pass-hairpin");
+  const heading = s => {
+    const { tangent } = course.sample(s);
+    return Math.atan2(tangent.x, tangent.z);
+  };
+  const turn = (a, b) => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+  assert.ok(turn(heading(hairpin.start), heading(hairpin.end)) > 165 * Math.PI / 180);
+  assert.ok(course.roadHeight(0) - course.roadHeight(hairpin.end) > 40);
+  for (let i = 1; i < course.sections.length; i++) {
+    const a = course.sections[i - 1], b = course.sections[i];
+    const start = a.sampleAt(a.end), end = b.sampleAt(b.start);
+    assert.ok(start.position.distanceTo(end.position) < 1e-8);
+    assert.ok(start.tangent.distanceTo(end.tangent) < 1e-8);
+    assert.equal(start.halfWidth, end.halfWidth);
+    assert.ok(Math.abs(start.crossfall - end.crossfall) < 1e-9);
+  }
+  for (let s = 3; s < course.length - 3; s += 2) {
+    for (const side of [-0.9, 0, 0.9]) {
+      const lat = course.halfWidth(s) * side;
+      const curvature = (course.roadHeight(s - 2, lat) - 2 * course.roadHeight(s, lat) + course.roadHeight(s + 2, lat)) / 4;
+      assert.ok(-curvature * PHYSICS.speed.maximum ** 2 < PHYSICS.gravity, "crest at " + s);
+    }
+  }
+  const sim = start(course);
+  placeRider(sim, hairpin.start + 10, 0, 20);
+  const initial = sim.player.heading;
+  advance(sim, 0.12, neutral);
+  assert.equal(sim.player.heading, initial);
+  assert.ok(turn(heading(hairpin.start + 18), heading(sim.player.s)) > 0.025);
+});
+
+test("benchmark rivals finish competitively after physically contacting obstacles and the boundary", () => {
+  const sim = start(new RaceCourse(ZONE_DEBUG_COURSE), false);
+  const hits = { obstacle: 0, edge: 0 };
+  const byRider = new Map();
+  const landing = new Set();
+  const steeringLoss = new Set();
+  const resolve = sim.resolveContact.bind(sim);
+  sim.resolveContact = (racer, obstacle, hit, ...args) => {
+    const speed = racer.speed;
+    const continuing = obstacle ? racer.obstacleContacts.has(obstacle) : racer.fenceContact;
+    resolve(racer, obstacle, hit, ...args);
+    if (racer.isPlayer) return;
+    assert.equal(racer.speed, speed * (continuing ? 1 : 0.5));
+    assert.ok(hit.fraction >= 0 && hit.fraction <= 1 && !racer.crashed);
+    if (!continuing) {
+      hits[obstacle ? "obstacle" : "edge"]++;
+      byRider.set(racer.id, (byRider.get(racer.id) ?? 0) + 1);
+    }
+  };
+  for (let i = 0; i < 90 / PHYSICS.step && !sim.racers.every(racer => racer.finished); i++) {
+    const speeds = sim.racers.map(racer => racer.speed);
+    sim.update(PHYSICS.step, neutral, true);
+    sim.racers.forEach((racer, index) => {
+      assert.equal(racer.crashed, false);
+      if (racer.braking !== "none" && racer.speed < speeds[index]) steeringLoss.add(racer.id);
+      if (racer.landTimer > 0) landing.add(racer.id);
+      if (racer.air) assert.ok(racer.rampAir);
+      const limit = sim.course.fenceLimitAt(racer.s, racer.heading, Math.sign(racer.lat));
+      assert.ok(Math.abs(racer.lat) <= limit + 1e-6);
+    });
+  }
+  const rivals = sim.racers.filter(racer => !racer.isPlayer);
+  assert.ok(hits.obstacle > 0 && hits.edge > 0);
+  for (const racer of rivals) {
+    assert.ok(racer.finished && landing.has(racer.id),
+      JSON.stringify({ id: racer.id, s: racer.s, lat: racer.lat, contacts: byRider.get(racer.id), landed: landing.has(racer.id), deflection: racer.deflection }));
+  }
+  assert.ok(steeringLoss.has("zip") && steeringLoss.has("girl"));
+  const times = rivals.map(racer => racer.finishTime);
+  assert.ok(Math.max(...times) - Math.min(...times) < 10);
+  assert.ok((byRider.get("frost") ?? 0) < hits.edge + hits.obstacle);
+});
+
+for (const pads of [true, false]) test(`starter equipment wins without purchased boosters (road pads ${pads ? "on" : "off"})`, () => {
+  const course = new RaceCourse(pads ? ZONE_DEBUG_COURSE : { ...ZONE_DEBUG_COURSE, boosts: [] });
+  const sim = start(course, false);
+  const player = sim.player;
+  for (const rider of sim.racers) {
+    assert.equal(rider.board, "longboard");
+    assert.deepEqual(rider.performance, player.performance);
+    assert.equal(rider.pushPeriod, player.pushPeriod);
+    assert.equal(rider.kicks, player.kicks);
+  }
+  const impacts = new Map(sim.racers.map(rider => [rider.id, { obstacles: 0, boundaries: 0, rider: 0 }]));
+  const resolve = sim.resolveContact.bind(sim);
+  sim.resolveContact = (racer, obstacle, hit, ...args) => {
+    const speed = racer.speed;
+    const continuing = obstacle ? racer.obstacleContacts.has(obstacle) : racer.fenceContact;
+    resolve(racer, obstacle, hit, ...args);
+    assert.equal(racer.speed, speed * (continuing ? 1 : 0.5));
+    if (!continuing) impacts.get(racer.id)[obstacle ? "obstacles" : "boundaries"]++;
+  };
+  const riderContact = sim.riderContact.bind(sim);
+  sim.riderContact = (racer, side) => {
+    impacts.get(racer.id).rider++;
+    riderContact(racer, side);
+  };
+  for (let i = 0; i < 90 / PHYSICS.step && !sim.racers.every(racer => racer.finished); i++) {
+    let line = 0;
+    for (const obstacle of course.obstacles) {
+      const ahead = obstacle.s - player.s;
+      if (ahead < -5 || ahead > 30) continue;
+      const weight = Math.max(0, Math.min(1, (30 - ahead) / 18, (ahead + 5) / 4));
+      const margin = Math.max(0, obstacle.halfWidth + 0.95 - Math.abs(obstacle.lat));
+      line += weight * margin * (obstacle.lat > 0 ? -1 : 1);
+    }
+    const steer = steerToward(sim, player.push > 0 ? 0 : line, Math.max(4, player.speed * 0.26), 5.5);
+    sim.update(PHYSICS.step, { steer }, false);
+    assert.equal(player.speedBooster, 0);
+    if (!pads) assert.equal(player.boost, 0);
+  }
+  assert.ok(sim.racers.every(racer => racer.finished),
+    JSON.stringify(sim.racers.map(({ id, s, lat, deflection }) => ({ id, s, lat, deflection }))));
+  assert.equal(player.place, 1);
+  assert.equal(impacts.get(player.id).obstacles + impacts.get(player.id).boundaries, 0);
+  console.log("Benchmark replay", sim.racers.map(r => ({ id: r.id, seconds: +r.finishTime.toFixed(2), ...impacts.get(r.id) })));
+});
+
+test("equal boards and steering commands give the same drive and braking for player and rival", () => {
+  const sim = start(new RaceCourse(ZONE_DEBUG_COURSE), false);
+  const [player, rival] = sim.racers;
+  sim.racers.splice(2);
+  for (const [speed, steer, cooldown] of [[8, 0, 0], [29, 1, 0], [13, 0.2, PHYSICS.collision.cooldown]]) {
+    for (const racer of [player, rival]) {
+      arrangeRider(sim, racer, 196, 0, speed, 0.4);
+      Object.assign(racer, { contactCooldown: cooldown, tuckAmount: 0 });
+      sim.integrateSpeed(racer, PHYSICS.step, steer);
+    }
+    assert.equal(player.speed, rival.speed);
+    assert.equal(player.heading, rival.heading);
+    assert.equal(player.braking, rival.braking);
+  }
+});
+
+const advancedAttributes = {
+  maxNormalSpeed: 35, acceleration: 1.35, handling: 0.8, stability: 0.9, recovery: 1.24, landingControl: 1.15,
+};
+
+test("the race grid resolves character, equipment and intelligence independently", () => {
+  const driving = BENCHMARK_RIVALS.aggressive;
+  const run = (attributes, profile = driving) => {
+    const sim = start(cleanCourse({ raceGrid: {
+      seed: 2034, commonLaunch: true,
+      rivals: [{ ...DEFAULT_RIVALS[0], character: "frost", board: "longboard", attributes, driving: profile }],
+    } }), false);
+    assert.equal(sim.racers.length, 2);
+    const rival = sim.racers[1];
+    sim.reset();
+    assert.equal(sim.racers[1], rival);
+    assert.equal(rival.character, "frost");
+    assert.equal(rival.board, "longboard");
+    assert.equal(rival.driving, profile);
+    sim.start();
+    return { sim, rival };
+  };
+  const starter = run();
+  const tuned = run(advancedAttributes);
+  const technical = run(advancedAttributes, BENCHMARK_RIVALS.technical);
+  assert.deepEqual(tuned.rival.performance, advancedAttributes);
+  assert.deepEqual(tuned.rival.performance, technical.rival.performance);
+  assert.deepEqual(tuned.sim.player.performance, starter.sim.player.performance);
+  advance(starter.sim, 1);
+  advance(tuned.sim, 1);
+  assert.ok(tuned.rival.speed > starter.rival.speed * 1.3);
+  for (const { sim, rival } of [starter, tuned, technical]) {
+    arrangeRider(sim, rival, 60, 0, 29);
+    rival.nextPlan = 0;
+    advance(sim, 2);
+  }
+  assert.ok(tuned.rival.speed > 30 && tuned.rival.speed <= 35);
+  assert.notEqual(tuned.rival.speed, technical.rival.speed);
+  assert.notEqual(tuned.rival.steeringCommand, technical.rival.steeringCommand);
+});
+
+test("seeded rival replays log individual physical contacts, finishes and equipment", () => {
+  const grid = ZONE_DEBUG_COURSE.raceGrid;
+  function replay(seed, advanced = false) {
+    const rivals = grid.rivals.map(rival => advanced && rival.id === "zip"
+      ? { ...rival, board: "speed", attributes: advancedAttributes } : rival);
+    const sim = start(new RaceCourse({ ...ZONE_DEBUG_COURSE, raceGrid: { ...grid, seed, rivals } }), false);
+    const counts = new Map(rivals.map(({ id }) => [id, { obstacle: 0, boundary: 0, rider: 0 }]));
+    const resolve = sim.resolveContact.bind(sim);
+    sim.resolveContact = (racer, obstacle, hit, ...args) => {
+      const speed = racer.speed;
+      const continuing = obstacle ? racer.obstacleContacts.has(obstacle) : racer.fenceContact;
+      resolve(racer, obstacle, hit, ...args);
+      assert.equal(racer.speed, speed * (continuing ? 1 : 0.5));
+    };
+    for (let i = 0; i < 90 / PHYSICS.step && !sim.racers.every(racer => racer.finished); i++) {
+      sim.update(PHYSICS.step, neutral, true);
+      for (const event of sim.events) {
+        if (event.type === "bump" && counts.has(event.id)) counts.get(event.id)[event.source]++;
+      }
+    }
+    return sim.racers.slice(1).map(racer => {
+      assert.ok(racer.finished && !racer.crashed, `seed ${seed}, ${racer.id} at ${racer.s}`);
+      return { id: racer.id, board: racer.board, ...racer.performance, ...counts.get(racer.id), finish: +racer.finishTime.toFixed(3) };
+    });
+  }
+  const reference = replay(811);
+  assert.deepEqual(replay(811), reference);
+  const alternate = replay(2034);
+  const third = replay(4261);
+  const advanced = replay(2034, true);
+  assert.notDeepEqual(alternate, reference);
+  assert.notDeepEqual(third, alternate);
+  assert.notEqual(advanced[2].finish, alternate[2].finish);
+  const contacts = [...reference, ...alternate, ...third, ...advanced];
+  assert.ok(contacts.some(racer => racer.obstacle > 0) && contacts.some(racer => racer.boundary > 0));
+  for (const [seed, variant, results] of [[811, "starter", reference], [2034, "starter", alternate],
+    [4261, "starter", third], [2034, "advanced test", advanced]]) {
+    console.log("Phase 4G.3 replay", JSON.stringify({ seed, variant, results }));
+  }
+});
+
+test("excessive entry speed carries the aggressive rival into the outside of a banked turn", () => {
+  const course = new RaceCourse({ ...ZONE_DEBUG_COURSE, obstacles: [], boosts: [] });
+  const s = course.sections.find(section => section.id === "snow-shelf").start + 31;
+  const { tangent } = course.sample(s);
+  for (const [speed, expected] of [[19, 0], [29.8, 1]]) {
+    const sim = start(course, false);
+    const zip = sim.racers[3];
+    sim.racers.splice(1, 2);
+    Object.assign(sim.player, { s: course.finishS, finished: true, finishLocked: true });
+    arrangeRider(sim, zip, s, -3, speed, Math.atan2(tangent.x, tangent.z));
+    const resolve = sim.resolveContact.bind(sim);
+    let contacts = 0;
+    sim.resolveContact = (rider, obstacle, hit, ...args) => {
+      const first = !rider.fenceContact;
+      const speedBefore = rider.speed;
+      resolve(rider, obstacle, hit, ...args);
+      assert.equal(rider.speed, speedBefore * (first ? 0.5 : 1));
+      if (first) contacts++;
+    };
+    advance(sim, 1.2, neutral, 120);
+    assert.equal(contacts, expected);
+    assert.ok(zip.s > s + 15 && !zip.crashed);
+  }
+});
+
+test("rival cornering errors depend on the combination of equipment and decisions", () => {
+  function boundaryHits(attributes, driving) {
+    const course = new RaceCourse({
+      ...ZONE_DEBUG_COURSE, obstacles: [], boosts: [],
+      raceGrid: { seed: 811, rivals: [{ ...DEFAULT_RIVALS[2], attributes, driving }] },
+    });
+    const s = course.sections.find(section => section.id === "snow-shelf").start + 31;
+    const { tangent } = course.sample(s);
+    return [21, 23, 25, 27, 29].reduce((total, speed) => {
+      const sim = start(course, false);
+      const zip = sim.racers[1];
+      sim.racers.splice(0, 1);
+      arrangeRider(sim, zip, s, -2.5, speed, Math.atan2(tangent.x, tangent.z));
+      return total + advance(sim, 1.2, neutral, 120)
+        .filter(event => event.type === "bump" && event.source === "boundary").length;
+    }, 0);
+  }
+  const aggressive = BENCHMARK_RIVALS.aggressive;
+  const advanced = boundaryHits(advancedAttributes, aggressive);
+  const betterHandling = boundaryHits({ ...advancedAttributes, handling: 1.35 }, aggressive);
+  const cautious = boundaryHits(advancedAttributes, BENCHMARK_RIVALS.technical);
+  assert.ok(advanced > betterHandling && advanced > cautious, JSON.stringify({ advanced, betterHandling, cautious }));
+});
+
+test("the technical rival still takes physical contact on both sides of an open wash", () => {
+  const course = new RaceCourse({ ...ZONE_DEBUG_COURSE, obstacles: [], boosts: [] });
+  const wash = course.sections.find(section => section.id === "dune-wash");
+  const s = wash.start + 38;
+  for (const side of [-1, 1]) {
+    const sim = start(course, false);
+    const frost = sim.racers.find(racer => racer.id === "frost");
+    sim.racers.splice(0, sim.racers.length, frost);
+    const { tangent } = course.sample(s);
+    const heading = Math.atan2(tangent.x, tangent.z) + side * 0.9;
+    arrangeRider(sim, frost, s, side * (course.fenceLimitAt(s, heading, side) - 0.02), 20, heading);
+    const resolve = sim.resolveContact.bind(sim);
+    let impacts = 0;
+    sim.resolveContact = (racer, obstacle, hit, ...args) => {
+      const first = !racer.fenceContact;
+      const speed = racer.speed;
+      resolve(racer, obstacle, hit, ...args);
+      assert.equal(obstacle, undefined);
+      assert.equal(racer.speed, speed * (first ? 0.5 : 1));
+      if (first) impacts++;
+    };
+    for (let i = 0; i < 160 && frost.s < s + 7; i++) sim.update(PHYSICS.step, neutral, false);
+    assert.equal(impacts, 1);
+    assert.ok(frost.s >= s + 7 && !frost.fenceContact && !frost.crashed);
   }
 });
 
@@ -482,6 +853,36 @@ test("the Alpine ramp mesh follows the shared surface through the approach and l
   }
 });
 
+const rampCases = [
+  [11, 0, "Ollie"], [21, 1.25, "Indy"], [21, -1.25, "Melon"],
+  [27, 0.4, "Kickflip"], [27, -0.4, "Heelflip"],
+];
+
+test("a real ramp crossing locks a suitable trick and leaves time for touchdown", () => {
+  const course = new RaceCourse(ZONE_DEBUG_COURSE);
+  for (const [speed, offset, expected] of rampCases) {
+    const sim = start(course);
+    placeRider(sim, course.rampEnd - 6, offset, speed);
+    let observed = false;
+    for (let i = 0; i < 300; i++) {
+      sim.update(PHYSICS.step, neutral, false);
+      const pose = trickPose(sim.player);
+      if (sim.player.air) {
+        observed = true;
+        assert.equal(pose.name, expected);
+        if (sim.player.flightTime >= sim.player.flightBudget * 0.85) {
+          assert.equal(pose.release + pose.grabWeight + pose.tuck, 0);
+        }
+      } else if (observed) {
+        assert.equal(pose, undefined);
+        assert.ok(sim.player.landTimer > 0 && sim.player.flightTime >= sim.player.flightBudget);
+        break;
+      }
+    }
+    assert.ok(observed && !sim.player.air);
+  }
+});
+
 test("all four production rider GLBs bind, animate and maintain deck and road contact", async t => {
   // Texture pixels are irrelevant here. The production loader still decodes the mesh and animation data.
   function mockGlobal(name, value) {
@@ -496,7 +897,7 @@ test("all four production rider GLBs bind, animate and maintain deck and road co
   const boardUrl = await modelUrl(SKATEBOARDS.longboard.model);
   const debugRoad = new RaceCourse(ROAD_DEBUG_COURSE);
 
-  for (const { id, character } of RACE_ROSTER) {
+  for (const { id, character } of [PLAYER_ENTRY, ...DEFAULT_RIVALS]) {
     const { model, boardTint } = CHARACTERS[character];
     const url = await modelUrl(model);
     const gltf = await loadGltf(url);
@@ -535,8 +936,8 @@ test("all four production rider GLBs bind, animate and maintain deck and road co
     const view = new RiderView(id, boardTint);
     await view.load(url, boardUrl);
     const { player } = new RaceSim(debugRoad);
-    const frame = (phase = -1, heightAt = () => 0) => {
-      const contact = view.driveRace(player, phase, null, 1 / 60);
+    const frame = (phase = -1, heightAt = () => 0, prepare = 0) => {
+      const contact = view.driveRace(player, phase, null, 1 / 60, prepare);
       view.update(1 / 60, player.speed, contact ? heightAt : undefined);
     };
     view.root.position.y = 0.01;
@@ -561,10 +962,16 @@ test("all four production rider GLBs bind, animate and maintain deck and road co
     assert.ok(view.actions.get("CarveRight").time > 0, id);
     assert.ok(Math.abs(view.footGaps().rightGap) < 0.004, id);
 
+    const hips = view.root.getObjectByName("Hips");
+    const standing = hips.getWorldPosition(new Vector3()).y;
+    for (let i = 0; i < 12; i++) frame(-1, undefined, (i + 1) / 12);
+    assert.ok(hips.getWorldPosition(new Vector3()).y < standing - 0.03, id + " loads the approach");
+    assert.ok(Math.abs(view.footGaps().leftGap) < 0.018 && Math.abs(view.footGaps().rightGap) < 0.018, id);
+
     for (const [clip, state, frames] of [
       ["Jump", { air: true, jumpTimer: PHYSICS.jump.animationSeconds }, 9],
       ["Air", { jumpTimer: 0 }, 24],
-      ["Land", { air: false, landTimer: PHYSICS.jump.landSeconds }, 22],
+      ["Land", { air: false, landTimer: PHYSICS.jump.landSeconds, landingImpact: 0.9 }, 22],
     ]) {
       Object.assign(player, state);
       const timer = clip === "Jump" ? "jumpTimer" : clip === "Land" ? "landTimer" : null;
@@ -579,6 +986,72 @@ test("all four production rider GLBs bind, animate and maintain deck and road co
       }
       assert.equal(view.stance().local.clip, clip);
     }
+    Object.assign(player, { landTimer: 0, steer: 0, tuck: true });
+    for (let i = 0; i < 24; i++) frame();
+    assert.equal(view.stance().local.clip, "Tuck", id);
+
+    for (const [speed, offset, expected] of rampCases) {
+      view.resetPose();
+      const duration = speed === 11 ? 0.77 : speed === 21 ? 1.01 : 1.14;
+      Object.assign(player, { speed, air: true, rampAir: true, takeoffLat: offset, flightBudget: duration });
+      const board = view.root.getObjectByName("Skateboard");
+      const rollSign = expected === "Kickflip" ? 1 : expected === "Heelflip" ? -1 : 0;
+      for (const t of [0, 0.1, 0.2, 0.3, 0.37, 0.45, 0.49, 0.55, 0.62, 0.68, 0.75, 0.85, 0.97]) {
+        player.flightTime = duration * t;
+        player.jumpTimer = Math.max(0, PHYSICS.jump.animationSeconds - player.flightTime);
+        frame();
+        const gaps = view.footGaps();
+        const label = id + " " + expected + " at " + t;
+        assert.equal(view.trick.name, expected, label);
+        if (rollSign && t >= 0.3 && t <= 0.68) {
+          assert.ok(Math.min(gaps.leftGap, gaps.rightGap) > 0.12, label);
+          assert.ok(board.position.y - gaps.deck * (1 - Math.cos(board.rotation.z)) < -0.09, label);
+        } else if (!rollSign || t >= 0.85 || t < 0.14) {
+          assert.ok(Math.max(Math.abs(gaps.leftGap), Math.abs(gaps.rightGap)) < 0.018, label);
+        }
+        if (t === 0.49 || t >= 0.85) {
+          assert.ok(Math.abs(board.rotation.z - rollSign * Math.PI * (t === 0.49 ? 1 : 2)) < 1e-6, label);
+          assert.equal(view.boardRoot.rotation.z, 0);
+          assert.equal(view.root.getObjectByName("Deck").parent, board);
+          assert.equal(view.root.getObjectByName("Wheel_FL").parent, board);
+          assert.ok(hips.getWorldPosition(new Vector3()).y > 0.3, label);
+        }
+        if (["Indy", "Melon"].includes(expected) && t >= 0.45 && t <= 0.55) {
+          const rear = expected === "Indy";
+          const hand = view.root.getObjectByName(rear ? "Middle2R" : "Middle2L");
+          const contact = board.worldToLocal(hand.getWorldPosition(new Vector3()));
+          assert.ok(contact.distanceTo(new Vector3(rear ? -0.125 : 0.125, gaps.deck, 0)) < 0.012, label);
+        }
+      }
+      Object.assign(player, { air: false, rampAir: false, landTimer: PHYSICS.jump.landSeconds });
+      frame();
+      assert.equal(board.rotation.z, 0);
+      assert.equal(view.trick, undefined);
+      assert.ok(Math.abs(view.footGaps().leftGap) < 0.018);
+    }
+    Object.assign(player, { landTimer: 0, speed: 20 });
+
+    // Inspect posed skin at rail height, including the extended hands in Tuck.
+    for (const side of [-1, 1]) for (const [clip, yaw] of [["Tuck", 0], ["CarveLeft", 0.55], ["CarveRight", 1.15]]) {
+      view.resetPose();
+      const gap = PHYSICS.collision.fenceHalfWidth * Math.cos(yaw) + PHYSICS.collision.fenceHalfLength * Math.sin(yaw)
+        + PHYSICS.collision.skin;
+      view.root.rotation.y = side * yaw;
+      view.play(clip, 0);
+      view.setSteerVisual(side, true, null, false, 0, { forward: -0.12, side: -side * 0.18 }, 25, new Vector3(side * gap, 0, 0));
+      view.update(0.16, 25);
+      view.root.updateMatrixWorld(true);
+      const point = new Vector3();
+      for (const mesh of view.root.getObjectsByProperty("isSkinnedMesh", true)) {
+        mesh.skeleton.update();
+        for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+          mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld);
+          if (point.y < 1.14) assert.ok(point.x * side < gap, id + " " + clip + " " + mesh.name);
+        }
+      }
+    }
+    view.resetPose();
+    view.root.rotation.y = 0;
 
     for (const s of [110, 195.3, 296.8, 320, 430, 510, 598]) {
       const { tangent } = debugRoad.sample(s);
@@ -815,7 +1288,8 @@ test("angled roadside contacts clear the board and halve speed once across road 
 
 test("both fences keep the board inside on the legacy road and in all four demo zones", () => {
   const { riderHalfLength, riderHalfWidth } = PHYSICS.collision;
-  for (const [definition, station] of [[alpine, 48], [ROAD_DEBUG_COURSE, 195], ...[105, 235, 450, 510, 647].map(s => [ZONE_DEBUG_COURSE, s])]) {
+  const stations = [210, 450, 570, 825, 904, 1070, 1190];
+  for (const [definition, station] of [[alpine, 48], [ROAD_DEBUG_COURSE, 195], ...stations.map(s => [ZONE_DEBUG_COURSE, s])]) {
     const course = new RaceCourse({ ...definition, ramp: null, obstacles: [], boosts: [] });
     const reference = start(new RaceCourse({ ...definition, ramp: null, obstacles: [], boosts: [],
       ...(definition.road ? { fenceClearance: 20 } : { fenceOffset: 20 }),
@@ -855,11 +1329,85 @@ test("both fences keep the board inside on the legacy road and in all four demo 
   }
 });
 
+test("rapidly narrowing banked bends clear both rails, including the nose before the width knot", () => {
+  const definition = {
+    ...ROAD_DEBUG_COURSE, obstacles: [],
+    road: { origin: [0, 30, 0], initial: { halfWidth: 8, grade: -0.17, bank: 9 }, sections: [{
+      id: "merge", length: 80, surface: "concrete", controls: [24, [6, 52], [17, 78]],
+      profile: [
+        { at: 0.375, halfWidth: 8, grade: -0.17, bank: 9 },
+        { at: 0.45, halfWidth: 3, grade: -0.1, bank: -8 },
+        { at: 1, halfWidth: 3, grade: -0.03, bank: 0 },
+      ],
+    }] },
+  };
+  const course = new RaceCourse(definition);
+  for (const side of [-1, 1]) {
+    const sim = start(course);
+    const reference = start(new RaceCourse({ ...definition, fenceClearance: 10 }));
+    for (const run of [sim, reference]) placeRider(run, 29, side * 7.4, 29);
+    let bumps = 0;
+    for (let i = 0; i < 360 && sim.player.s < 51; i++) {
+      if (!bumps) reference.update(PHYSICS.step, neutral, false);
+      sim.update(PHYSICS.step, neutral, false);
+      const { s, heading, speed } = sim.player;
+      if (sim.events.some(event => event.type === "bump")) {
+        assert.equal(speed, reference.player.speed * 0.5);
+        bumps++;
+      }
+      const { position } = sim.worldOf(sim.player);
+      for (const x of [-0.28, 0.28]) for (const z of [-0.5, 0.5]) {
+        const point = new Vector3(x, 0, z).applyAxisAngle(new Vector3(0, 1, 0), heading).add(position);
+        const corner = course.projectPosition(s, point);
+        assert.ok(Math.abs(corner.lat) < course.fenceInnerEdge(corner.s));
+      }
+      assert.ok(!sim.player.crashed && speed > 0);
+    }
+    assert.equal(bumps, 1);
+    assert.ok(sim.player.s >= 51 && !sim.player.fenceContact);
+  }
+});
+
 test("the imported bridge rail face shares the collider edge on both sides at every tested width", async () => {
   const file = await readFile(new URL("../src/assets/alpine/bridge-rail.glb", import.meta.url));
   const { scene } = await new GLTFLoader().parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), "");
   const asset = ROAD_DEBUG_COURSE.road.sections.find(section => section.id === "highway-bridge").asset;
   const assets = { colorMap: null, roughnessMap: null, roadModels: new Map([[asset.url, scene]]) };
+  const demo = new RaceCourse(ZONE_DEBUG_COURSE);
+  const fences = makeAlpineFences(demo, assets, false);
+  fences.add(makeAlpineRoad(demo, assets, false, () => 0).getObjectByName("farm-bridge"));
+  fences.updateMatrixWorld(true);
+  const bridge = demo.sections.find(section => section.asset);
+  for (const s of [bridge.start + 0.002, bridge.start + 20.32, bridge.start + 40.67, bridge.end - 0.002]) {
+    for (const side of [-1, 1]) {
+      const face = demo.fencePoint(s, side);
+      const across = demo.sample(s).normal.multiplyScalar(side);
+      const origin = face.clone().addScaledVector(across, -0.5);
+      origin.y += 0.69;
+      const hit = new Raycaster(origin, across, 0, 1).intersectObject(fences, true)[0];
+      assert.ok(hit && Math.abs(hit.distance - 0.5) < 0.001, "rail face at " + s + " side " + side);
+    }
+  }
+  const offsets = { metal: 0.68, stone: 0.34, rock: 0.35, terrain: 0.1, snowbank: 0.32, invisible: 0.12 };
+  const tested = new Set();
+  for (const section of demo.sections) {
+    if (section.asset) continue;
+    for (const t of [0.0001, 0.23, 0.7, 0.9999]) for (const side of [-1, 1]) {
+      const s = section.start + (section.end - section.start) * t;
+      const kind = demo.boundaryAt(s, side);
+      tested.add(kind);
+      const face = demo.fencePoint(s, side);
+      const across = demo.sample(s).normal.multiplyScalar(side);
+      const origin = face.clone().addScaledVector(across, -0.5);
+      origin.y += offsets[kind];
+      const hit = new Raycaster(origin, across, 0, 0.55).intersectObject(fences, true)[0];
+      if (kind === "invisible") assert.equal(hit, undefined);
+      else assert.ok(hit && Math.abs(hit.distance - 0.5) < 0.001, kind + " at " + s);
+      assert.ok(Number.isFinite(demo.sweepFence(s, s, origin, across.x, across.z,
+        Math.atan2(across.x, across.z), side)), kind + " collision at " + s);
+    }
+  }
+  assert.deepEqual([...tested].sort(), Object.keys(offsets).sort());
   for (const [halfWidth, bank] of [[2.8, -12], [4.15, 0], [7, 12]]) {
     const course = roadsideCourse(halfWidth, bank, asset);
     const rail = makeAlpineRoad(course, assets, false, () => 0).getObjectByName("roadside");
@@ -937,12 +1485,17 @@ test("legacy progress and unused boosters survive save reloads", (context) => {
 });
 
 test("magnet moves coins during a speed boost and stops acquiring targets on expiry", () => {
-  const course = cleanCourse({ magnets: [[0.05, 0]] });
+  const length = cleanCourse().length;
+  const course = cleanCourse({
+    magnets: [[0.05, 0]],
+    groundCoinTrails: [
+      { start: 0.05 + 8 / length, end: 0.05 + 9.5 / length, spacing: 1, offsets: [0.53] },
+      { start: 0.05 + 20 / length, end: 0.05 + 21 / length, spacing: 6, offsets: [-0.53] },
+    ],
+  });
   const sim = start(course);
   const s = course.magnets[0].s;
-  const coin = { s: s + 8, lat: 2, taken: false };
-  const secondCoin = { s: s + 9, lat: -2, taken: false };
-  course.coins.push(coin, secondCoin);
+  const [coin, secondCoin, laterCoin] = course.coins;
   placeRider(sim, s, 0, 20);
   assert.equal(sim.activateSpeedBooster(1, () => true), true);
   sim.update(PHYSICS.step, neutral, false);
@@ -956,8 +1509,6 @@ test("magnet moves coins during a speed boost and stops acquiring targets on exp
   sim.player.magnet = PHYSICS.step;
   sim.update(PHYSICS.step, neutral, false);
   assert.equal(sim.player.magnet, 0);
-  const laterCoin = { s: sim.player.s + 6, lat: 2, taken: false };
-  course.coins.push(laterCoin);
   const events = advance(sim, 1);
   assert.equal(laterCoin.attraction, undefined);
   assert.equal(coin.taken, true);
@@ -973,7 +1524,7 @@ test("magnet moves coins during a speed boost and stops acquiring targets on exp
 
 test("coin flight eases into a curve and meets the target at collection", () => {
   const mesh = new Object3D();
-  const flight = { origin: new Vector3(), position: new Vector3(), progress: 0, initialDistance: 8, side: 1 };
+  const flight = { origin: new Vector3(), position: new Vector3(), progress: 0, initialDistance: 8, side: 1, rightX: 1, rightZ: 0 };
   poseAttractedCoin(mesh, flight);
   assert.equal(mesh.position.length(), 0);
   flight.progress = 0.25;
@@ -989,6 +1540,105 @@ test("coin flight eases into a curve and meets the target at collection", () => 
   flight.position.set(0.5, 1, 8);
   poseAttractedCoin(mesh, flight);
   assert.ok(mesh.position.distanceTo(flight.position) < 1e-9);
+  flight.rightX = 0;
+  flight.rightZ = -1;
+  flight.progress = 0.5;
+  flight.position.set(4, 0, 0);
+  poseAttractedCoin(mesh, flight);
+  assert.ok(mesh.position.z < 0 && mesh.position.y > 0, "the sweep rotates with the travel frame");
+});
+
+test("benchmark coin trails cover the course and clear terrain, rails and obstacles", () => {
+  for (const definition of [alpine, ZONE_DEBUG_COURSE]) {
+    const course = new RaceCourse(definition);
+    const ground = course.coins.filter(coin => !coin.airborne);
+    const air = course.coins.filter(coin => coin.airborne);
+    assert.ok(ground.length >= 280 && ground.length <= 530, ground.length);
+    assert.ok(air.length >= 24 && air.length <= 30, air.length);
+    assert.ok(course.magnets.some(magnet => magnet.airborne));
+    for (const coin of ground) {
+      assert.ok(Math.abs(coin.position.y - course.groundHeight(coin.s, coin.lat) - COLLECTIBLES.coinHeight) < 1e-7);
+    }
+    for (const coin of course.coins) {
+      assert.ok(Math.abs(coin.lat) + COLLECTIBLES.coinRadius < Math.min(course.halfWidth(coin.s), course.fenceInnerEdge(coin.s)));
+      assert.ok(!course.obstacles.some(obstacle => withinObstacle(obstacle, coin.position, COLLECTIBLES.coinRadius)));
+    }
+    const rows = definition.groundCoinTrails;
+    const coinsIn = index => ground.filter(coin => coin.s >= rows[index].start * course.length && coin.s < rows[index].end * course.length);
+    assert.ok(coinsIn(0).every(coin => Math.abs(coin.lat) < 1e-8), "straight centre trail");
+    assert.ok(coinsIn(1).some(coin => coin.lat > 1) && coinsIn(1).some(coin => coin.lat < -1), "curved trail");
+    const staggered = coinsIn(3).sort((a, b) => a.s - b.s);
+    assert.ok(staggered[0].lat < 0 && staggered[1].lat > 0 && staggered[1].s > staggered[0].s, "staggered rows");
+    assert.ok(coinsIn(4).some(coin => coin.lat < 0 && ground.some(other => other.s === coin.s && other.lat > 0)), "parallel rows");
+  }
+});
+
+test("a neutral ramp approach reaches the centre air trail at normal speed without a magnet", () => {
+  for (const definition of [alpine, ZONE_DEBUG_COURSE]) {
+    const course = new RaceCourse({ ...definition, magnets: [], rampCoinTrails: { ...definition.rampCoinTrails, magnet: undefined } });
+    const firstAir = course.coins.find(coin => coin.airborne);
+    const ground = start(course);
+    placeRider(ground, firstAir.s, firstAir.lat, 0);
+    advance(ground, 0.15);
+    assert.equal(firstAir.taken, false, "ground passage cannot claim the elevated coin");
+    const sim = start(course);
+    placeRider(sim, course.rampEnd - 6, 0, 21);
+    const coins = advance(sim, 2).filter(event => event.type === "coin" && event.airborne);
+    assert.ok(coins.length >= 4, "coins reached on the authored approach: " + coins.length);
+    assert.ok(coins.every(event => !event.attracted));
+  }
+});
+
+test("the unified ramp magnet activates in flight and claims ground and air coins once", () => {
+  const course = new RaceCourse(ZONE_DEBUG_COURSE);
+  const sim = start(course);
+  const magnet = course.magnets.find(pickup => pickup.airborne);
+  placeRider(sim, course.rampStart - 6, 0, 21);
+  let airActivation = false;
+  const coins = [];
+  for (let frame = 0; frame < 140; frame++) {
+    sim.update(PHYSICS.step * 2, neutral, false);
+    if (!airActivation && magnet.taken) {
+      assert.ok(sim.events.some(event => event.type === "magnet"));
+      assert.ok(sim.player.air);
+      airActivation = true;
+      assert.equal(sim.activateSpeedBooster(1, () => true), true);
+    }
+    coins.push(...sim.events.filter(event => event.type === "coin"));
+  }
+  assert.ok(airActivation && magnet.taken);
+  assert.ok(sim.player.magnet > 0 && sim.player.speedBooster > 0);
+  assert.ok(coins.some(event => event.airborne && event.attracted));
+  assert.ok(coins.some(event => !event.airborne && event.attracted));
+  assert.equal(sim.coins, coins.length);
+  assert.equal(sim.coins, course.coins.filter(coin => coin.taken).length);
+  sim.reset();
+  assert.equal(sim.coins, 0);
+  assert.ok(course.coins.every(coin => !coin.taken && !coin.attraction) && !magnet.taken);
+});
+
+test("the chase camera eases flight framing in and out without changing ground framing", () => {
+  const camera = new RaceCamera();
+  const pose = { position: new Vector3(), tangent: new Vector3(0, 0, 1), bank: 0 };
+  const right = new Vector3(1, 0, 0);
+  const player = { speed: 21, air: false, boost: 0, finished: false };
+  const track = frames => {
+    for (let i = 0; i < frames; i++) camera.track(pose, right, player, 1 / 60);
+  };
+  camera.snap(pose);
+  track(150);
+  const groundHeight = camera.camera.position.y;
+  player.air = true;
+  track(1);
+  assert.ok(camera.camera.position.y > groundHeight && camera.camera.position.y - groundHeight < 0.02);
+  track(90);
+  const airborneHeight = camera.camera.position.y;
+  assert.ok(airborneHeight > groundHeight + 0.4);
+  player.air = false;
+  track(1);
+  assert.ok(camera.camera.position.y < airborneHeight && airborneHeight - camera.camera.position.y < 0.02);
+  track(150);
+  assert.ok(Math.abs(camera.camera.position.y - groundHeight) < 0.001);
 });
 
 test("all riders receive two or three timed push strokes and the launch accelerates progressively", () => {
@@ -1221,8 +1871,8 @@ test("direct, edge and roadside impacts halve speed once and clear smoothly", ()
 
 test("central obstacles on banked and wide zone roads do not accumulate speed against the face", () => {
   const demo = new RaceCourse(ZONE_DEBUG_COURSE);
-  for (const [station, kind, speed] of [[105, "hay", 8], [198.72, "barrier", 14],
-    [485, "barrier", 25], [668, "log", 18]]) {
+  for (const [station, kind, speed] of [[105, "hay", 8], [210, "barrier", 14],
+    [904, "barrier", 25], [1070, "log", 18]]) {
     const definition = { ...ZONE_DEBUG_COURSE, ramp: null, boosts: [], obstacles: [] };
     const reference = start(new RaceCourse(definition));
     const course = new RaceCourse({ ...definition, obstacles: [[kind, station / demo.length, 0]] });
@@ -1258,6 +1908,66 @@ test("central obstacles on banked and wide zone roads do not accumulate speed ag
   }
 });
 
+test("player and every AI board contact the same direct, edge and rotated tip sweeps", () => {
+  const rivals = DEFAULT_RIVALS.map(entry => ({ ...entry, board: "longboard", attributes: { maxNormalSpeed: 35 } }));
+  for (const entry of [PLAYER_ENTRY, ...rivals]) {
+    for (const [label, s, lat, heading, speed, expected] of [
+      ["direct", 108.95, 0, 0, 25, 1],
+      ["edge", 109.02, 0.73, 0, 34.9, 1],
+      ["rotated tip", 109.78, 1.105, -0.42, 34.9, 1],
+      ["clear ground gap", 110, 1.3, -0.42, 34.9, 0],
+      ["clear in flight", 108.95, 0, 0, 25, 0],
+    ]) {
+      const course = cleanCourse({ ramp: null, raceGrid: { rivals, player: { board: "longboard", attributes: { maxNormalSpeed: 35 } } } });
+      const obstacle = addObstacle(course, "hay", 110, 0);
+      const sim = start(course, false);
+      const racer = sim.racers.find(rider => rider.id === entry.id);
+      sim.racers.splice(0, sim.racers.length, racer);
+      arrangeRider(sim, racer, s, lat, speed, heading);
+      if (label === "clear in flight") Object.assign(racer, { air: true, rampAir: true, y: racer.y + 2, vy: 0 });
+      const resolve = sim.resolveContact.bind(sim);
+      let verified = 0;
+      sim.resolveContact = (rider, solid, hit, ...args) => {
+        const before = rider.speed;
+        const continuing = rider.obstacleContacts.has(solid);
+        assert.equal(solid, obstacle);
+        if (label === "rotated tip" && !continuing) {
+          assert.equal(sweepObstacle(solid, args[2], args[3]), null, "the old aligned hull misses the tip");
+        }
+        resolve(rider, solid, hit, ...args);
+        assert.equal(rider.speed, before * (continuing ? 1 : 0.5));
+        if (!continuing) verified++;
+      };
+      let bumps = 0;
+      for (let i = 0; i < (expected ? 240 : 1); i++) {
+        const previous = racer.lat;
+        sim.update(PHYSICS.step, neutral, false);
+        bumps += sim.events.filter(event => event.type === "bump" && event.source === "obstacle").length;
+        assert.ok(!withinObstacle(obstacle, sim.worldOf(racer).position, 0, racer.heading), `${entry.id} ${label}`);
+        assert.ok(!racer.crashed && !racer.remounting);
+        assert.ok(Math.abs(racer.lat - previous) < 0.31);
+        if (racer.s > obstacle.s + 3) break;
+      }
+      assert.equal(verified, expected, `${entry.id} ${label}`);
+      assert.equal(bumps, expected, `${entry.id} ${label}`);
+      if (expected) assert.ok(racer.s > obstacle.s + 3, `${entry.id} ${label} should clear`);
+    }
+  }
+});
+
+test("finished riders still sweep for physical obstacle contact while coasting", () => {
+  const course = cleanCourse({ ramp: null });
+  const obstacle = addObstacle(course, "hay", course.finishS + 2, 0);
+  const sim = start(course, false);
+  const rival = sim.racers[1];
+  sim.racers.splice(0, sim.racers.length, rival);
+  arrangeRider(sim, rival, course.finishS - 0.1, 0, 22);
+  const events = advance(sim, 1, neutral, 120);
+  assert.ok(rival.finished);
+  assert.equal(events.filter(event => event.type === "bump" && event.source === "obstacle").length, 1);
+  assert.ok(!withinObstacle(obstacle, sim.worldOf(rival).position, 0, rival.heading));
+});
+
 test("deflection chooses the open side between a roadside obstacle and a fence", () => {
   const course = cleanCourse();
   const obstacle = addObstacle(course, "hay", 110, course.fenceLimit - 0.45);
@@ -1266,7 +1976,8 @@ test("deflection chooses the open side between a roadside obstacle and a fence",
   const events = advance(sim, 3);
   assert.equal(events.filter((event) => event.type === "bump").length, 1);
   assert.equal(events.some((event) => event.type === "crash"), false);
-  assert.ok(sim.player.s > obstacle.s + 2 && sim.player.lat < obstacle.lat);
+  assert.ok(sim.player.s > obstacle.s + 2 && sim.player.lat < obstacle.lat,
+    JSON.stringify({ s: sim.player.s, lat: sim.player.lat, deflection: sim.player.deflection }));
 });
 
 test("deflection clears a narrow pocket between an obstacle and the fence", () => {

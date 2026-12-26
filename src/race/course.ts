@@ -1,24 +1,26 @@
 import * as THREE from "three";
 import { clamp, mulberry32 } from "../shared/math";
-import { PHYSICS } from "../config/gameplay";
+import { COLLECTIBLES, PHYSICS, POWER_UPS } from "../config/gameplay";
 import { ALPINE_ART, FENCE_POST_WIDTH } from "../config/rendering";
 import type { CourseDefinition } from "../content/levels";
-import { makeObstacle, type Obstacle } from "./obstacles";
+import { makeObstacle, withinObstacle, type Obstacle } from "./obstacles";
 import { compileRoad, type TrackSample } from "./road";
 import { compileEnvironmentZones, environmentBlendAt } from "../content/environments";
 export type { TrackSample } from "./road";
 
 export type BoostPad = { s: number; lat: number; halfWidth: number; halfLength: number };
-type Pickup = { s: number; lat: number; taken: boolean };
+type Pickup = { s: number; lat: number; position: THREE.Vector3; airborne: boolean; taken: boolean };
 export type CoinAttraction = {
   origin: THREE.Vector3;
   position: THREE.Vector3;
   initialDistance: number;
   progress: number;
   side: number;
+  rightX: number;
+  rightZ: number;
 };
 export type CoinPickup = Pickup & { attraction?: CoinAttraction };
-export const COIN_HEIGHT = 0.7;
+export type PickupCell = { coins: CoinPickup[]; magnets: Pickup[] };
 
 export class RaceCourse {
   private readonly curve?: THREE.CatmullRomCurve3;
@@ -26,10 +28,13 @@ export class RaceCourse {
   readonly length: number;
   readonly environments?: ReturnType<typeof compileEnvironmentZones>;
   readonly samples: TrackSample[] = [];
+  readonly fenceRows: { s: number; left: THREE.Vector3; right: THREE.Vector3; kit: boolean }[] = [];
+  readonly guardrailStarts: number[] = [];
   readonly obstacles: Obstacle[] = [];
   readonly boosts: BoostPad[] = [];
   readonly coins: CoinPickup[] = [];
-  readonly magnets: Pickup[];
+  readonly magnets: Pickup[] = [];
+  private readonly pickupGrid = new Map<number, Map<number, PickupCell>>();
   readonly rampStart: number;
   readonly rampEnd: number;
   readonly rampHeight: number;
@@ -62,7 +67,6 @@ export class RaceCourse {
       this.length = this.curve.getLength();
     }
     if (definition.environments) this.environments = compileEnvironmentZones(definition.environments, this.length);
-    this.magnets = (definition.magnets ?? []).map(([fraction, lat]) => ({ s: fraction * this.length, lat, taken: false }));
     this.finishS = this.length - finishInset;
     this.rampStart = ramp ? this.length * ramp.fraction : Infinity;
     this.rampEnd = this.rampStart + (ramp?.length ?? 0);
@@ -70,11 +74,40 @@ export class RaceCourse {
 
     const count = Math.ceil(this.length / sampleStep);
     const stations = Array.from({ length: count + 1 }, (_, i) => Math.min(this.length, i * sampleStep));
-    stations.push(...this.sections.map(section => section.end));
+    stations.push(...this.sections.flatMap(section => section.stations));
     for (const { start, end, to } of this.environments?.transitions ?? []) stations.push(start, to.start, end);
     for (const s of [...new Set(stations)].sort((a, b) => a - b)) this.samples.push(this.sampleAt(s));
+    this.buildFenceRows();
 
     this.placeFeatures();
+    for (const coin of this.coins) this.pickupCell(coin.position).coins.push(coin);
+    for (const magnet of this.magnets) this.pickupCell(magnet.position).magnets.push(magnet);
+  }
+
+  nearbyPickupCells(position: THREE.Vector3, radius: number, cells: PickupCell[]): void {
+    cells.length = 0;
+    const size = COLLECTIBLES.cellSize;
+    const minZ = Math.floor((position.z - radius) / size);
+    const maxZ = Math.floor((position.z + radius) / size);
+    for (let x = Math.floor((position.x - radius) / size); x <= Math.floor((position.x + radius) / size); x++) {
+      const row = this.pickupGrid.get(x);
+      if (!row) continue;
+      for (let z = minZ; z <= maxZ; z++) {
+        const cell = row.get(z);
+        if (cell) cells.push(cell);
+      }
+    }
+  }
+
+  private pickupCell(position: THREE.Vector3): PickupCell {
+    const size = COLLECTIBLES.cellSize;
+    const x = Math.floor(position.x / size);
+    const z = Math.floor(position.z / size);
+    const row = this.pickupGrid.get(x) ?? new Map<number, PickupCell>();
+    this.pickupGrid.set(x, row);
+    const cell = row.get(z) ?? { coins: [], magnets: [] };
+    row.set(z, cell);
+    return cell;
   }
 
   sectionAt(s: number) {
@@ -124,8 +157,8 @@ export class RaceCourse {
     };
   }
 
-  worldPosition(s: number, lat: number, height = 0): THREE.Vector3 {
-    return this.offsetPosition(this.sample(s), lat, height);
+  worldPosition(s: number, lat: number, height = 0, target?: THREE.Vector3): THREE.Vector3 {
+    return this.offsetPosition(this.sample(s), lat, height, target);
   }
 
   offsetPosition(sample: TrackSample, lat: number, height = 0, target = new THREE.Vector3()): THREE.Vector3 {
@@ -151,23 +184,149 @@ export class RaceCourse {
     return this.fenceOffset(s) - FENCE_POST_WIDTH / 2;
   }
 
+  boundaryAt(s: number, side: number) {
+    const boundary = this.sectionAt(s)?.boundary;
+    return typeof boundary === "string" ? boundary : boundary?.[side < 0 ? 0 : 1] ?? "timber";
+  }
+
+  /** Conservative bounds for each span of the paved road and shared fence faces. */
+  clearanceSpans(margin: number): THREE.Box3[] {
+    const stations = [...new Set([...this.samples.map(row => row.s), ...this.fenceRows.map(row => row.s)])]
+      .sort((a, b) => a - b);
+    const sectionBounds = (s: number) => {
+      const sample = this.sample(s);
+      const box = new THREE.Box3();
+      for (const side of [-1, 1]) {
+        const outward = sample.normal.clone().multiplyScalar(side);
+        const edge = this.offsetPosition(sample, sample.halfWidth * side);
+        box.expandByPoint(edge.addScaledVector(outward, margin));
+        box.expandByPoint(this.fencePoint(s, side).addScaledVector(outward, margin));
+      }
+      return box;
+    };
+    const spans: THREE.Box3[] = [];
+    let previous = sectionBounds(stations[0]);
+    for (const s of stations.slice(1)) {
+      const next = sectionBounds(s);
+      spans.push(previous.union(next));
+      previous = next;
+    }
+    return spans;
+  }
+
+  private buildFenceRows(): void {
+    // Match the actual longitudinal cuts in imported rails, including the Alpine kit.
+    const kits: { start: number; end: number; spans: number }[] = [];
+    for (const { start, end, asset } of this.sections) {
+      if (asset?.anchor !== "fence") continue;
+      kits.push({ start, end, spans: Math.ceil((end - start) / asset.tileLength) * (asset.faceSegments ?? 1) });
+    }
+    if (this.curve) {
+      const { railLength, railRanges } = ALPINE_ART.fence;
+      for (let i = 0; i * railLength < this.length; i++) {
+        const start = i * railLength, end = start + railLength;
+        if (!railRanges.some(([a, b]) => start >= a * this.length && end <= b * this.length)) continue;
+        this.guardrailStarts.push(start);
+        kits.push({ start, end, spans: ALPINE_ART.fence.faceSegments });
+      }
+    }
+    const rows = this.samples.filter(({ s }) => !kits.some(k => s >= k.start && s < k.end))
+      .map(({ s }) => ({ s, kit: false }));
+    for (const { start, end, spans } of kits) {
+      for (let j = 0; j < spans; j++) rows.push({ s: start + (end - start) * j / spans, kit: true });
+      if (!this.sections.length && !kits.some(k => Math.abs(k.start - end) < 1e-7)) rows.push({ s: end, kit: false });
+    }
+    for (const { s, kit } of rows.sort((a, b) => a.s - b.s)) {
+      const last = this.fenceRows.at(-1);
+      if (last && s - last.s < 1e-7) {
+        last.kit ||= kit;
+        continue;
+      }
+      const edge = this.fenceInnerEdge(s);
+      this.fenceRows.push({ s, kit, left: this.worldPosition(s, -edge), right: this.worldPosition(s, edge) });
+    }
+  }
+
+  fenceIndex(s: number): number {
+    let low = 0, high = this.fenceRows.length - 1;
+    while (high - low > 1) {
+      const mid = (low + high) >>> 1;
+      if (this.fenceRows[mid].s <= s) low = mid;
+      else high = mid;
+    }
+    return low;
+  }
+
+  fencePoint(s: number, side: number): THREE.Vector3 {
+    const i = this.fenceIndex(s);
+    const a = this.fenceRows[i], b = this.fenceRows[i + 1];
+    const key = side < 0 ? "left" : "right";
+    return a[key].clone().lerp(b[key], clamp((s - a.s) / (b.s - a.s), 0, 1));
+  }
+
+  // Closest point in plan view for the rider's near-rail pose. On a taper
+  // the direction to the face differs from the centreline normal.
+  fenceVector(s: number, lat: number, origin: THREE.Vector3, range: number): THREE.Vector3 | undefined {
+    if (this.fenceInnerEdge(s) - Math.abs(lat) > range * 2) return;
+    const key = lat < 0 ? "left" : "right";
+    const last = this.fenceIndex(s + range * 2);
+    let best = range ** 2;
+    let result: THREE.Vector3 | undefined;
+    for (let i = this.fenceIndex(s - range * 2); i <= last; i++) {
+      const a = this.fenceRows[i][key], b = this.fenceRows[i + 1][key];
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const t = clamp(((origin.x - a.x) * dx + (origin.z - a.z) * dz) / (dx * dx + dz * dz), 0, 1);
+      const x = a.x + t * dx - origin.x, z = a.z + t * dz - origin.z;
+      const distance = x * x + z * z;
+      if (distance < best) {
+        best = distance;
+        (result ??= new THREE.Vector3()).set(x, 0, z);
+      }
+    }
+    return result;
+  }
+
   fenceLimitAt(s: number, heading?: number, side = 1): number {
     const edge = this.fenceInnerEdge(s);
-    const { riderHalfLength, riderHalfWidth, skin } = PHYSICS.collision;
-    if (heading === undefined) return edge - riderHalfWidth;
+    const { fenceHalfWidth, skin } = PHYSICS.collision;
+    if (heading === undefined) return edge - fenceHalfWidth;
+    const { position, normal } = this.sample(s);
+    const hit = this.sweepFence(s, s, position, normal.x * side, normal.z * side, heading, side, edge + 1);
+    return Math.max(0, Math.min(edge - fenceHalfWidth, hit - skin));
+  }
 
-    // In plan view the far corner of a turning board reaches the fence before its centre does.
-    // Use the local barrier direction, which can differ from the centreline on a taper.
-    const before = Math.max(0, s - riderHalfLength);
-    const after = Math.min(this.length, s + riderHalfLength);
-    const direction = this.worldPosition(after, side * this.fenceInnerEdge(after))
-      .sub(this.worldPosition(before, side * this.fenceInnerEdge(before)));
-    const fenceHeading = Math.atan2(direction.x, direction.z);
-    const { normal } = this.sample(s);
-    const alignment = Math.cos(fenceHeading - Math.atan2(-normal.z, normal.x));
-    const angle = heading - fenceHeading;
-    const reach = Math.abs(Math.sin(angle)) * riderHalfLength + Math.abs(Math.cos(angle)) * riderHalfWidth;
-    return alignment > 0 ? Math.max(0, edge - reach / alignment - skin) : 0;
+  // Sweep an oriented footprint against each finite face. The same operation
+  // finds a lateral limit from the centreline or the first hit during a step.
+  sweepFence(start: number, end: number, origin: THREE.Vector3, dx: number, dz: number,
+    heading: number, side: number, maxTime = 1): number {
+    const { fenceHalfWidth: width, fenceHalfLength: length } = PHYSICS.collision;
+    const fx = Math.sin(heading), fz = Math.cos(heading);
+    const key = side < 0 ? "left" : "right";
+    const reach = 2 * Math.hypot(width, length);
+    const first = this.fenceIndex(Math.min(start, end) - reach);
+    const last = this.fenceIndex(Math.max(start, end) + reach);
+    let earliest = Infinity;
+    let enter: number, exit: number;
+    const overlap = (a: number, b: number, radius: number, speed: number) => {
+      const low = Math.min(a, b) - radius, high = Math.max(a, b) + radius;
+      if (Math.abs(speed) < 1e-10) return low <= 0 && high >= 0;
+      enter = Math.max(enter, (speed > 0 ? low : high) / speed);
+      exit = Math.min(exit, (speed > 0 ? high : low) / speed);
+      return enter <= exit;
+    };
+    for (let i = first; i <= last; i++) {
+      const a = this.fenceRows[i][key], b = this.fenceRows[i + 1][key];
+      const ax = a.x - origin.x, az = a.z - origin.z, bx = b.x - origin.x, bz = b.z - origin.z;
+      enter = 0;
+      exit = Math.min(earliest, maxTime);
+      if (!overlap(ax * fx + az * fz, bx * fx + bz * fz, length, dx * fx + dz * fz)
+        || !overlap(ax * fz - az * fx, bx * fz - bz * fx, width, dx * fz - dz * fx)) continue;
+      const nx = bz - az, nz = ax - bx;
+      const distance = ax * nx + az * nz;
+      const radius = length * Math.abs(fx * nx + fz * nz) + width * Math.abs(fz * nx - fx * nz);
+      if (overlap(distance, distance, radius, dx * nx + dz * nz)) earliest = enter;
+    }
+    return earliest;
   }
 
   narrowingFenceLimit(s: number): number {
@@ -255,6 +414,10 @@ export class RaceCourse {
     return 2 * this.rampLift(s, lat) / (s - this.rampStart);
   }
 
+  rampImpulse(lip: number, speed: number): number {
+    return Math.min(PHYSICS.ramp.maxImpulse, 2 * lip / (this.rampEnd - this.rampStart) * speed * PHYSICS.ramp.slopeGain);
+  }
+
   private placeFeatures(): void {
     const { obstacles, boosts, boostHalfWidth, boostHalfLength, coins } = this.definition;
     for (const [kind, fraction, lat] of obstacles) {
@@ -268,21 +431,96 @@ export class RaceCourse {
     for (const [fraction, lat] of boosts) {
       this.boosts.push({ s: this.length * fraction, lat, halfWidth: boostHalfWidth, halfLength: boostHalfLength });
     }
-    const rng = mulberry32(coins.seed);
-    for (let i = 0; i < coins.count; i++) {
-      const s = this.length * (coins.first + i * coins.spacing);
-      this.coins.push({ s, lat: (rng() - 0.5) * coins.spread, taken: false });
+    for (const [fraction, lat] of this.definition.magnets ?? []) {
+      this.placeGroundPickup(this.magnets, fraction * this.length, lat, POWER_UPS.magnet.height);
     }
-    const trail = this.definition.magnetCoinTrail;
-    if (!trail || trail.spacingMetres <= 0 || trail.lateralOffsets.length === 0) return;
-    for (const magnet of this.magnets) {
-      const end = Math.min(this.finishS, magnet.s + trail.lengthMetres);
-      const first = magnet.s + trail.firstMetres;
-      for (let i = 0; first + i * trail.spacingMetres < end; i++) {
-        const s = first + i * trail.spacingMetres;
-        const lat = magnet.lat + trail.lateralOffsets[i % trail.lateralOffsets.length];
-        this.coins.push({ s, lat, taken: false });
+    if (coins) {
+      const rng = mulberry32(coins.seed);
+      for (let i = 0; i < coins.count; i++) {
+        const s = this.length * (coins.first + i * coins.spacing);
+        this.placeGroundPickup(this.coins, s, (rng() - 0.5) * coins.spread, COLLECTIBLES.coinHeight);
       }
     }
+    for (const trail of this.definition.groundCoinTrails ?? []) {
+      if (!Number.isFinite(trail.spacing) || trail.spacing <= 0
+        || !(0 <= trail.start && trail.start < trail.end && trail.end <= 1)
+        || (trail.stagger !== undefined && !(trail.stagger >= 0 && Number.isFinite(trail.stagger)))
+        || (trail.curve && !(trail.curve.wavelength > 0))) throw new Error("Invalid ground coin trail");
+      const start = trail.start * this.length;
+      const end = Math.min(this.finishS, trail.end * this.length);
+      trail.offsets.forEach((offset, row) => {
+        const stagger = row * (trail.stagger ?? 0);
+        for (let s = start + stagger; s < end; s += trail.spacing) {
+          const swing = trail.curve
+            ? Math.sin((s - start) * Math.PI * 2 / trail.curve.wavelength) * trail.curve.amplitude : 0;
+          const lat = clamp(offset + swing, -1, 1) * this.pickupHalfWidth(s);
+          this.placeGroundPickup(this.coins, s, lat, COLLECTIBLES.coinHeight);
+        }
+      });
+    }
+    const trail = this.definition.magnetCoinTrail;
+    if (trail && trail.spacingMetres > 0 && trail.lateralOffsets.length) {
+      for (const magnet of this.magnets) {
+        const end = Math.min(this.finishS, magnet.s + trail.lengthMetres);
+        const first = magnet.s + trail.firstMetres;
+        for (let i = 0; first + i * trail.spacingMetres < end; i++) {
+          const s = first + i * trail.spacingMetres;
+          const lat = magnet.lat + trail.lateralOffsets[i % trail.lateralOffsets.length];
+          this.placeGroundPickup(this.coins, s, lat, COLLECTIBLES.coinHeight);
+        }
+      }
+    }
+    this.placeRampPickups();
+  }
+
+  private pickupHalfWidth(s: number): number {
+    const { coinRadius, edgeClearance } = COLLECTIBLES;
+    return Math.min(this.halfWidth(s - coinRadius), this.halfWidth(s), this.halfWidth(s + coinRadius),
+      this.fenceInnerEdge(s - coinRadius), this.fenceInnerEdge(s), this.fenceInnerEdge(s + coinRadius))
+      - coinRadius - edgeClearance;
+  }
+
+  private placeGroundPickup(list: Pickup[], s: number, lat: number, height: number): void {
+    if (!(s >= 0 && s < this.finishS && Math.abs(lat) <= this.pickupHalfWidth(s))) return;
+    const position = this.worldPosition(s, lat);
+    position.y = this.groundHeight(s, lat) + height;
+    this.placePickup(list, s, lat, position, false);
+  }
+
+  private placePickup(list: Pickup[], s: number, lat: number, position: THREE.Vector3, airborne: boolean): void {
+    const margin = COLLECTIBLES.coinRadius + COLLECTIBLES.obstacleClearance;
+    if (this.obstacles.some(obstacle => withinObstacle(obstacle, position, margin))) return;
+    list.push({ s, lat, position, airborne, taken: false });
+  }
+
+  private placeRampPickups(): void {
+    const trail = this.definition.rampCoinTrails;
+    if (!trail || !this.definition.ramp) return;
+    if (!(trail.speed > PHYSICS.ramp.minSpeed && trail.speed <= PHYSICS.speed.maximum
+      && trail.start > 0 && trail.interval > 0 && Number.isSafeInteger(trail.count) && trail.count > 0)) {
+      throw new Error("Invalid ramp coin trail");
+    }
+    const sample = this.sample(this.rampEnd);
+    const direction = new THREE.Vector3(-sample.normal.z, 0, sample.normal.x);
+    const place = (list: Pickup[], offset: number, time: number) => {
+      if (!(time > 0 && Number.isFinite(time))) return;
+      const lip = this.rampLift(this.rampEnd, offset);
+      if (lip <= 0) return;
+      const distance = trail.speed * time;
+      const position = this.offsetPosition(sample, offset).addScaledVector(direction, distance);
+      const { s, lat } = this.projectPosition(this.rampEnd + distance, position);
+      // Reference flight follows the neutral heading at a constant approach speed.
+      // Include the fixed-step gravity correction used by the live semi-implicit integration.
+      const y = this.groundHeight(this.rampEnd, offset) + this.rampImpulse(lip, trail.speed) * time
+        - PHYSICS.gravity * time * (time + PHYSICS.step) / 2;
+      if (s <= this.rampEnd || s >= this.finishS || Math.abs(lat) > this.pickupHalfWidth(s)
+        || y < this.groundHeight(s, lat) + COLLECTIBLES.rampLandingClearance) return;
+      position.y = y + COLLECTIBLES.pickupTargetHeight;
+      this.placePickup(list, s, lat, position, true);
+    };
+    for (const offset of trail.offsets) {
+      for (let i = 0; i < trail.count; i++) place(this.coins, offset, trail.start + i * trail.interval);
+    }
+    if (trail.magnet) place(this.magnets, trail.magnet.offset, trail.magnet.time);
   }
 }

@@ -1,15 +1,15 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { ALPINE_ART, FENCE_POST_WIDTH } from "../config/rendering";
+import { ALPINE_ART, FENCE_POST_WIDTH, ROAD_BOUNDARIES } from "../config/rendering";
 import type { RaceCourse, TrackSample } from "../race/course";
 import type { RoadSurfaceId } from "../race/road";
 import type { AlpineAssets } from "./alpineAssets";
 import { lerp } from "../shared/math";
-import type { EnvironmentBlend } from "../content/environments";
+import { ROAD_SURFACES, type EnvironmentBlend } from "../content/environments";
 
 const { road, fence, chunkLength } = ALPINE_ART;
 
-type RibbonPoint = { lat: number; edge?: number; getY: (position: THREE.Vector3) => number; color?: THREE.Color;
+type RibbonPoint = { lat: number; edge?: number; getY: (position: THREE.Vector3, snow: number) => number; color?: THREE.Color;
   zoneColor?: (profile: EnvironmentBlend["from"], target: THREE.Color) => THREE.Color };
 const deckY = (position: THREE.Vector3) => position.y + road.height;
 const paintY = (position: THREE.Vector3) => deckY(position) + 0.027;
@@ -29,10 +29,12 @@ function ribbon(
   const otherTint = new THREE.Color();
   const appendRow = (sample: TrackSample, profile: readonly RibbonPoint[]) => {
     const blend = course.environmentAt(sample.s);
+    const snow = blend ? lerp(blend.from.terrain.snowbank, blend.to.terrain.snowbank, blend.mix)
+      * (1 + 0.13 * Math.sin(sample.s * 0.43) + 0.08 * Math.cos(sample.s * 0.77)) : 0;
     for (const { lat: offset, edge = 0, getY, color, zoneColor } of profile) {
       const lat = offset + edge * sample.halfWidth;
       course.offsetPosition(sample, lat, 0, point);
-      vertices.push(point.x, getY(point), point.z);
+      vertices.push(point.x, getY(point, snow), point.z);
       uvs.push((lat + sample.halfWidth) / road.textureMetres, sample.s / road.textureMetres);
       const rowColor = blend && zoneColor
         ? zoneColor(blend.from, tint).lerp(zoneColor(blend.to, otherTint), blend.mix) : color;
@@ -77,6 +79,53 @@ export function useZoneRoughness(material: THREE.MeshStandardMaterial): void {
   };
 }
 
+function surfaceMaterial(id: RoadSurfaceId, assets: AlpineAssets, zoned: boolean) {
+  const style = ROAD_SURFACES[id];
+  const asphalt = style.finish === "asphalt";
+  const material = new THREE.MeshStandardMaterial({
+    color: style.color, vertexColors: zoned,
+    map: asphalt ? assets.colorMap : null, roughnessMap: asphalt ? assets.roughnessMap : null,
+    roughness: asphalt && assets.roughnessMap ? 1 : style.roughness,
+  });
+  material.name = id;
+  if (zoned) useZoneRoughness(material);
+  if (style.finish === "asphalt") return material;
+
+  // Use deck UVs for fine mineral grains and broad wear. Fade subpixel detail
+  // into the base colour down the road to avoid sparkling at racing speed.
+  const prepare = material.onBeforeCompile.bind(material);
+  material.customProgramCacheKey = () => id + (zoned ? "-zoned" : "");
+  material.onBeforeCompile = (shader, renderer) => {
+    prepare(shader, renderer);
+    shader.vertexShader = "varying vec2 vRoad;\n" + shader.vertexShader.replace("#include <begin_vertex>",
+      `#include <begin_vertex>
+       vRoad = uv * ${road.textureMetres.toFixed(1)};`);
+    shader.fragmentShader = "varying vec2 vRoad;\n" + shader.fragmentShader.replace("#include <color_fragment>", `
+      #include <color_fragment>
+      vec2 cell = floor(vRoad * ${style.scale.toFixed(1)});
+      vec3 seed = fract(cell.xyx * vec3(0.1031, 0.11369, 0.13787));
+      seed += dot(seed, seed.yzx + 19.19);
+      float grain = fract((seed.x + seed.y) * seed.z) - 0.5;
+      float footprint = length(fwidth(vRoad));
+      float finishTone = grain * ${style.grain} * (1.0 - smoothstep(0.025, 0.11, footprint));
+      ${style.finish === "slab" ? `
+        float joint = abs(mod(vRoad.y + 2.5, 5.0) - 2.5);
+        finishTone -= 0.27 * (1.0 - smoothstep(0.008, 0.03 + footprint, joint)) / (1.0 + 12.0 * footprint);
+      ` : `
+        float drift = sin(vRoad.y * 0.32) * 0.095 + sin(vRoad.y * 0.83) * 0.035;
+        float rut = abs(mod(vRoad.x + drift, 1.65) - 0.825);
+        finishTone -= ${style.tracks} * (1.0 - smoothstep(0.05, 0.36, rut));
+        finishTone += 0.038 * sin(vRoad.x * 5.1 + drift * 4.0) * cos(vRoad.y * 0.74);
+      `}
+      ${style.finish === "wind" ? `
+        finishTone += 0.055 * sin(vRoad.y * 11.0 + sin(vRoad.x * 2.3) + vRoad.x * 3.0)
+          * (1.0 - smoothstep(0.06, 0.21, footprint));` : ""}
+      diffuseColor.rgb *= 1.0 + finishTone;
+    `);
+  };
+  return material;
+}
+
 export function makeAlpineRoad(
   course: RaceCourse, assets: AlpineAssets, shadows: boolean, terrainHeight: (x: number, z: number) => number,
 ) {
@@ -85,33 +134,16 @@ export function makeAlpineRoad(
   const roadTint: NonNullable<RibbonPoint["zoneColor"]> = (profile, target) => target.setHex(profile.road.tint);
   const deckProfile = [-1, 1].map(edge => ({ lat: 0, edge, getY: deckY, zoneColor: roadTint }));
   const materials = new Map<RoadSurfaceId, THREE.MeshStandardMaterial>();
-  const materialFor = (id: RoadSurfaceId) => {
+  const deckMaterial = (id: RoadSurfaceId) => {
     let material = materials.get(id);
     if (!material) {
-      material = new THREE.MeshStandardMaterial({
-        map: assets.colorMap, roughnessMap: assets.roughnessMap,
-        color: id === "highway-asphalt" ? 0x919da9 : road.asphaltColor,
-        roughness: assets.roughnessMap ? 1 : 0.88,
-      });
+      material = surfaceMaterial(id, assets, !!course.environments);
       materials.set(id, material);
     }
     return material;
   };
   const geometry = ribbon(course, [{ ...wholeCourse, profile: deckProfile }], true);
   const surfaceIds = [...new Set(course.sections.map(section => section.surface))];
-  const zonedMaterials = new Map<RoadSurfaceId, THREE.MeshStandardMaterial>();
-  const deckMaterial = (id: RoadSurfaceId) => {
-    const material = materialFor(id);
-    if (!course.environments) return material;
-    let zoned = zonedMaterials.get(id);
-    if (!zoned) {
-      zoned = material.clone();
-      zoned.vertexColors = true;
-      useZoneRoughness(zoned);
-      zonedMaterials.set(id, zoned);
-    }
-    return zoned;
-  };
   const procedural = new THREE.Mesh(geometry, surfaceIds.length ? surfaceIds.map(deckMaterial) : deckMaterial("alpine-asphalt"));
   procedural.receiveShadow = shadows;
   procedural.renderOrder = 1;
@@ -132,8 +164,9 @@ export function makeAlpineRoad(
   const verge: NonNullable<RibbonPoint["zoneColor"]> = (profile, target) => target.setHex(profile.terrain.verge);
   const shoulder = new THREE.Mesh(ribbon(course, [-1, 1].map((side) => {
     const profile = [
-      { edge: side, lat: 0, getY: deckY, color: gravel },
-      { edge: side, lat: side * road.shoulderFlatWidth, getY: (p: THREE.Vector3) => p.y - 0.09, color: gravel, zoneColor: verge },
+      { edge: side, lat: 0, getY: deckY, color: gravel, zoneColor: verge },
+      { edge: side, lat: side * road.shoulderFlatWidth, getY: (p: THREE.Vector3, snow: number) => p.y - 0.09 + snow * 0.7, color: gravel, zoneColor: verge },
+      ...(course.environments ? [{ edge: side, lat: side * 1.55, getY: (p: THREE.Vector3, snow: number) => p.y - 0.23 + snow * 1.3, zoneColor: verge }] : []),
       { edge: side, lat: side * road.shoulderWidth, getY: (p: THREE.Vector3) => Math.min(p.y - 0.45, terrainHeight(p.x, p.z) - 0.06), color: earth, zoneColor: verge },
     ];
     return { ...wholeCourse, profile: side < 0 ? profile.reverse() : profile };
@@ -147,12 +180,17 @@ export function makeAlpineRoad(
   const stripe = (center: number, width: number, edge = 0) => [
     { lat: center - width / 2, edge, getY: paintY }, { lat: center + width / 2, edge, getY: paintY },
   ];
-  const paintRuns = [-1, 1].map(side => ({ ...wholeCourse, profile: stripe(-side * road.edgeInset, road.edgeWidth, side) }));
+  const painted = course.sections.length ? course.sections.filter(section => ROAD_SURFACES[section.surface].paint) : [wholeCourse];
+  const paintRuns = painted.flatMap(({ start, end }) => [-1, 1].map(side => ({
+    start, end, profile: stripe(-side * road.edgeInset, road.edgeWidth, side),
+  })));
   const center = stripe(0, road.dashWidth);
   for (let start = 6; start + road.dash < course.finishS - 0.5; start += road.dash + road.dashGap) {
     const end = start + road.dash;
-    if (end < course.rampStart || start > course.rampEnd) paintRuns.push({ start, end, profile: center });
+    if ((end < course.rampStart || start > course.rampEnd)
+      && painted.some(span => start >= span.start && end <= span.end)) paintRuns.push({ start, end, profile: center });
   }
+  if (!paintRuns.length) return group;
   const markings = new THREE.Mesh(ribbon(course, paintRuns),
     new THREE.MeshStandardMaterial({
       color: road.paint, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3,
@@ -193,11 +231,12 @@ function makeImportedRoad(
         vertex.fromBufferAttribute(position, i);
         const s = section.start + (tile + THREE.MathUtils.clamp(vertex.z / asset.sourceLength, 0, 1)) * stride;
         // Fence kits reference the road-facing edge. Keep their thickness in metres as the road widens.
-        const lat = asset.anchor === "fence"
-          ? Math.sign(vertex.x) * (course.fenceInnerEdge(s) + Math.abs(vertex.x) - asset.sourceHalfWidth)
-          : vertex.x * course.halfWidth(s) / asset.sourceHalfWidth;
-        const point = course.worldPosition(s, lat,
-          vertex.y - (asset.baseY ?? 0) + road.height);
+        const height = vertex.y - (asset.baseY ?? 0) + road.height;
+        const side = Math.sign(vertex.x);
+        const point = asset.anchor === "fence"
+          ? course.fencePoint(s, side).addScaledVector(course.sample(s).normal, side * (Math.abs(vertex.x) - asset.sourceHalfWidth))
+          : course.worldPosition(s, vertex.x * course.halfWidth(s) / asset.sourceHalfWidth);
+        point.y += height;
         position.setXYZ(i, point.x, point.y, point.z);
         const blend = zoned ? course.environmentAt(s) : undefined;
         if (blend) {
@@ -235,97 +274,101 @@ function makeImportedRoad(
 
 export function makeAlpineFences(course: RaceCourse, assets: AlpineAssets, shadows: boolean) {
   const group = new THREE.Group();
-  const postGeo = new THREE.BoxGeometry(FENCE_POST_WIDTH, 1.15, FENCE_POST_WIDTH);
-  const railGeo = new THREE.BoxGeometry(0.095, 0.12, fence.spacing - 0.05);
-  const postMat = new THREE.MeshStandardMaterial({ color: 0x674830, roughness: 0.91 });
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x674830, roughness: 0.91,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const railMat = new THREE.MeshStandardMaterial({ color: 0x976b45, roughness: 0.82 });
-  const steelPostGeo = new THREE.BoxGeometry(FENCE_POST_WIDTH, 0.79, FENCE_POST_WIDTH);
-  const steelPostMat = new THREE.MeshStandardMaterial({ color: 0x616e73, roughness: 0.82 });
-  const dummy = new THREE.Object3D();
-  const postChunks = new Map<number, THREE.Matrix4[]>();
-  const railChunks = new Map<number, THREE.Matrix4[]>();
-  const steelPosts = new Map<number, THREE.Matrix4[]>();
-  const steelChunks = new Map<number, THREE.BufferGeometry[]>();
-  const add = <T>(chunks: Map<number, T[]>, chunk: number, item: T) => {
-    const bucket = chunks.get(chunk);
-    if (bucket) bucket.push(item);
-    else chunks.set(chunk, [item]);
-  };
-
-  for (let i = 0; i * fence.spacing < course.length; i++) {
-    const s = i * fence.spacing;
+  const steelPostMat = new THREE.MeshStandardMaterial({ color: 0x616e73, roughness: 0.82,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const batches = new Map<THREE.MeshStandardMaterial, Map<number, number[]>>();
+  const boundaryMaterials = Object.fromEntries(Object.entries(ROAD_BOUNDARIES).map(([id, style]) =>
+    [id, new THREE.MeshStandardMaterial({ color: style.color, roughness: style.roughness, metalness: id === "metal" ? 0.45 : 0 })]));
+  // Extrude outwards from the shared face. Cross sections meet at identical
+  // vertices even on a changing bank, unlike independently oriented boxes.
+  const span = (s: number, end: number, side: number, y: number, height: number, width: number,
+    mat: THREE.MeshStandardMaterial, variation = 0, mound = false) => {
+    let chunks = batches.get(mat);
+    if (!chunks) batches.set(mat, chunks = new Map());
     const chunk = Math.floor(s / chunkLength);
-    const end = s + fence.railLength;
-    const isRailStart = i % Math.round(fence.railLength / fence.spacing) === 0;
-    if (!course.sections.length && isRailStart && fence.railRanges.some(([a, b]) => s >= a * course.length && end <= b * course.length)) {
-      // Reuse the bridge rail profile at the existing fence offset. The road, deck and piers from the kit are left out.
-      const geometry = assets.guardrail.geometry.clone();
-      const vertex = geometry.getAttribute("position");
-      for (let j = 0; j < vertex.count; j++) {
-        const localZ = vertex.getZ(j);
-        const lat = -Math.sign(localZ) * (course.fenceOffset(s) + (Math.abs(localZ) - 1.96) * 1.8);
-        const p = course.worldPosition(s + vertex.getX(j) * fence.railLength / 8, lat, 0.37 + (vertex.getY(j) - 1) * 0.48);
-        vertex.setXYZ(j, p.x, p.y, p.z);
-      }
-      geometry.computeVertexNormals();
-      add(steelChunks, chunk, geometry);
-      for (let postS = s; postS < end; postS += fence.spacing) {
-        const sample = course.sample(postS);
-        for (const side of [-1, 1]) {
-          course.offsetPosition(sample, side * course.fenceOffset(postS), 0.39, dummy.position);
-          dummy.rotation.set(0, Math.atan2(sample.tangent.x, sample.tangent.z), 0);
-          dummy.updateMatrix();
-          add(steelPosts, chunk, dummy.matrix.clone());
-        }
-      }
-      i += Math.round(fence.railLength / fence.spacing) - 1;
-      continue;
+    let vertices = chunks.get(chunk);
+    if (!vertices) chunks.set(chunk, vertices = []);
+    for (const at of [s, end]) {
+      const p = course.fencePoint(at, side);
+      const outer = p.clone().addScaledVector(course.sample(at).normal, width * side);
+      const crest = p.y + y + height + variation * (Math.sin(at * 2.3) * 0.62 + Math.cos(at * 0.87) * 0.38);
+      const a = side > 0 ? p : outer, b = side > 0 ? outer : p;
+      const topA = mound && side < 0 ? p.y - 0.48 : crest;
+      const topB = mound && side > 0 ? p.y - 0.48 : crest;
+      vertices.push(a.x, p.y + y, a.z, b.x, p.y + y, b.z,
+        b.x, topB, b.z, a.x, topA, a.z);
     }
-    const sample = course.sample(s);
+  };
+  const steelChunks = new Map<number, THREE.BufferGeometry[]>();
+  for (const s of course.guardrailStarts) {
+    const geometry = assets.guardrail.geometry.clone();
+    const vertex = geometry.getAttribute("position");
+    for (let j = 0; j < vertex.count; j++) {
+      const station = s + vertex.getX(j) * fence.railLength / fence.sourceLength;
+      const localZ = vertex.getZ(j), side = -Math.sign(localZ);
+      const p = course.fencePoint(station, side)
+        .addScaledVector(course.sample(station).normal, side * (Math.abs(localZ) - fence.sourceHalfWidth) * 1.8);
+      vertex.setXYZ(j, p.x, p.y + 0.37 + (vertex.getY(j) - 1) * 0.48, p.z);
+    }
+    geometry.computeVertexNormals();
+    const chunk = Math.floor(s / chunkLength);
+    if (!steelChunks.has(chunk)) steelChunks.set(chunk, []);
+    steelChunks.get(chunk)!.push(geometry);
+  }
+  for (let i = 0; i < course.fenceRows.length - 1; i++) {
+    const { s, kit } = course.fenceRows[i];
+    const end = course.fenceRows[i + 1].s;
     for (const side of [-1, 1]) {
-      course.offsetPosition(sample, side * course.fenceOffset(s), 0.43, dummy.position);
-      dummy.rotation.set(0, Math.atan2(sample.tangent.x, sample.tangent.z), 0);
-      dummy.updateMatrix();
-      add(postChunks, chunk, dummy.matrix.clone());
-      const nextS = Math.min(course.length, s + fence.spacing);
-      const section = course.sectionAt(s);
-      const railEnd = Math.min(section?.end ?? nextS, nextS);
-      const appendRails = (from: number, to: number) => {
-        const start = course.worldPosition(from, side * course.fenceOffset(from));
-        const next = course.worldPosition(to, side * course.fenceOffset(to));
-        const direction = next.clone().sub(start);
-        dummy.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), direction.clone().normalize());
-        if (course.sections.length) dummy.scale.z = direction.length() / fence.spacing;
-        for (const y of [0.34, 0.70]) {
-          dummy.position.copy(start).lerp(next, 0.5);
-          dummy.position.y += y;
-          dummy.updateMatrix();
-          add(railChunks, chunk, dummy.matrix.clone());
+      const kind = course.boundaryAt((s + end) / 2, side);
+      if (!kit) {
+        if (kind === "invisible") continue;
+        if (kind === "timber") {
+          for (const y of [0.28, 0.64]) span(s, end, side, y, 0.12, 0.095, railMat);
+        } else if (kind === "metal") {
+          const { height, width } = ROAD_BOUNDARIES.metal;
+          span(s, end, side, 0.61, height, width, boundaryMaterials.metal);
+        } else {
+          const style = ROAD_BOUNDARIES[kind];
+          span(s, end, side, -0.57, style.height + 0.57, style.width, boundaryMaterials[kind],
+            style.variation, kind !== "stone");
+          continue;
         }
-        dummy.scale.z = 1;
-      };
-      const appendFenceSpan = (from: number, to: number) => {
-        // Short chords keep sectioned wooden rails behind the shared post face on bends.
-        let start = from;
-        if (section) {
-          for (let j = course.sampleIndex(from) + 1; course.samples[j]?.s < to; j++) {
-            const end = course.samples[j].s;
-            appendRails(start, end);
-            start = end;
-          }
+      }
+      // Split posts at face vertices too, so a square post cannot cut a taper.
+      for (let j = Math.ceil((s - FENCE_POST_WIDTH / 2) / fence.spacing); j * fence.spacing < end + FENCE_POST_WIDTH / 2; j++) {
+        const start = Math.max(s, j * fence.spacing - FENCE_POST_WIDTH / 2);
+        const stop = Math.min(end, j * fence.spacing + FENCE_POST_WIDTH / 2);
+        if (stop > start) {
+          const steel = kit || kind === "metal";
+          span(start, stop, side, -0.145, steel ? 0.94 : 1.15, FENCE_POST_WIDTH, steel ? steelPostMat : postMat);
         }
-        if (start < to) appendRails(start, to);
-      };
-      if (section?.asset?.anchor !== "fence") appendFenceSpan(s, railEnd);
-      if (railEnd < nextS && course.sectionAt(railEnd)?.asset?.anchor !== "fence") {
-        appendFenceSpan(railEnd, nextS);
       }
     }
   }
-
-  for (const matrices of postChunks.values()) group.add(makeInstances(postGeo, postMat, matrices, shadows));
-  for (const matrices of railChunks.values()) group.add(makeInstances(railGeo, railMat, matrices, false, shadows));
-  for (const matrices of steelPosts.values()) group.add(makeInstances(steelPostGeo, steelPostMat, matrices, shadows));
+  for (const [mat, chunks] of batches) {
+    for (const positions of chunks.values()) {
+      const geometry = new THREE.BufferGeometry();
+      const indices: number[] = [];
+      for (let i = 0; i < positions.length / 3; i += 8) {
+        for (let j = 0; j < 4; j++) {
+          const a = i + j, b = i + (j + 1) % 4;
+          indices.push(a, b, a + 4, b, b + 4, a + 4);
+        }
+        if (mat !== railMat) indices.push(i, i + 2, i + 1, i, i + 3, i + 2,
+          i + 4, i + 5, i + 6, i + 4, i + 6, i + 7);
+      }
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      geometry.setIndex(indices);
+      mat.flatShading = true;
+      const mesh = new THREE.Mesh(geometry, mat);
+      mesh.castShadow = shadows && mat !== railMat;
+      mesh.receiveShadow = shadows;
+      group.add(mesh);
+    }
+  }
   for (const geometries of steelChunks.values()) {
     const rail = new THREE.Mesh(mergeGeometries(geometries), assets.guardrail.material);
     rail.name = "imported-bridge-rail";

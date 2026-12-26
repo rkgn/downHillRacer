@@ -7,6 +7,7 @@ export const CAMERA = {
     back: 3.85, backSpeedLimit: 26, backSpeedGain: 0.025, sideOffset: -0.55,
     height: 2.15, airHeight: 0.55, lookAhead: 8.5, lookHeight: 1.15,
     positionResponse: 6, lookResponse: 7, fov: 56, fovGain: 12, boostFov: 3, fovResponse: 4,
+    airResponse: 5, airLookLower: 0.32, airTangentScale: 0.45,
   },
   finish: { side: -2.1, back: 2.8, height: 1.35, lookHeight: 0.7, fov: 49, blendResponse: 2.6 },
   shake: { scale: 0.14, frequency: 28, bump: 0.28, crash: 0.55 },
@@ -21,6 +22,10 @@ export const RENDERING = {
     carveEnter: 0.28, carveExit: 0.18, carveMinSpeed: 3, steerLean: 0.16, deflectionLean: 0.35,
     footSide: -0.26, pushStride: 0.34, footLift: 0.12, brakeReach: -0.21,
     contactLower: 0.155, contactLean: 0.045, celebrateLower: 0.11,
+    rampPreparation: 0.11, rampApproachMetres: 3, rampPoseResponse: 14,
+    landingCompression: 0.075, touchdownBlendHeight: 0.75,
+    fenceBrace: { start: 1.45, full: 0.78, maxLean: 0.5, margin: 0.1, headRadius: 0.34, chestRadius: 0.17,
+      pushReach: 0.73 },
   },
   finishPose: { nodAngle: 0.16, bowAngle: 0.28, response: 4 },
   dpr: { low: 1, high: 1.5, speedLines: 1.5 },
@@ -29,10 +34,29 @@ export const RENDERING = {
   particles: { low: 48, high: 90 },
 } as const;
 
+export const TRICKS = {
+  // Seconds of conservative flight, then normalized animation windows.
+  grabSeconds: 0.91, flipSeconds: 1.07, flipHalfWidth: 0.95,
+  ollie: { compress: 0.045, peak: 0.35, release: 0.78 },
+  grab: { start: 0.17, hold: 0.43, release: 0.58, ready: 0.83, compress: 0.095,
+    wristOut: 0.035, fingerClearance: 0.008, elbowBend: 0.92, headCounter: 0.35,
+    rearFold: -0.2, leadFold: 0.75, elbowSweep: 0.65 },
+  flip: { start: 0.14, rollStart: 0.3, flickEnd: 0.52, rollEnd: 0.68, catch: 0.82,
+    drop: 0.105, lift: 0.14, flick: 0.105, bodyLift: 0.065 },
+} as const;
+
 export const COIN_EFFECTS = {
-  flight: { initialFollow: 0.35, lift: 0.85, sweep: 0.5, fullArcDistance: 4, spinTurns: 1.25 },
-  trail: { low: 8, high: 20, length: 1.25, stretch: 2, opacity: 0.46, color: 0xffd66b },
-  collection: { low: 4, high: 7, life: 0.3, spread: 2.8, lift: 1.55, size: 0.85, color: 0xffedab, riderCarry: 0.6 },
+  display: { chunkLength: 48, airborneScale: 1.12, airborneSway: 0.52, airborneSpin: 3.6 },
+  flight: { initialFollow: 0.44, lift: 0.75, sweep: 0.58, fullArcDistance: 4, spinTurns: 1.25 },
+  trail: { low: 12, high: 28, length: 1.5, stretch: 2, opacity: 0.55, color: 0xffd66b },
+  collection: {
+    low: 4, high: 7, life: 0.3, spread: 2.8, lift: 1.55, size: 0.095, airScale: 1.22,
+    color: 0xffedab, riderCarry: 0.6, poolLow: 44, poolHigh: 88, gravity: 4.5,
+  },
+  magnet: {
+    color: 0xff7198, activationSeconds: 0.48, activationScale: 3, height: 0.57, rotationRate: 2,
+    bobRate: 4, bobHeight: 0.13, pulseRate: 1.6, pulseScale: 1.4,
+  },
   counter: { durationMs: 210, peakScale: 1.18, peakOffset: 0.28 },
 } as const;
 
@@ -66,14 +90,15 @@ export type { EnvironmentSettings };
 export const ALPINE_ART = {
   chunkLength: 72,
   terrain: { width: 280, padding: 160, roadBed: 1.35, vergeWidth: 3.9, blendWidth: 9 },
+  clearance: { terrainSide: 0.75, belowRoad: 0.30, scenerySide: 1.8, signSide: 0.35, placementStep: 3, placementSteps: 100 },
   road: {
-    height: 0.06, textureMetres: 13, asphaltColor: 0xc4cbd5,
+    height: 0.06, textureMetres: 13,
     paint: 0xf6f2df, edgeInset: 0.28, edgeWidth: 0.17, dashWidth: 0.13, dash: 3.2, dashGap: 5.8,
     shoulderFlatWidth: 0.9, shoulderWidth: 2.8,
     shoulderInner: 0xb5a992, shoulderOuter: 0x797552,
   },
   fence: {
-    spacing: 2.2, railLength: 8.8,
+    spacing: 2.2, railLength: 8.8, sourceLength: 8, sourceHalfWidth: 1.92, faceSegments: 16,
     railRanges: [[0.055, 0.095], [0.223, 0.264], [0.43, 0.47], [0.615, 0.66], [0.83, 0.875]],
     signs: [[0.035, 1], [0.209, 1], [0.377, 1], [0.60, 1], [0.81, 1]],
   },
@@ -88,3 +113,11 @@ export const OBSTACLE_GEOMETRY = {
 } as const;
 
 export const FENCE_POST_WIDTH = 0.16;
+
+export const ROAD_BOUNDARIES = {
+  metal: { color: 0x7d8c98, height: 0.14, width: 0.13, roughness: 0.52, variation: 0 },
+  stone: { color: 0x817b6e, height: 0.57, width: 0.48, roughness: 0.98, variation: 0.08 },
+  rock: { color: 0xa27354, height: 0.73, width: 1.35, roughness: 1, variation: 0.30 },
+  snowbank: { color: 0xe2eff9, height: 0.63, width: 1.55, roughness: 0.93, variation: 0.16 },
+  terrain: { color: 0x737b47, height: 0.21, width: 1.6, roughness: 1, variation: 0.06 },
+} as const;

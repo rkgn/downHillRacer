@@ -1,5 +1,5 @@
 # Downhill Racer — Master Requirements
-**Snapshot:** 25 December 2026 | **Product:** Downhill Legends
+**Snapshot:** 26 December 2026 | **Product:** Downhill Legends
 
 Explicitly approved requirements supersede older conflicting proposals. See the [project handover](PROJECT_HANDOVER.md) for implementation and verification status.
 
@@ -18,7 +18,7 @@ Explicitly approved requirements supersede older conflicting proposals. See the 
 - Manual directional steering only: rider retains actual travel heading when no steering is applied. **Never automatically align the rider with the road spline or follow road curves.** Player actively steers around left/right curves like an arcade car. Continuous free steering, no predetermined lanes.
 - Desktop left/right keys (A/D where supported), mobile horizontal touch/drag or swipe. No mandatory acceleration, brake, tuck or jump control for normal racing. Booster activation is a separate optional action.
 - Automatic kick-pushing at low speed when needed; front foot on deck, rear pushing foot contacts road. Smooth blend into riding; no blocked push loops.
-- Jump from designated ramps automatically; additional stunts and shortcuts are planned, not required in the current implementation.
+- Jump automatically from designated ramps. Phase 4G adds contextual skateboard tricks without controls or rewards. Shortcuts remain planned.
 - Real speedometer in km/h and race position. Speed derived from simulation, not fabricated. Maintain existing useful HUD.
 - Turn-related speed loss is based on actual turning intensity, speed and board handling; gentle turns lose less, sharp/sustained turns lose more. Do not penalize merely because a curve lies ahead. Resume normal acceleration on straight travel.
 - Preserve satisfying existing straight-line acceleration (user found approximately six seconds to top speed acceptable; not a mandatory universal timing).
@@ -53,9 +53,10 @@ Existing track-integrated boost pads activate when ridden over. Keep behavior, p
 - Development test mode reportedly uses five charges per race/retry via documented debug URL. No final production grant or shop yet.
 
 ### Coins and magnets (approved, reported implemented)
-- Collect coins on the road. Floating recognizable magnet auto-activates on pickup; attracts nearby uncollected coins with visually smooth motion, curved trajectories, subtle feedback and exactly-once reward.
+- Collect coins on the road and through the existing ramp flight. Ground trails support straight, curved, staggered and parallel patterns. The production Alpine course and unified zones course place three airborne trails on each course's existing ramp. Correctly aligned approaches can reach the centre trail with free steering.
+- A floating magnet can auto-activate on the road or midair. It attracts nearby uncollected coins in 3D along smooth, visibly curved paths. Direct and attracted pickups share one claim and reward path.
 - Configurable duration, radius, attraction speed and placement, simultaneous activation with purchased booster; no new attraction after expiry.
-- Dense coin trails and frequent magnets in test mode; enough coin opportunities during duration. Configuration-driven, separate from production. Current settings in handover are reported, not fixed balancing requirements.
+- Coin spacing, trail layout, magnet placement and density are reusable level data. The production and unified debug fixtures have different placement and keep their rewards isolated. Placement counts and economy balance remain tunable.
 
 ## 6. Animation, camera and visuals (approved quality expectations)
 - Natural stance and weight shifting, board/rider synchronization, no skating foot clipping, fluid blends and transitions matching real gameplay state. Existing models/rigs retained.
@@ -81,22 +82,34 @@ Existing track-integrated boost pads activate when ridden over. Keep behavior, p
 - Target responsive controls, frame-rate independent simulation and smooth visual feedback. Aim for 60 FPS where feasible; verify rather than guarantee.
 - For collision verification: controlled direct and edge impacts at low, medium and high speeds, plus roadside contact. Check exact one-time half-speed loss, smooth deflection, no blockage and normal continuation. Do not rely on keyboard-only reproduction or automated tests alone.
 - Focused visual verification for any 3D mechanics/animation changes; automated checks complement it. Report any unavailable/unverified checks honestly.
-- Use the [unified full-race debug route](CONFIGURABLE_ROAD.md#phase-4e-environment-zones) for routine manual checks of rivals, obstacles, ramps, road pads, test booster stock, coins, magnets, start and finish. It runs at normal speed by default and supports a 40 km/h review cap. Keep debug rewards out of production saves and keep the HUD focused. The user performs visual checks. Follow [AGENTS.md](../AGENTS.md) for automated checks and browser restrictions.
+- Use the [unified full-race debug route](CONFIGURABLE_ROAD.md#environment-zones-and-unified-benchmark) for routine manual checks of rivals, obstacles, ramps, road pads, test booster stock, coins, magnets, start and finish. It runs at normal speed by default and supports a 40 km/h review cap. Keep debug rewards out of production saves and keep the HUD focused. The user performs visual checks. Follow [AGENTS.md](../AGENTS.md) for automated checks and browser restrictions.
 
-## 9. Planned Phase 4F–4I
+## 9. Phase 4F–4I direction
 
 ### Road and environment direction
 
 Continue the approved hybrid of procedural Three.js roads and free CC0 road and environment assets. Keep sections and environment zones independently configurable, reorderable and reusable by the future editor. Use rapid wide-to-narrow transitions while maintaining continuous geometry at connected seams. Exact widths, gradients and curvature remain level-design tuning.
 
+Phase 4G requires environment-specific routes with configurable surfaces, widths, curvature, gradients, elevation, terrain and roadside details. Alpine and snow use winding mountain descents. Desert includes firm sand and compacted dirt through a canyon. Countryside combines rural asphalt, gravel and rolling farm terrain. Concrete is also reusable. All surfaces retain the same handling and speed rules. Rails and collision must follow one boundary through width changes, curves, banking and slopes.
+
+Phase 4G.1 adds genuinely different route shapes and elevation profiles, including hairpins, S-curves, and smooth rolling grades. Choose boundaries by section and side. Metal, stone, rock, snowbanks, natural terrain and invisible boundaries share the same collision geometry. Use clear surface transitions where the edge has no structure. Rivals plan from road geometry and board handling. Their configurable reaction, accuracy, anticipation, risk, cornering, pace and recovery affect decisions. Contact and speed loss come from the shared race simulation.
+
+Phase 4G.2 requires terrain and scenery to clear the full road and barrier corridor across adjacent and banked sections. Benchmark rivals share the player's applicable physics and collision response. Winning with starter equipment must be possible without purchased boosters. Tune each rival's decisions through content settings and verify human difficulty through playtesting.
+
+Phase 4G.3 lets each course select its participants, equipped boards, board attribute overrides and independent rival intelligence profiles. Support a 35 m/s normal board cap and multipliers such as 1.35 acceleration and 1.24 recovery as tuning options. The benchmark uses equal starter equipment. Seeded variation can affect line choice, obstacle anticipation and corner entry pace. Speed loss follows physical contact under the shared collision rules. Rival pace is independent of player rank.
+
 ### Cinematic jumps and skateboard tricks
 
-Plan cinematic jumps across gaps between distinct road sections and environments. Takeoff, flight and landing should reflect real skateboarding. Longer jumps may feature hand-to-board grabs, with simpler motion on short jumps. Board flips need independent board motion, credible foot release and replant, and a return to riding stance. Preserve the existing characters and evaluate authored clips, clip reuse or retargeting, and selective contact IK against the actual rigs.
+The Jump and Collectible Experience milestone polishes the existing automatic ramp with takeoff preparation, simulated board alignment, native Jump/Air/Land clips, impact-based landing compression and eased camera framing. The existing launch, air steering, landing and control rules still apply.
 
-**Pending decisions** include missed-jump and off-road outcomes for the new route, air-steering authority, safe trajectories and landing margins, trick triggers and selection, rewards, and additional animation or audio assets. Automatic contextual tricks remain proposed. Changes to current controls, physics, failure rules or rewards require approval. The obstacle collision contract continues to apply.
+Phase 4F envisions physically disconnected roads at different elevations. A cinematic jump carries riders across open space from the takeoff edge to the landing road. Takeoff, flight and landing should reflect real skateboarding. Longer jumps may feature hand-to-board grabs, with simpler motion on short jumps. Board flips need independent board motion, credible foot release and replant, and a return to riding stance. Preserve the existing characters and evaluate authored clips, clip reuse or retargeting, and selective contact IK against the actual rigs.
+
+**Approved and implemented for Phase 4G** are automatic Ollies, Indy and Melon grabs, Kickflips and Heelflips on the existing connected ramps. Keep short flights simple. Longer flights must allow release, contact and preparation for landing. Rotate the deck independently during flips. The selection thresholds and poses still need rendered review.
+
+**Pending decisions** include missed-jump and off-road outcomes for disconnected roads, air-steering authority, safe trajectories and landing margins, and additional animation or audio assets. Changes to controls, physics, failure rules or rewards require approval. The obstacle collision contract continues to apply.
 
 ### Collectibles and feedback
 
-The approved direction is denser ground coins and three parallel airborne coin trails on major jumps, with at least one reachable on a properly approached jump. Preserve free steering and the existing coin asset. Make density, placement, patterns and attraction configurable. Extend magnets to airborne pickups while retaining exactly-once collection. Proposed starting values for a 60–90-second race are 300–500 placed coins, 100–200 typically collected and 10–20 per major airborne trail. Tune these through play.
+The current layouts place 419 coins on production Alpine and 455 in the Phase 4G.1 benchmark, including 30 airborne coins on each. Typical collection and resulting coin payouts need manual tuning.
 
 Plan original voice reactions, pop, wind and landing sounds, coin and magnet feedback, and original roadside posters, signs and billboards. Confirm asset scope before authoring or generation.
