@@ -5,7 +5,7 @@ Snapshot: 27 December 2026. This is a priority plan, not a time commitment.
 
 Follow these priorities without changing approved screens or gameplay. Each later phase still needs its own implementation request.
 
-1. **8A** · [Campaign publishing](PUBLISHING.md) implemented, manual acceptance pending.
+1. **8A and 8A.1** · [Campaign publishing and release corrections](PUBLISHING.md) implemented, manual acceptance pending.
 2. **10A** · Performance engineering and optimization.
 3. **10B** · Save reliability and mobile diagnostics.
 4. **8B** · Create and polish the first ten production levels. Postponed until the owner is ready to create and test them manually.

@@ -118,6 +118,7 @@ export type RaceRewards = Readonly<{
   podium: readonly [first: number, second: number, third: number];
   firstCompletion: number;
   repeat: number;
+  /** Legacy draft metadata only. New payouts always use the global offer. */
   rewardedAd?: Readonly<{
     components: readonly RaceRewardComponent[];
     multiplier: number;
@@ -180,9 +181,17 @@ export type PublishedEntry = {
 export type Registry = { version: number; chapters: ChapterDefinition[]; entries: PublishedEntry[] };
 export const published: Registry = JSON.parse(registry);
 
+export function campaignGate(order: number, present: ReadonlySet<number>): UnlockRequirements | undefined {
+  return present.has(order - 1) ? { levelStars: [{ levelId: order - 1, stars: 2 }] } : undefined;
+}
+
 export function loadCampaign(data: Registry): CampaignDefinition {
   if (data.version !== 1) throw Error("Unsupported campaign format.");
-  const levels = new Map(baseCampaign.levels.map(l => [l.id, l]));
+  const present = new Set([...baseCampaign.levels, ...data.entries.map(e => e.level)].map(l => l.id));
+  const levels = new Map(baseCampaign.levels.map(level => {
+    const unlock = level.unlock ?? campaignGate(level.order, present);
+    return [level.id, unlock ? { ...level, unlock } : level];
+  }));
   const ids = new Set<number>(), numbers = new Set<number>();
   // Keep serialized courses cold during map, garage and progression queries.
   let last: { entry: PublishedEntry; course: CourseDefinition } | undefined;
@@ -195,6 +204,7 @@ export function loadCampaign(data: Registry): CampaignDefinition {
     numbers.add(order);
     levels.set(id, {
       ...entry.level,
+      unlock: entry.level.unlock ?? campaignGate(order, present),
       get course() {
         if (last?.entry !== entry) {
           const course: CourseDefinition = JSON.parse(entry.course, (key, value) =>

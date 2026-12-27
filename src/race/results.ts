@@ -12,6 +12,7 @@ export type RaceResultView = {
   best: boolean;
   rewards: RewardBreakdown;
   adCoins: number;
+  testReward?: boolean;
   adOffer?: number;
   notice?: string;
   nextHint?: string;
@@ -153,7 +154,9 @@ export class RaceResults {
     ad.disabled = !enabled;
     ad.setAttribute("aria-disabled", String(!enabled));
     this.get("[data-result-ad-title]").textContent = "2× Coins";
-    this.get("[data-result-ad-detail]").textContent = adPending ? "Opening Ad…" : adCoins ? "Claimed"
+    this.get("[data-result-ad-detail]").textContent = view.testReward
+      ? adCoins ? "Test claimed" : enabled ? `Test only · ${coinText(adOffer!)}` : "Test only"
+      : adPending ? "Opening Ad…" : adCoins ? "Claimed"
       : enabled ? `Optional ad · ${coinText(adOffer!)}` : "Unavailable";
     this.countCoins(pending ? undefined : rewards.total + adCoins);
   }

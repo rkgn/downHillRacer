@@ -49,10 +49,21 @@ export function prepare(current: Draft, saved: Draft[]) {
       a.href = URL.createObjectURL(new Blob([JSON.stringify(pkg)], { type: "application/json" }));
       a.download = "campaign-publication.json";
       a.click();
+      status.textContent = "Publication package exported · Campaign unchanged";
+      instructions.hidden = false;
+      instructions.scrollIntoView({ block: "nearest" });
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }, true);
     download.disabled = true;
-    node(body, "p", "Preview in the repository with npm run publish:level -- <downloaded file>. Review the changes before applying.");
+    const instructions = card(body);
+    instructions.hidden = true;
+    node(instructions, "p", "Check the downloaded filename. In PowerShell at the repository root, adjust the path and preview the package.");
+    node(instructions, "code", '$package = "$HOME\\Downloads\\campaign-publication.json"');
+    node(instructions, "p", 'npm.cmd run publish:level -- "$package"');
+    const replacing = drafts.some(d => d.update);
+    node(instructions, "p", "Review every change. Apply only with approval" + (replacing ? " for all replacements." : "."));
+    node(instructions, "code", 'npm.cmd run publish:level -- "$package" --apply' + (replacing ? " --replace" : ""));
+    node(instructions, "p", "After a successful apply, reload Studio to find published levels in Select Level. Reload the game to play.");
   }
   render();
   dialog.showModal();

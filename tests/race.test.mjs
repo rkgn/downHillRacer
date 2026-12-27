@@ -3433,6 +3433,35 @@ test("the original home path binds markers to saved stars and configured race ID
   assert.equal(state().coins, defaultSave("campaign").coins + 152);
 });
 
+test("explicit tester mode doubles an Alpine defeat once without ads or production writes", async t => {
+  const tester = await createServer({
+    mode: "tester", server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => tester.close());
+  const { Game: TesterGame } = await tester.ssrLoadModule("/src/app/game.ts");
+  const { writes } = equipmentStorage(t);
+  const game = new TesterGame({});
+  assert.equal(game.saveSlot, "tester");
+  game.resize = () => {};
+  let view;
+  game.hud = {
+    showResult(v) { view = v; }, hideOverlay() {}, setHudVisible() {}, showCountdown() {}, updatePowerUps() {},
+  };
+  await game.beginRace();
+  game.sim.coins = 7;
+  Object.assign(game.sim.player, { finished: true, place: 4, finishTime: 57, finishElapsed: PHYSICS.finish.sequenceSeconds });
+  game.checkEnd();
+  await withSaveLock("tester", () => {});
+  assert.equal(view.testReward, true);
+  assert.ok(view.onAd);
+  assert.equal(game.ads.available({ kind: "race-coins" }), false);
+  await Promise.all([game.watchRaceAd(), game.watchRaceAd()]);
+  assert.equal(view.adCoins, 7);
+  assert.equal(view.onAd, undefined);
+  assert.equal(loadSave("tester").coins, defaultSave("tester").coins + 14);
+  assert.ok(writes.every(key => key === "downhill-legends-ad-free-tester-v1"));
+});
+
 test("production home and results ignore campaign fixture and ad options without debug mode", async t => {
   const { location, writes } = equipmentStorage(t);
   const production = defaultSave();
@@ -3548,8 +3577,8 @@ test("campaign payout awards defeat pickups, one first completion and repeat rew
   await assert.rejects(settleRace("campaign", fixtureFinish(6, 1)), /Invalid race finish/);
 
   const custom = { ...PLAYABLE_LEVEL.rewards, rewardedAd: { components: ["collected", "collected"], multiplier: 3, maximumPlace: 3 } };
-  assert.equal(raceRewards(custom, 4, 2, false, true).adBonus, 0);
-  assert.equal(raceRewards(custom, 3, 2, false, true).adBonus, 2);
+  assert.equal(raceRewards(custom, 4, 2, false, true).adBonus, 2);
+  assert.equal(raceRewards(custom, 3, 2, false, true).adBonus, 72);
 });
 
 test("campaign milestones and board requirements are shared by the garage and purchase transactions", async t => {
@@ -3764,6 +3793,7 @@ test("results preview URLs stage all four places and exercise ads inside the cam
     assert.equal(view.stars, 4 - place);
     assert.equal(view.rewards.collected, 2);
     assert.equal(Boolean(view.onAd), ad !== "unavailable");
+    assert.equal(view.testReward, ad === "completed");
     assert.equal(Boolean(view.onNext), place < 4);
     assert.equal(Boolean(view.onUpgrade), place === 4);
     const earned = view.rewards.total;
@@ -3810,6 +3840,15 @@ test("Studio snapshot starts the actual debug countdown with equipped upgrades a
   Object.assign(game.sim.player, { finished: true, place: 1, finishTime: 55, finishElapsed: PHYSICS.finish.sequenceSeconds });
   game.checkEnd();
   assert.equal(game.result.receipt.rewards.collected, 100);
+  let view;
+  game.hud = { showResult: result => view = result };
+  game.renderResult();
+  assert.equal(view.testReward, true);
+  assert.ok(view.onAd);
+  await Promise.all([game.watchRaceAd(), game.watchRaceAd()]);
+  assert.equal(view.adCoins, view.rewards.total);
+  assert.equal(view.onAd, undefined);
+  game.hud = undefined;
   await game.beginRace(12);
   assert.equal(game.mode, "countdown");
   assert.equal(stored.get(productionSaveKey), before);

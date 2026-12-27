@@ -55,16 +55,18 @@ export function rewardForm({ panel, d, edit }: Editor, peers: Draft[]) {
     .map(v => v.id).filter(n => n < l.id))].sort((a, b) => b - a);
   const section = card(panel); node(section, "h3", "Level Access");
   const fields = row(section);
-  const access = ["Available", "Requires Previous Level Completion", "Requires Stars", "Requires Board Performance"] as const;
-  const mode = ref?.stars === 1 ? access[1] : rule ? access[2] : l.equipment?.mode === "hard" ? access[3] : access[0];
+  const access = ["Available", "Requires Previous Level Completion", "Requires Stars", "Requires Board Performance", "Campaign default"] as const;
+  const mode = ref?.stars === 1 ? access[1] : !rule ? access[4] : Object.keys(rule).length ? access[2] : l.equipment?.mode === "hard" ? access[3] : access[0];
   select(fields, "Entry rule", mode, access, v => edit(() => {
     if (v === access[1] && !previous.length) throw Error("Save an earlier level first.");
     if (v === access[1]) l.unlock = { levelStars: [{ levelId: previous[0], stars: 1 }] };
     else if (v === access[2]) l.unlock = previous.length ? { levelStars: [{ levelId: previous[0], stars: 2 }] } : { totalStars: 2 };
-    else delete l.unlock;
+    else if (v === access[4]) delete l.unlock;
+    else l.unlock = {};
     if (v === access[3]) l.equipment = { mode: "hard", minimumPR: Math.round(boardRating({ board: boards[0] })) };
     else if (v === access[0]) delete l.equipment;
   }));
+  if (!rule) node(section, "p", "Campaign default requires two stars on the preceding level number when present. Otherwise entry is open.");
   if (ref) {
     select(fields, "Earlier level", String(ref.levelId), [...new Set([...previous, ref.levelId])].map(String), v => edit(() => ref.levelId = +v), v => "Level " + v);
     number(fields, "Minimum stars", ref.stars, v => edit(() => ref.stars = v), 1, 3);

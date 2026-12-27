@@ -61,7 +61,7 @@ function display(parent: HTMLElement, report: Report, batch: boolean) {
   const e = data.economy;
   node(box, "h3", "Replay earnings");
   node(box, "p", "Average " + average(e.base) + " coins including " + average(e.pickups) + " pickups · victory "
-    + average(e.victory) + " · defeat " + average(e.defeat) + (e.ads ? " · with confirmed eligible 2× Coins " + average(e.doubled) : " · no 2× reward configured")
+    + average(e.victory) + " · defeat " + average(e.defeat) + " · with confirmed 2× Coins " + average(e.doubled)
     + ". Each pickup pays one coin. No first completion bonus. A dash means no estimate.");
   const prices = more(box, "Races from zero balance · prices only, excluding unlocks");
   for (const item of e.prices) node(prices, "p", item.name + " · " + item.price + " coins · "

@@ -1,6 +1,6 @@
 import { PRODUCTION_CAMPAIGN } from "../../src/content/levels";
 import { copy, duplicate, nextNumber, numberLevel, originals, readDraft, saved, saveDraft, wrap, type Draft } from "./draft";
-import { applyDifficulty, batch, generate, newLevel, preset } from "./generate";
+import { applyDifficulty, batch, batchNumbers, generate, newLevel, preset } from "./generate";
 import { button, card, environment, more, node, number, row, select, toggle, type Editor } from "./inspector";
 import { objectForm, type PlacementState } from "./objectForm";
 import { difficulties, difficulty, environments, limits, metres, randomSeed, styles } from "./options";
@@ -60,7 +60,7 @@ function generator() {
   const r = recipe;
   const test = card(panel);
   node(test, "h3", "Playtest current draft");
-  node(test, "p", "Opens the real game in a separate debug tab. Close that tab to return. Progress and purchases stay isolated.");
+  node(test, "p", "Opens the real game in a separate debug tab. Close that tab to return. Test rewards stay in this run. Playtesting never changes production coins, stars or progression.");
   button(test, "Playtest ↗", launch, true).disabled = play.disabled;
   number(more(test, "Playtest Settings"), "Speed limit (km/h, 0 for normal)", speed, v => speed = v, 0, 126);
   const box = card(panel), switches = row(box);
@@ -69,6 +69,7 @@ function generator() {
   const form = row(box);
   number(form, multiple ? "Starting Level Number" : "Level Number", r.number, v => r.number = v, 1, Number.MAX_SAFE_INTEGER);
   if (multiple) {
+    node(box, "p", "Count only new levels. Published numbers are skipped automatically · " + PRODUCTION_CAMPAIGN.levels.map(l => l.order).join(", "));
     number(form, "Number of Levels", size, v => size = v, 1, limits.batch);
     select(form, "Difficulty Progression", progressive ? "Increase each level" : "Keep the same", ["Increase each level", "Keep the same"], v => progressive = v === "Increase each level");
   }
@@ -115,11 +116,14 @@ function taken(n: number) { return PRODUCTION_CAMPAIGN.levels.some(l => l.id ===
 async function run() {
   if (running || (!multiple && !discard())) return;
   const many = multiple, count = many ? size : 1;
-  for (let i = 0; i < count; i++)if (taken(recipe.number + i)) return warn("Level " + (recipe.number + i) + " is already used. Choose another number.");
-  running = true; stop = false; results = []; recipe.seed = randomSeed(); draw();
+  const published = new Set(many ? PRODUCTION_CAMPAIGN.levels.map(l => l.id) : []);
   try {
+    const used = new Set(peers().map(p => p.level.id));
+    if (!many) for (const l of PRODUCTION_CAMPAIGN.levels) used.add(l.id);
+    for (const n of batchNumbers(recipe.number, count, published)) if (used.has(n)) return warn("Level " + n + " is already used. Choose another number.");
+    running = true; stop = false; results = []; recipe.seed = randomSeed(); draw();
     const input = copy(recipe);
-    for await (const result of batch(input, count, many && progressive)) {
+    for await (const result of batch(input, count, many && progressive, published)) {
       if (stop) break;
       results.push(result);
       if (!many) {
@@ -193,7 +197,7 @@ function save() {
       throw Error("Choose an unused level number.");
     if (source !== "saved:" + d.key && peers().some(p => p.key === d.key) && !confirm("Replace the existing local draft with this version?")) return false;
     saveDraft(localStorage, d); source = "saved:" + d.key; dirty = false; libraryOptions(); refresh();
-    el("notice").textContent = "Saved Level " + d.level.id + " in this browser.";
+    el("notice").textContent = "Draft saved · Level " + d.level.id + " in this browser only. The published campaign is unchanged.";
     if (recipe.number === d.level.id) recipe.number = nextNumber(peers());
     if (tab === 5) draw();
     return true;
@@ -201,6 +205,7 @@ function save() {
 }
 function launch() {
   if (refresh().errors.length) return;
+  el("notice").textContent = "Playtest · Production coins, stars and progression stay unchanged.";
   const token = crypto.randomUUID();
   try {
     sessionStorage.setItem(token, JSON.stringify(d));

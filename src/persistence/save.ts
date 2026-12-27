@@ -36,6 +36,7 @@ export type EquipmentInventory = Readonly<{
 }>;
 
 const SAVE_KEYS = {
+  tester: "downhill-legends-ad-free-tester-v1",
   production: "downhill-legends-race-v1",
   equipment: "downhill-legends-equipment-test-v1",
   equipmentLow: "downhill-legends-equipment-test-low-v1",
@@ -177,12 +178,12 @@ export function withSaveLock<T>(slot: SaveSlot, update: () => T): T | Promise<T>
   return locks ? locks.request(SAVE_KEYS[slot], update) : update();
 }
 
-export function changeSpeedBoosterQuantity(data: SaveData, change: number): boolean {
+export function changeSpeedBoosterQuantity(data: SaveData, change: number, slot: SaveSlot = "production"): boolean {
   const quantity = data.inventory.speedBoosters + change;
   if (!Number.isSafeInteger(change) || !Number.isSafeInteger(quantity) || quantity < 0) return false;
   const inventory = { ...data.inventory, speedBoosters: quantity };
   try {
-    writeSave({ ...data, inventory });
+    writeSave({ ...data, inventory }, slot);
   } catch {
     return false;
   }

@@ -11,8 +11,8 @@ const vite = await createServer({ server: { middlewareMode: true, ws: false, wat
 after(() => vite.close());
 const { plan, review, editPublished } = await vite.ssrLoadModule("/tools/level-studio/publication.ts");
 const { loadCampaign, PRODUCTION_CAMPAIGN, PLAYABLE_LEVEL } = await vite.ssrLoadModule("/src/content/levels.ts");
-const { newLevel, generate, preset } = await vite.ssrLoadModule("/tools/level-studio/generate.ts");
-const { duplicate, originals, wrap } = await vite.ssrLoadModule("/tools/level-studio/draft.ts");
+const { newLevel, generate, preset, batch } = await vite.ssrLoadModule("/tools/level-studio/generate.ts");
+const { duplicate, originals, wrap, saveDraft, saved } = await vite.ssrLoadModule("/tools/level-studio/draft.ts");
 const { homeStateFromSave } = await vite.ssrLoadModule("/src/home/home.ts");
 const { loadSave, defaultSave } = await vite.ssrLoadModule("/src/persistence/save.ts");
 
@@ -30,6 +30,66 @@ async function fixture(t) {
     messages, read: () => readFile(file, "utf8")
   };
 }
+
+test("one reviewed generated batch fills the path around Alpine and progresses on a fresh save", async t => {
+  const { run, read } = await fixture(t);
+  const { settleRace, claimTesterCoins, claimRewardedAd } = await vite.ssrLoadModule("/src/persistence/campaign.ts");
+  const { newAttemptId } = await vite.ssrLoadModule("/src/persistence/save.ts");
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const originalLevels = PRODUCTION_CAMPAIGN.levels;
+  const storage = { getItem: k => storage[k], setItem: (k,v) => { storage[k] = v; } };
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storage });
+  t.after(() => {
+    PRODUCTION_CAMPAIGN.levels = originalLevels;
+    if (original) Object.defineProperty(globalThis, "localStorage", original);
+    else delete globalThis.localStorage;
+  });
+  const recipe = { ...preset("Easy", 1), seed: 811, rivals: 3 };
+  for await (const row of batch(recipe, 9, false, new Set([9]))) {
+    assert.deepEqual(row.errors, []);
+    saveDraft(storage, row.draft);
+  }
+  const drafts = saved(storage).sort((a,b) => a.level.id - b.level.id);
+  assert.deepEqual(drafts.map(d => d.level.id), [1,2,3,4,5,6,7,8,10]);
+  drafts[0].level.rewards.rewardedAd = { components: ["repeat"], multiplier: 2, maximumPlace: 1 };
+  const pkg = pack(...drafts.reverse());
+  await run(pkg, {});
+  assert.equal(await read(), JSON.stringify(empty));
+  await run(pkg);
+  const registry = JSON.parse(await read());
+  assert.equal(registry.entries.length, 9);
+  assert.ok(registry.entries.every(e => !e.level.rewards.rewardedAd));
+  assert.ok(!registry.entries.some(e => e.level.id === 9));
+  PRODUCTION_CAMPAIGN.levels = loadCampaign(registry).levels;
+  assert.equal(PRODUCTION_CAMPAIGN.levels.find(l => l.id === 9).course, PLAYABLE_LEVEL.course);
+  const home = () => homeStateFromSave(loadSave());
+  assert.deepEqual(home().levels.map(l => l.id), [1,2,3,4,5,6,7,8,9,10]);
+  const finish = (levelId, place) => ({ levelId, place, field: 4, attemptId: newAttemptId(), pickups: 4, seconds: 60 });
+  const loss = finish(1, 4);
+  const base = loadSave().coins;
+  await settleRace("tester", loss);
+  await assert.rejects(claimTesterCoins("production", loss.attemptId), /isolated/);
+  const claims = await Promise.all([1,2].map(() => claimTesterCoins("tester", loss.attemptId)));
+  assert.equal(claims.reduce((sum,c) => sum + c, 0), 4);
+  assert.equal(loadSave("tester").coins, base + 8);
+  assert.equal(loadSave().coins, base);
+  for (let id = 1; id <= 10; id++) {
+    assert.equal(home().selectedLevel, id);
+    assert.deepEqual(home().levels.map(l => l.unlocked), home().levels.map(l => l.id <= id));
+    await settleRace("production", finish(id, 3));
+    assert.equal(home().selectedLevel, id);
+    const win = finish(id, 2);
+    const receipt = await settleRace("production", win);
+    assert.equal(receipt.rewards.adBonus, receipt.rewards.total);
+    const request = { kind: "race-coins", attemptId: win.attemptId };
+    const provider = { available: () => true, show: async () => "completed" };
+    assert.equal((await claimRewardedAd("production", provider, request)).coins, receipt.rewards.total);
+    assert.equal((await claimRewardedAd("production", provider, request)).coins, 0);
+  }
+  await settleRace("production", finish(1, 4));
+  assert.ok(home().levels.every(l => l.stars === 2 && l.unlocked));
+  assert.equal(home().selectedLevel, 10);
+});
 
 test("preview and single publication isolate drafts and preserve built-in Alpine", async t => {
   const { run, read, messages } = await fixture(t);

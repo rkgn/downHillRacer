@@ -10,7 +10,15 @@ The existing ten marker positions repeat for populated ranges of ten. Swipe vert
 
 Content revisions never change the save key. Existing records, including legacy placeholder records for the same numeric key, retain their stars, best times and completion history. New keys start with zero stars and no best time. Progression derives availability and preserves earned unlocks. Wallet, inventory, board ownership, equipment selection, tiers and attempt claims keep their existing persistence rules. New reward settings apply to future results. The publisher never touches player storage. Older game builds cannot be relied on to preserve flags or claims for newer levels they do not recognize.
 
+## Phase 8A.1 production progression
+
+With no additions, Alpine 9 is open. When a preceding number exists, the campaign default requires two stars on it. Thus adding 1–8 and 10 puts Alpine behind 8 without changing its course, revision or save key. On a fresh save only 1 opens. Third place records one star and keeps the next race locked. Second or first opens it. Home selects the next unstarred open race. Completed races can be replayed, and a worse finish keeps the best stars.
+
+Studio's **Campaign default** uses the preceding number if present. **Available** explicitly opens the level within its group. Authored star, group and equipment conditions still apply. Previously saved unlocks and completions survive, so an older player can retain Alpine access. Use a fresh profile to verify the default sequence. [Ten-level workflow](PUBLISHING.md#complete-levels-110-around-alpine)
+
 ## Configuration and unlocks
+
+The following table describes the isolated development fixture.
 
 | Level | Race | Course | Entry |
 | --- | --- | --- | --- |
@@ -38,7 +46,7 @@ A first-place finish earns three stars, second earns two, third earns one and ev
 | First podium on the level, second place | 2 | 100 | 50 | 0 | 152 |
 | Later podium, third place | 2 | 70 | 0 | 20 | 92 |
 
-One collected coin equals one wallet coin on podium finishes and defeats. New attempts ignore legacy conversion factors. Preserve historical balances and claims. Level Studio edits the five bonus amounts separately. Podium bonuses are 130, 100 and 70. In the fixture, a replay pays 20 after any previous finish unless this run earns the one-time 50-coin first completion. A video can add the eligible payout once. On the 152-coin result, a confirmed video adds 152 for a total of 304. The global multiplier is 2×. Config can restrict eligible reward components and qualifying place. The production Alpine race keeps the previous podium amounts and adds the pickup payout on defeats. Fixture first-completion, replay and video bonuses use the debug campaign. Final balancing belongs to Phase 6C.
+One collected coin equals one wallet coin on podium finishes and defeats. New attempts ignore legacy conversion factors. Preserve historical balances and claims. Level Studio edits the five bonus amounts separately. Podium bonuses are 130, 100 and 70. In the fixture, a replay pays 20 after any previous finish unless this run earns the one-time 50-coin first completion. A video can add the eligible payout once. On the 152-coin result, a confirmed video adds 152 for a total of 304. The global multiplier is 2×. Every new positive payout qualifies regardless of place. Legacy per-level component lists and place limits are ignored. Already settled amounts stay unchanged. The production Alpine race keeps the previous podium amounts and adds the pickup payout on defeats. Fixture first-completion, replay and video bonuses use the debug campaign. Final balancing belongs to Phase 6C.
 
 ## Save migration and advertisement behavior
 
@@ -46,7 +54,11 @@ The production save key remains `downhill-legends-race-v1`. Loading validates wa
 
 The finish line commits payout and records together. Retrying, another finish event or refreshing cannot credit that attempt twice. Confirmed race video rewards update the same claim as the wallet in one transaction. Chapter video claims unlock the named chapter without changing stars, wallet or equipment. Browser Web Locks serialize writes by slot where supported. The fallback keeps same-page writes synchronous. Results are shown during the current play session, and a refresh loads committed progress on the campaign screen.
 
-Production has an unavailable provider. The debug providers return completed, cancelled, failed or unavailable outcomes. No ad SDK or delivery is integrated. The debug campaign profiles use distinct persistent slots, independent of production and other debug modes.
+Production has an unavailable provider. Studio and the development full-race debug route offer **Test only** doubling on the current result without writing progression. The isolated campaign fixture uses a direct test claim by default and for the legacy `ad=completed` race preview. It can also exercise cancellation, failure and unavailability. Chapter video fixtures remain separate. No ad SDK or delivery is integrated. The debug campaign profiles use distinct persistent slots, independent of production and other debug modes.
+
+### Ad-free tester build
+
+Run `npm.cmd run build:tester` and then `npm.cmd run preview -- --outDir dist-tester`. Open the printed URL without debug parameters. This explicit Vite mode uses the published campaign and a separate `downhill-legends-ad-free-tester-v1` save for progress, wallet, equipment, boosters and settings. The **Test only** action credits the extra payout once without calling an ad provider. Keep this build separate from commercial distribution. Normal `npm.cmd run build` outputs to `dist` and has no query parameter to enable tester payouts in the production save.
 
 ## Phase 6B.1 animated results
 
@@ -66,11 +78,11 @@ These URLs open the Level 1 result with two simulated pickups and a fixed finish
 | Second place, two stars | [Open second place](http://127.0.0.1:4173/?debug=1&campaign=1&result=2) |
 | Third place, one star | [Open third place](http://127.0.0.1:4173/?debug=1&campaign=1&result=3) |
 | Fourth place, zero stars with earned coins | [Open defeat](http://127.0.0.1:4173/?debug=1&campaign=1&result=4) |
-| Successful double coins | [Open victory with a successful ad](http://127.0.0.1:4173/?debug=1&campaign=1&result=1&ad=completed) or [open defeat with a successful ad](http://127.0.0.1:4173/?debug=1&campaign=1&result=4&ad=completed) |
+| Successful double coins | [Open victory with test coins](http://127.0.0.1:4173/?debug=1&campaign=1&result=1&ad=completed) or [open defeat with test coins](http://127.0.0.1:4173/?debug=1&campaign=1&result=4&ad=completed) |
 | Cancelled, failed or unavailable ad | [Cancelled](http://127.0.0.1:4173/?debug=1&campaign=1&result=4&ad=cancelled), [failed](http://127.0.0.1:4173/?debug=1&campaign=1&result=4&ad=failed), [unavailable](http://127.0.0.1:4173/?debug=1&campaign=1&result=4&ad=unavailable) |
 
 - Review all four results on a phone and desktop portrait, including a short 320 × 568 viewport, a device safe area and reduced motion. Check the rider and deck crop, facial expression, star contrast, text wrapping and touch access to each action. On extremely short viewports the overlay can scroll to keep actions reachable.
-- Open the successful and cancelled ads on separate runs. Check that the displayed bonus matches the offer, a successful reward can be claimed once, cancellation keeps the original coins and the unavailable provider leaves the button visible and disabled. Press Retry and Next Level during the entrance to verify that the animations leave the controls usable.
+- Try test coins and cancellation on separate runs. Check that the displayed bonus matches the offer, a successful reward can be claimed once, cancellation keeps the original coins and the unavailable provider leaves the button visible and disabled. Press Retry and Next Level during the entrance to verify that the animations leave the controls usable.
 - In a fresh campaign slot, open third place before earning other stars and confirm the next level remains gated. Use the garage profile, play Level 3 and run `window.__DL.finish(2, 2)` to see Upgrade for the locked equipment at Level 4 while using the starter board.
 - Finish a real race on the [unified zones route](http://127.0.0.1:4173/?debug=1&course=zones) to review the cut from the finish coast into results. The direct previews start at the result and skip the coast.
 
@@ -81,8 +93,8 @@ The development server uses port 4173. Each named campaign profile starts with t
 | URL | Starting state or behavior |
 | --- | --- |
 | [Production Alpine](http://127.0.0.1:4173/) | Alpine Level 9 and the production wallet |
-| [Campaign start with successful ads](http://127.0.0.1:4173/?debug=1&campaign=1&ad=completed) | Level 1, zero earned stars and the starter board |
-| [Chapter gate with successful ads](http://127.0.0.1:4173/?debug=1&campaign=1&progress=chapter&ad=completed) | Six Summit Circuit stars, Frontier Tour locked |
+| [Campaign start with test coins](http://127.0.0.1:4173/?debug=1&campaign=1&ad=completed) | Level 1, zero earned stars and the starter board |
+| [Chapter gate with simulated success](http://127.0.0.1:4173/?debug=1&campaign=1&progress=chapter&ad=completed) | Six Summit Circuit stars, Frontier Tour locked |
 | [Chapter gate with a cancelled ad](http://127.0.0.1:4173/?debug=1&campaign=1&progress=chapter&ad=cancelled) | Same chapter slot, video cancels |
 | [Chapter gate with a failed ad](http://127.0.0.1:4173/?debug=1&campaign=1&progress=chapter&ad=failed) | Same chapter slot, video fails |
 | [Chapter gate with ads unavailable](http://127.0.0.1:4173/?debug=1&campaign=1&progress=chapter&ad=unavailable) | Same chapter slot, chapter offer hidden and results button disabled |

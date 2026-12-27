@@ -146,6 +146,12 @@ Plan original voice reactions, pop, wind and landing sounds, coin and magnet fee
 - Preserve permanent save keys, path numbers, existing production geometry, progression, records, inventory, rewards and screens. Register serializable content without per-level engine edits. Build only the selected race. Keep the editor and file writer outside the game.
 - Follow the [approved development sequence](DEVELOPMENT_ROADMAP.md#approved-sequence). Phase 8B authoring and Phase 6C balancing remain postponed.
 
+### Phase 8A.1 approved release corrections
+
+- Apply the global **2× Coins** offer to all new race payouts, including generated content and Alpine. Keep it visible on both results screens. Disable it for zero earnings, unavailability, pending claims and completed claims. Only a confirmed eligible ad can add the settled payout once in production. Use clearly labelled, isolated test rewards in developer playtests and the explicit tester build.
+- A fresh default campaign of Levels 1–10 opens Level 1 alone. Each following race, including Alpine 9, requires two stars on its predecessor by default. Preserve configured alternatives, earned unlocks, completed races, best stars, replay and automatic selection on the existing path.
+- Distinguish saving, isolated playtesting, exporting a reviewed package and applying it locally. Support one reviewed batch around existing published levels. Keep publication and replacement approval explicit.
+
 ## 19. Phase 6B campaign progression and rewards (approved)
 
 - Use configurable level IDs, display order, course and stage data, rival grids, entry requirements and payouts. Chapters may require stars and prerequisite chapters. The development configuration starts with two chapters of three races and uses two stars on the preceding level within a chapter and seven stars across the previous chapter for the next chapter.

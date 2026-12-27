@@ -14,7 +14,7 @@ import { RaceSim } from "../race/race";
 import { RiderView, type RiderClip } from "../rendering/rider";
 import { campaignForSlot, changeSpeedBoosterQuantity, loadSave, newAttemptId, withSaveLock, writeSave, type SaveData, type SaveSlot } from "../persistence/save";
 import { equippedBoard, transactEquipment } from "../persistence/equipment";
-import { claimRewardedAd, settleRace, type RaceFinish, type RaceReceipt } from "../persistence/campaign";
+import { claimTesterCoins, claimRewardedAd, settleRace, type RaceFinish, type RaceReceipt } from "../persistence/campaign";
 import { campaignProgress, nextCampaignLevel } from "../race/progression";
 import { pickupCoins, raceRewards } from "../race/rewards";
 import { adNotice, debugRewardedAds, unavailableRewardedAds } from "./rewardedAds";
@@ -42,9 +42,11 @@ export class Game {
     ? (this.params.get("progress") === "chapter" ? "campaignChapter" : this.params.get("progress") === "garage" ? "campaignGarage" : "campaign")
     : this.equipmentTest === "soft" || this.equipmentTest === "hard"
       ? (this.params.get("wallet") === "low" ? "equipmentLow" : "equipment")
-      : this.debug ? "raceDebug" : "production";
+      : this.debug ? "raceDebug" : import.meta.env.MODE === "tester" ? "tester" : "production";
   private readonly garageEnabled = this.saveSlot !== "raceDebug";
   private readonly persistsRace = !this.debug || this.campaignTest;
+  private readonly testReward = this.saveSlot === "tester" || (import.meta.env.DEV && !this.persistsRace)
+    || (this.campaignTest && (!this.params.has("ad") || this.params.get("ad") === "completed"));
   private readonly ads = this.campaignTest ? debugRewardedAds(this.params.get("ad")) : unavailableRewardedAds;
   private readonly fixtureQualification = this.equipmentTest === "hard" || this.equipmentTest === "soft"
     ? EQUIPMENT_TEST.qualification[this.equipmentTest] : undefined;
@@ -209,7 +211,7 @@ export class Game {
   private refreshHome(): void {
     this.home.setState?.(homeStateFromSave(this.save, {
       campaign: this.campaign, selectedLevel: this.selectedLevel, garageEnabled: this.garageEnabled,
-      qualification: this.fixtureQualification, isFixture: this.debug,
+      qualification: this.fixtureQualification, isFixture: this.debug || this.saveSlot === "tester",
       canWatchChapter: chapterId => this.ads.available({ kind: "chapter", chapterId }),
     }));
   }
@@ -456,9 +458,9 @@ export class Game {
       return;
     }
     const run = this.run;
-    void Promise.resolve(withSaveLock("production", () => {
+    void Promise.resolve(withSaveLock(this.saveSlot, () => {
       if (this.run !== run || this.mode !== "race" || this.debugShot.locked) return;
-      this.save = loadSave();
+      this.save = loadSave(this.saveSlot);
       this.applySpeedBooster();
       this.updatePowerUpHud();
     })).catch(() => this.updatePowerUpHud());
@@ -476,7 +478,7 @@ export class Game {
   }
 
   private spendSpeedBooster = (): boolean => {
-    if (!this.debug) return changeSpeedBoosterQuantity(this.save, -1);
+    if (!this.debug) return changeSpeedBoosterQuantity(this.save, -1, this.saveSlot);
     this.testSpeedBoosters--;
     return true;
   };
@@ -493,7 +495,7 @@ export class Game {
       return;
     }
     try {
-      await withSaveLock("production", () => writeSave({ ...loadSave(), lowQuality: !this.lowQuality }));
+      await withSaveLock(this.saveSlot, () => writeSave({ ...loadSave(this.saveSlot), lowQuality: !this.lowQuality }, this.saveSlot));
       location.reload();
     } catch (error) {
       console.error(error);
@@ -673,7 +675,8 @@ export class Game {
     const nextUnlocked = next && campaignProgress(this.campaign, this.save).access.get(next.id)?.unlocked;
     const adRequest = { kind: "race-coins" as const, attemptId: finish.attemptId };
     const claim = this.save.campaign.raceClaims[finish.attemptId];
-    const adOffer = claim && !claim.adClaimed ? Math.min(claim.adBonus, Number.MAX_SAFE_INTEGER - this.save.coins) : 0;
+    const adOffer = this.testReward && !this.persistsRace ? (adCoins ? 0 : receipt.rewards.total)
+      : claim && !claim.adClaimed ? Math.min(claim.adBonus, Number.MAX_SAFE_INTEGER - this.save.coins) : 0;
     this.hud?.showResult?.({
       ...finish, levelNumber: this.activeLevel.order, stars, ...receipt, adCoins, adOffer, adPending, saving, notice,
       nextHint: blocked,
@@ -683,7 +686,8 @@ export class Game {
         this.showHome(nextUnlocked && blocked ? next.id : this.activeLevel.id);
         this.home.openGarage?.();
       } : undefined,
-      onAd: saved && adOffer > 0 && !adPending && this.ads.available(adRequest)
+      testReward: this.testReward,
+      onAd: saved && adOffer > 0 && !adPending && (this.testReward || this.ads.available(adRequest))
         ? () => void this.watchRaceAd() : undefined,
       onSave: saved || saving ? undefined : () => this.saveResult(),
     });
@@ -691,7 +695,24 @@ export class Game {
 
   private async watchRaceAd(): Promise<void> {
     const result = this.result;
-    if (!result || result.adPending || result.adCoins) return;
+    if (!result || !result.saved || result.adPending || result.adCoins) return;
+    if (this.testReward) {
+      result.adPending = true;
+      try {
+        // Studio and full-race debug previews have no persistent race receipt.
+        result.adCoins = this.persistsRace
+          ? await claimTesterCoins(this.saveSlot, result.finish.attemptId)
+          : result.receipt.rewards.total;
+        if (this.persistsRace) this.save = loadSave(this.saveSlot);
+        result.notice = result.adCoins ? "Test coins only · No ad" : "Test reward already claimed.";
+      } catch {
+        result.notice = "Test coins could not be saved.";
+      } finally {
+        result.adPending = false;
+        this.renderResult();
+      }
+      return;
+    }
     result.adPending = true;
     result.notice = undefined;
     this.renderResult();

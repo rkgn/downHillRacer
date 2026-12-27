@@ -2,6 +2,15 @@
 
 Publishing changes the local repository. It never commits, pushes or deploys. Keep the normal draft export as your editable backup. It retains Studio settings such as road locks.
 
+## Complete Levels 1–10 around Alpine
+
+1. Run `npm.cmd run studio` and open [Level Studio](http://127.0.0.1:4174/tools/level-studio/). Check **Select Level** first. These numbers assume only Alpine 9 is published and no saved drafts occupy the other slots.
+2. In **Generate & Playtest → Generate Multiple Levels**, start at **1** and request **9** new levels. Choose your settings and generate. Expect 1–8 and 10. Published numbers are skipped. A conflicting saved draft blocks generation. Keep **Campaign default** for sequential two-star gates.
+3. For each result choose **Open Draft**, **Save Draft**, **Analyze Level** and **Playtest**. Return to the generation tab for the next result. Saving keeps a browser copy. Playtests leave production coins, stars and progression unchanged. Repeat review and playtesting after edits.
+4. Choose **Prepare for Publication** and select each final version once, including the working copy if applicable. **Review selection** should show nine additions, no replacements and the new gate on Alpine. After human approval of every version, export one package. Export alone leaves production unchanged.
+5. Preview the downloaded file with the commands below. Only after explicit approval apply it without `--replace`. A successful apply updates the local registry. Keep the existing Alpine entry out of the package.
+6. Run `npm.cmd run dev` and open [the normal game](http://127.0.0.1:4173/) in a fresh browser profile. Start at 1. Earn at least two stars on each race and choose **Next Level** or return Home. Check 8 opens 9, then 9 opens 10. Reload and replay a completed race. For isolated wallet testing use the [tester build](CAMPAIGN.md#ad-free-tester-build).
+
 ## Prepare one level
 
 1. From the repository root run `npm.cmd run studio`. Open [Level Studio](http://127.0.0.1:4174/tools/level-studio/).

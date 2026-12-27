@@ -6,7 +6,6 @@ const rewards: RaceRewards = {
   ...PLAYABLE_LEVEL.rewards,
   firstCompletion: 50,
   repeat: 20,
-  rewardedAd: { components: ["collected", "podium", "firstCompletion", "repeat"], multiplier: 2 },
 };
 
 const alpine = { ...PLAYABLE_LEVEL.course, raceGrid: {

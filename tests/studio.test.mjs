@@ -37,7 +37,7 @@ test("7C deterministic equipment comparison with no storage access or draft chan
   assert.ok(runs.every(r => r.seconds > 0 && r.place > 0));
   assert.ok(runs[1].seconds > runs[3].seconds + 2 && runs[1].seconds > runs[7].seconds + 1);
   assert.ok(runs[0].hits.obstacle > runs[1].hits.obstacle);
-  assert.equal(economy.doubled, economy.base + economy.pickups);
+  assert.equal(economy.doubled, economy.base * 2);
   assert.ok(economy.prices.some(p => p.price === 3200 && p.races === Math.ceil(p.price / economy.base)));
   d.target++;
   assert.equal(analyze(d).data, null);

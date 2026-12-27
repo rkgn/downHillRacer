@@ -1,5 +1,6 @@
 node_modules
 dist
+dist-tester
 .DS_Store
 *.local
 /asset-source/

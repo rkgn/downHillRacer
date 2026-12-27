@@ -26,6 +26,16 @@ As of 27 December 2026. Start here when opening a new chat.
 - Prototype verification recorded Chrome chase-camera checks at launch, through rail and ramp sections and at the finish, including a continuous run at 94 km/h on high. Production preview on low was inspected at 93 km/h through the second rail section. The road/terrain probe passed at 123 points on each preset. All 23 race tests, TypeScript and the production build passed. Hardware frame timing on a representative mobile device remains unrecorded.
 - The Phase 4D configurable-road and rider animation checkpoint is `02d3a56`. The user approved the wider-road barrier-penetration fix and broadly accepted the animation pass. Carves take priority over high-speed tuck, clip interruptions blend, deck contact follows push, bank and flight, and the Alpine ramp follows the simulation curve. Node verified all four native clip sets and all 35 tests passed, including obstacle and roadside speed-loss regressions. TypeScript and the production build passed. Width, curve, gradient and banking tuning, detailed visual checks and physical-device performance remain open.
 
+## Phase 8A.1 release readiness · 27 December 2026
+
+The global results offer covers all positive race earnings. Developer playtests and the [ad-free tester build](CAMPAIGN.md#ad-free-tester-build) use isolated test rewards. Production still has no ad delivery provider. The button stays visible and disabled there.
+
+[Publish Levels 1–10 around Alpine](PUBLISHING.md#complete-levels-110-around-alpine) describes the nine additions, human approval, preview and local apply. The registry still contains no additions. The default two-star sequence includes built-in Alpine once 8 exists. Saved unlocks, completions and explicit rules remain valid.
+
+Verification passed for 9 publication, 25 Studio and 113 racing tests, TypeScript and one production build. The temporary batch exercised all ten home markers, payouts, unlocks and replay. Tester mode ran through the game in a Vite module test. The separate tester distribution was not built. Vite retained the font path and large chunk warnings. The runtime stylesheet exists in the output.
+
+Manual review of Studio, downloaded commands, tester build and rendered path/results remains pending. No final levels were authored or published. Phase 10A has not started.
+
 ## Phase 8A handover · 27 December 2026
 
 Implemented on `feature/racing-mechanics` with the existing Phase 7C changes retained. [Publishing guide](PUBLISHING.md) covers selection, validation, manual playtest approval, export, preview and local application. Replacements require an up-to-date published copy and explicit confirmation. No demonstration levels were published. Production still contains Alpine Level 9 alone.

@@ -1,4 +1,4 @@
-import { ALPINE_PREVIEW, loadCampaign, published, type Registry, type UnlockRequirements, type CampaignDefinition } from "../../src/content/levels";
+import { ALPINE_PREVIEW, campaignGate, loadCampaign, published, type Registry, type UnlockRequirements, type CampaignDefinition } from "../../src/content/levels";
 import { BOARD_ATTRIBUTE_KEYS, boardRating, isBoardAttribute, SKATEBOARDS, SKATEBOARD_IDS, PERFORMANCE_RATING } from "../../src/content/equipment";
 import bridge from "../../src/assets/alpine/bridge-rail.glb?url";
 import { campaignProgress } from "../../src/race/progression";
@@ -13,6 +13,7 @@ export function editPublished(number: number, registry = published) {
   const level = campaign.levels.find(l => l.order === number)!;
   const entry = registry.entries.find(e => e.level.id === level.id);
   const draft = wrap(level);
+  if (!entry?.level.unlock) delete draft.level.unlock;
   draft.chapter = copy(campaign.chapters.find(c => c.id === level.chapterId)!);
   draft.update = { number, revision: entry?.revision ?? 1 };
   draft.difficulty = entry?.difficulty ?? "Custom";
@@ -51,8 +52,8 @@ function dependencies(campaign: CampaignDefinition) {
 const bestBoard = Math.max(...SKATEBOARD_IDS.map(board => boardRating({ board,
   upgrades: Object.fromEntries(BOARD_ATTRIBUTE_KEYS.map(k => [k, SKATEBOARDS[board].upgrades[k].maxTier])) })));
 
-function summary(d: Draft, course: NonNullable<ReturnType<typeof validate>["course"]>, campaign: CampaignDefinition) {
-  const { rewards: r, equipment: q } = d.level, ad = r.rewardedAd, t = totals(course);
+function summary(d: Draft, course: NonNullable<ReturnType<typeof validate>["course"]>, campaign: CampaignDefinition, present: ReadonlySet<number>) {
+  const { rewards: r, equipment: q } = d.level, t = totals(course);
   const group = (id: string) => campaign.chapters.find(c => c.id === id)?.name ?? "missing group";
   function gate(rule?: UnlockRequirements) {
     return [rule?.totalStars && rule.totalStars + " total stars",
@@ -62,22 +63,23 @@ function summary(d: Draft, course: NonNullable<ReturnType<typeof validate>["cour
   const roads = spans(d).map((s, i) => "Road " + (i + 1) + " · " + styles[s.environment].name + " " + metres(s.length));
   const jumps = d.level.course.stages?.connections.flatMap((link, i) => link.kind === "airborne"
     ? ["Road " + (i + 1) + " → " + (i + 2) + " · " + metres(link.forward) + " gap, " + metres(link.drop) + " drop, " + metres(link.landing.length) + " landing"] : []) ?? [];
-  const components = { collected: "pickups", podium: "podium", firstCompletion: "first completion", repeat: "replay" };
+
   return [
     d.difficulty + " · " + metres(d.target) + " paved · " + t.rivals + " rivals",
     roads.join(" / "),
     t.ground + " ground coins · " + t.air + " air coins · " + t.magnets + " magnets · " + t.pads + " pads · " + t.obstacles + " obstacles",
     t.ramps + " ramps (" + (d.level.course.advancedRamps?.length ?? 0) + " advanced) · " + t.jumps + " cinematic jumps", ...jumps,
     d.chapter.name + " · " + gate(d.chapter.unlock) + (d.chapter.requiresChapter ? " after " + group(d.chapter.requiresChapter) : "") + (d.chapter.rewardedUnlock ? " · optional video" : ""),
-    "Level entry · " + gate(d.level.unlock) + " · " + (q ? [q.minimumPR !== undefined && "minimum " + q.minimumPR, q.recommendedPR !== undefined && "recommended " + q.recommendedPR].filter(Boolean).join(", ") + " board performance" : "any owned board"),
+    "Level entry · " + gate(d.level.unlock ?? campaignGate(d.level.order, present)) + " · " + (q ? [q.minimumPR !== undefined && "minimum " + q.minimumPR, q.recommendedPR !== undefined && "recommended " + q.recommendedPR].filter(Boolean).join(", ") + " board performance" : "any owned board"),
     "One coin per pickup · podium " + r.podium.join(" / ") + " · first completion " + r.firstCompletion + " · replay " + r.repeat,
-    ad ? "2× Coins · " + ad.components.map(k => components[k]).join(", ") + (ad.maximumPlace ? " through place " + ad.maximumPlace : "") : "2× Coins disabled"
+    "2× Coins · all race earnings on victory or defeat"
   ];
 }
 
 export function review(drafts: Draft[], registry: Registry = published) {
   const current = loadCampaign(registry);
   const next = copy(registry);
+  const present = new Set([...current.levels.map(l => l.id), ...drafts.map(d => d?.level?.id)]);
   const errors: string[] = [], warnings: string[] = [];
   const changes: { title: string; details: string[] }[] = [];
   const seen = new Set<number>(), keys = new Set<string>();
@@ -118,14 +120,24 @@ export function review(drafts: Draft[], registry: Registry = published) {
     if (!result.course || result.errors.length) continue;
     if (l.course.groundCoinTrails?.some(t => t.end < t.start)) block("A coin trail ends before it starts.");
     const { course, ...level } = l;
+    const { rewardedAd: legacyOffer, ...bonuses } = rewards;
+    level.rewards = bonuses;
     const entry = { revision: revision + 1, difficulty: d.difficulty, level,
       course: JSON.stringify(course, (key, value) => key === "url" && value === bridge ? "bridge-rail" : value) };
     if (previous) next.entries[next.entries.findIndex(e => e.level.id === l.id)] = entry;
     else next.entries.push(entry);
     changes.push({ title: (old ? "Replace " + label + " (" + old.name + ", v" + revision + ")" : "Add " + label)
-      + " → " + l.name + " v" + entry.revision, details: summary(d, result.course, { ...current, chapters: [...current.chapters, ...next.chapters] }) });
+      + " → " + l.name + " v" + entry.revision, details: summary(d, result.course, { ...current, chapters: [...current.chapters, ...next.chapters] }, present) });
   }
-  if (!errors.length) errors.push(...dependencies(loadCampaign(next)));
+  if (!errors.length) {
+    const campaign = loadCampaign(next);
+    errors.push(...dependencies(campaign));
+    for (const level of current.levels) {
+      if (!seen.has(level.id) && !level.unlock && campaign.levels.find(l => l.id === level.id)?.unlock) {
+        warnings.push("Level " + level.order + " will require two stars on Level " + (level.order - 1) + " for new players. Existing unlocks stay saved.");
+      }
+    }
+  }
   return { errors, warnings, changes, next };
 }
 

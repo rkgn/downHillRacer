@@ -51,7 +51,7 @@ function eligibleReward(slot: SaveSlot, request: RewardedAdRequest, save = loadS
   }
   if (!validAttemptId(request.attemptId)) return 0;
   const claim = save.campaign.raceClaims[request.attemptId];
-  if (!claim || claim.adClaimed || !campaign.levels.find(level => level.id === claim.levelId)?.rewards.rewardedAd) return 0;
+  if (!claim || claim.adClaimed) return 0;
   return claim.adBonus;
 }
 
@@ -64,22 +64,33 @@ export async function claimRewardedAd(slot: SaveSlot, provider: RewardedAdProvid
     if (!provider.available(request)) return { outcome: "unavailable", coins: 0 };
     const outcome = await provider.show(request);
     if (outcome !== "completed") return { outcome, coins: 0 };
-    return await withSaveLock(slot, () => {
-      const save = loadSave(slot);
-      const amount = eligibleReward(slot, request, save);
-      if (!amount) return { outcome: "already-claimed", coins: 0 };
-      let coins = 0;
-      if (request.kind === "chapter") {
-        save.campaign.rewardedChapters[request.chapterId] = true;
-      } else {
-        coins = Math.min(amount, Number.MAX_SAFE_INTEGER - save.coins);
-        save.coins += coins;
-        save.campaign.raceClaims[request.attemptId].adClaimed = true;
-      }
-      writeSave(syncCampaignProgress(save, campaignForSlot(slot)), slot);
-      return { outcome: "completed", coins };
-    });
+    return await grantReward(slot, request);
   } catch {
     return { outcome: "failed", coins: 0 };
   }
+}
+
+export async function claimTesterCoins(slot: SaveSlot, attemptId: string) {
+  if (slot !== "tester" && slot !== "campaign" && slot !== "campaignGarage" && slot !== "campaignChapter") {
+    throw Error("Test rewards require an isolated tester save.");
+  }
+  return (await grantReward(slot, { kind: "race-coins", attemptId })).coins;
+}
+
+function grantReward(slot: SaveSlot, request: RewardedAdRequest) {
+  return withSaveLock(slot, () => {
+    const save = loadSave(slot);
+    const amount = eligibleReward(slot, request, save);
+    if (!amount) return { outcome: "already-claimed" as const, coins: 0 };
+    let coins = 0;
+    if (request.kind === "chapter") {
+      save.campaign.rewardedChapters[request.chapterId] = true;
+    } else {
+      coins = Math.min(amount, Number.MAX_SAFE_INTEGER - save.coins);
+      save.coins += coins;
+      save.campaign.raceClaims[request.attemptId].adClaimed = true;
+    }
+    writeSave(syncCampaignProgress(save, campaignForSlot(slot)), slot);
+    return { outcome: "completed" as const, coins };
+  });
 }

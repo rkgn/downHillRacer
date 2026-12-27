@@ -182,8 +182,17 @@ export function newLevel(number: number) {
   d.key = crypto.randomUUID(); d.level.course.stages!.id = d.key; d.starterObjects = true;
   return d;
 }
-export async function* batch(recipe: Recipe, size: number, progressive: boolean) {
+export function batchNumbers(start: number, size: number, published: ReadonlySet<number>) {
   if (!Number.isInteger(size) || size < 1 || size > limits.batch) throw Error("Choose 1–100 levels.");
+  const numbers: number[] = [];
+  for (let n = start; numbers.length < size; n++) {
+    if (!Number.isSafeInteger(n) || n < 1) throw Error("Choose a valid starting level number.");
+    if (!published.has(n)) numbers.push(n);
+  }
+  return numbers;
+}
+export async function* batch(recipe: Recipe, size: number, progressive: boolean, published = new Set<number>()) {
+  const numbers = batchNumbers(recipe.number, size, published);
   for (let i = 0; i < size; i++) {
     await new Promise(resolve => setTimeout(resolve, 0));
     const tier = difficulties[Math.min(3, difficulties.indexOf(recipe.difficulty) + (progressive ? i : 0))];
@@ -194,6 +203,6 @@ export async function* batch(recipe: Recipe, size: number, progressive: boolean)
         r[key] = Math.min(key === "rivals" ? limits.rivals : key === "ramps" ? limits.ramps : key === "coins" ? limits.coins : limits.objects,
           r[key] + Math.round((b[key] - a[key]) * (key === "rivals" ? 1 : r.target / 1000)));
     }
-    yield generate({ ...r, difficulty: tier, number: recipe.number + i, seed: (recipe.seed + i) >>> 0 });
+    yield generate({ ...r, difficulty: tier, number: numbers[i], seed: (recipe.seed + i) >>> 0 });
   }
 }

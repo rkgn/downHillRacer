@@ -122,7 +122,7 @@ function economy(d: Draft, runs: Run[]) {
     return [...(board.price ? [cost(board.name, board.price)] : []),
       ...BOARD_ATTRIBUTE_KEYS.map(key => cost(board.name + " · " + BOARD_ATTRIBUTES[key] + " 1", upgradePrice(id, key, 1)!))];
   });
-  return { base, doubled, prices, ads: !!d.level.rewards.rewardedAd, pickups: mean(rewards.map(r => r.collected)),
+  return { base, doubled, prices, pickups: mean(rewards.map(r => r.collected)),
     victory: mean(rewards.filter((_, i) => starsForPlace(finished[i].place!)).map(r => r.total)),
     defeat: mean(rewards.filter((_, i) => !starsForPlace(finished[i].place!)).map(r => r.total)) };
 }

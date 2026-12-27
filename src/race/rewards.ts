@@ -20,8 +20,5 @@ export function raceRewards(
     repeat: replay && !firstCompletion ? rules.repeat : 0,
   };
   const total = coinAmount(Object.values(components).reduce((sum, value) => sum + value, 0));
-  const ad = rules.rewardedAd;
-  const adBonus = ad && place <= (ad.maximumPlace ?? Infinity)
-    ? coinAmount([...new Set(ad.components)].reduce((sum, key) => sum + components[key], 0)) : 0;
-  return { ...components, total, adBonus };
+  return { ...components, total, adBonus: total };
 }

@@ -69,7 +69,8 @@ export function campaignProgress(campaign: CampaignDefinition, save: ProgressInp
   const access = new Map(levels.map(level => {
     const chapter = chapters.get(level.chapterId);
     const requirements = unmet(level.unlock);
-    const unlocked = !!chapter?.unlocked && (save.campaign.unlockedLevels[level.id] === true || requirements.length === 0);
+    const unlocked = !!chapter?.unlocked && (save.campaign.unlockedLevels[level.id] === true
+      || save.levels[level.id]?.status === "completed" || (save.levels[level.id]?.stars ?? 0) > 0 || requirements.length === 0);
     const messages = unlocked ? [] : [...(chapter?.messages ?? []), ...requirements];
     return [level.id, { unlocked, messages }] as const;
   }));
