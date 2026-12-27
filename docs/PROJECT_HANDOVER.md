@@ -1,5 +1,5 @@
 # Downhill Racer — Project Handover
-As of 26 December 2026. Start here when opening a new chat.
+As of 27 December 2026. Start here when opening a new chat.
 
 ## Project identity
 - Game title used in discussion: Downhill Legends; project/repository: DownHillRacer.
@@ -26,7 +26,17 @@ As of 26 December 2026. Start here when opening a new chat.
 - Prototype verification recorded Chrome chase-camera checks at launch, through rail and ramp sections and at the finish, including a continuous run at 94 km/h on high. Production preview on low was inspected at 93 km/h through the second rail section. The road/terrain probe passed at 123 points on each preset. All 23 race tests, TypeScript and the production build passed. Hardware frame timing on a representative mobile device remains unrecorded.
 - The Phase 4D configurable-road and rider animation checkpoint is `02d3a56`. The user approved the wider-road barrier-penetration fix and broadly accepted the animation pass. Carves take priority over high-speed tuck, clip interruptions blend, deck contact follows push, bank and flight, and the Alpine ramp follows the simulation curve. Node verified all four native clip sets and all 35 tests passed, including obstacle and roadside speed-loss regressions. TypeScript and the production build passed. Width, curve, gradient and banking tuning, detailed visual checks and physical-device performance remain open.
 
-## Immediate next step
+## Phase 7A and 7B handover
+
+The owner rejected the previous schema inspector. The replacement uses six dedicated screens, automatic IDs and seeds, road-local objects, an ordered road summary and single or multiple generation. Launch `npm.cmd run studio` and open [the local Studio](http://127.0.0.1:4174/tools/level-studio/). Start with New Level and Save & Playtest. Follow the [owner checklist](LEVEL_STUDIO.md#owner-acceptance-checklist).
+
+Next milestone is owner interaction and rendered acceptance. Verify the one-minute starter and two-minute mixed course, saved drafts, real game tab and production isolation. Automated regressions include form handlers, course compilation and a debug countdown with finish and retry. Phase 7C diagnostics and Phase 8 production authoring remain pending. No generated levels have been published.
+
+Correction verification on 27 December passed 20 Studio tests, 112 race tests, standalone TypeScript and one production build. The output scan found no editor paths, labels or storage keys. Vite retained its public font path and large chunk warnings. The stylesheet exists in the output. Node reported that browser local storage was unavailable during the Studio suite. Storage doubles cover round trips and isolation. No browser or screenshot checks were run.
+
+Implemented global corrections pay one wallet coin per collected coin before bonuses, keep **2× Coins** visible on both results and credit eligible earnings once after confirmed completion. Buying equips the skateboard. Later manual selection persists with purchased upgrades. Preserve balances, historical claims and approved screen designs.
+
+## Prior results acceptance still pending
 
 Run the Phase 6B.1 rendered results checks on `feature/racing-mechanics`. Review all four placements and the ad controls on a short portrait device, then finish a real race to check the transition from coasting. [Direct previews and manual checks](CAMPAIGN.md#direct-results-previews)
 
@@ -40,7 +50,7 @@ Run the Phase 6B.1 rendered results checks on `feature/racing-mechanics`. Review
 
 - The approved path-based home from `fd360f2` is restored. The map's configured markers show saved stars and launch the selected course. Production still races Alpine Level 9, and the other production markers indicate future races. Six development levels exercise the existing progression, equipment and staged-course rules. Manual portrait checks and rendered course switching are pending.
 - The old payout placed pickups inside the podium condition. The new finish transaction credits pickups on every completed run, preserves best stars and fastest time independently, and records one claim per attempt. The existing production key and board catalog carry forward. Debug campaign wallets and ad outcomes use separate save slots.
-- Optional debug ads exercise once-only race bonuses and chapter unlocking. Chapters opened by a video still enforce race qualification and later level gates. Production uses the unavailable provider. Phase 5 remains postponed. Phase 6C balancing and the Phase 7 editor remain planned. [Phase 6B configuration and acceptance](CAMPAIGN.md)
+- Optional debug ads exercise once-only race bonuses and chapter unlocking. Chapters opened by a video still enforce race qualification and later level gates. Production uses the unavailable provider. Phase 5 remains postponed. Phase 6C balancing remains planned. [Phase 6B configuration and acceptance](CAMPAIGN.md)
 - All 107 race tests, standalone TypeScript and one production build passed after restoring the path. Coverage includes automatic selection on returning Home, replay routing and the fixed-step development campaign. The build retained the font stylesheet and large-bundle warnings. [Automated verification](CAMPAIGN.md#automated-verification)
 - Phase 4F.2 remains pending rendered acceptance. Both full-body rolls, foot contact, stable chase view and upright touchdown are available on the original staged route. [Repeatable approaches](STAGED_RACING.md#repeatable-ramp-checks)
 

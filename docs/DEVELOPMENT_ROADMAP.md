@@ -1,5 +1,5 @@
 # Downhill Racer — Development Roadmap
-Snapshot: 26 December 2026. This is a priority plan, not a time commitment.
+Snapshot: 27 December 2026. This is a priority plan, not a time commitment.
 
 ## Current checkpoint
 Architecture, core racing, board performance, purchased speed boosters and magnets have been developed. The user accepted the current obstacle collision experience and tested and approved the Phase 4 Alpine visual prototype on `feature/racing-mechanics`.
@@ -8,9 +8,9 @@ Phase 4E implementation is complete at `5336c68`. The [project handover](PROJECT
 
 The user accepted Phase 4G.2 terrain clearance and Phase 4G.3 shared collision and rival behavior. Phase 4F adds ordered road stages, physical flight and checkpoint recovery in a two-jump unified debug variant. [Phase 4F benchmark and manual checks](STAGED_RACING.md)
 
-Phase 6A through 6A.3 were manually accepted. The garage and equipment systems run on the existing Alpine race and the unified debug route. [Equipment configuration, benchmarks and review](EQUIPMENT.md)
+Phase 6A through 6A.3 were manually accepted. The subsequent purchase change automatically equips the new board and respects later manual selection. The garage and equipment systems run on the existing Alpine race and the unified debug route. [Equipment configuration, benchmarks and review](EQUIPMENT.md)
 
-Phase 6B implements campaign selection, chapter progression and race payouts on the existing Alpine race and a six-level debug fixture. Phase 6B.1 adds animated victory and defeat using the live race scene. Review portrait results, the campaign and cross-course navigation before Phase 6C balancing. [Campaign and acceptance checklist](CAMPAIGN.md)
+Phase 6B implements campaign selection, chapter progression and race payouts on the existing Alpine race and a six-level debug fixture. Phase 6B.1 adds animated victory and defeat using the live race scene. New payouts use one coin per pickup. The 2× Coins action stays visible on both results. These corrections await manual review. Review portrait results, the campaign and cross-course navigation before Phase 6C balancing. [Campaign and acceptance checklist](CAMPAIGN.md)
 
 ## Benchmark goal for one premium 60–90-second race
 Do not expand campaign content until the benchmark race is fun across repeated plays (aim for 20 playthroughs).
@@ -40,11 +40,13 @@ Do not expand campaign content until the benchmark race is fun across repeated p
 | Phase 6A.2: independent upgrade validation and garage sizing | User accepted | Compare each upgrade in the unified route and verify the compact layout on portrait devices |
 | Phase 6A.3: perceptible equipment balance | User accepted | Identify the starter presets by feel and confirm Tier 2 specialties |
 | Phase 6B: campaign progression and rewards | Implemented, manual review pending | Configurable level and chapter entry, position-based records, defeat pickups, result navigation and optional rewarded-ad foundation |
-| Phase 6B.1: animated race results | Implemented, rendered review pending | Live equipped rider and board, rank and stars, animated payout, eligible optional ads and portrait-safe actions |
+| Phase 6B.1: animated race results | Implemented, rendered review pending | Live equipped rider and board, rank and stars, animated payout, always-visible optional 2× Coins with eligibility checks and portrait-safe actions |
 | Phase 6C: economy balancing | Planned | Validate human coin yield, upgrade pacing, race difficulty and a progression path through ordinary play |
 | Later Phase 6: cosmetics and broader economy | Planned | Configure additional shop categories after validating equipment progression |
-| Phase 7: visual level editor | Planned | Author and validate reusable courses and campaign data using the existing schemas |
-| Phase 8: 10 polished levels | Planned | Benchmark race first, then deliberate difficulty and scenery variety |
+| Phase 7A developer Level Studio | Inspector rejected, replacement pending owner review | [Dedicated forms, road-local placements, layout summary and isolated game playtests](LEVEL_STUDIO.md) |
+| Phase 7B automatic level generation | Revised, owner acceptance pending | Single and multiple editable drafts, automatic seeds, difficulty presets and actual object counts |
+| Phase 7C diagnostics | Pending | Numerical jump validation, actual-engine automated races, difficulty and finish-time analysis, equipment comparisons, economy, affordability and batch diagnostics |
+| Phase 8 production level authoring | Pending | Benchmark race first, then 10 polished levels with deliberate difficulty and scenery variety |
 | Phase 9: audio and effects | Planned | Licensed assets, event-linked feedback, suitable voice/landing/celebration reactions |
 | Phase 10: optimization, QA, platforms | Planned | Responsive touch/keyboard UI, representative device testing, stable builds |
 

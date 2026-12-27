@@ -1,5 +1,5 @@
 # Downhill Racer — Architecture Handover
-Snapshot: 25 December 2026. Verify current interfaces before changing their callers.
+Snapshot: 27 December 2026. Verify current interfaces before changing their callers.
 
 ## Reported module structure
 - `src/main.ts`: application entry.
@@ -62,9 +62,15 @@ Snapshot: 25 December 2026. Verify current interfaces before changing their call
 
 - `RaceSim.rank()` orders the entire field and the fixed step locks each finisher's place. `src/race/scoring.ts` maps place to stars for the HUD and result. This calculation is independent of field size and elapsed time.
 - `src/content/levels.ts` owns serializable campaign and reward definitions alongside `CourseDefinition`. `src/content/campaignTest.ts` composes existing courses and roster settings into the six-level development fixture. The level ID is a save key and the level order controls navigation. The course-level grid resolves rival count, upgrades and driving profiles.
-- `src/race/progression.ts` derives chapter totals and evaluates independently authored requirements. `src/race/rewards.ts` calculates the payout. `src/persistence/campaign.ts` settles attempts and claims under the existing save lock with the wallet, best stars, times and unlocks in one write.
+- `src/race/progression.ts` derives chapter totals and evaluates independently authored requirements. `src/race/rewards.ts` pays each new pickup at face value, adds separate bonuses and computes one extra copy of eligible components. Legacy multipliers have no effect on new attempts. `src/persistence/campaign.ts` settles attempts and claims under the existing save lock with the wallet, best stars, times and unlocks in one write.
 - `Game.beginRace()` receives the selected ID from Play or the garage and runs the same eligibility check used by Retry and Next Level. A course change prepares the world and riders, then swaps them into the existing renderer and updates the HUD field size. Course-owned resources are disposed and rider asset caches supply the shared models. The current race result uses its own stars and the campaign uses the saved maximum.
-- `src/app/rewardedAds.ts` defines the provider contract. Campaign debug profiles select deterministic outcomes. The production provider reports unavailable. Claim eligibility is checked again inside the save lock after a provider confirms completion. [Campaign implementation and acceptance](CAMPAIGN.md)
+- `src/app/rewardedAds.ts` defines the provider contract. Campaign debug profiles select deterministic outcomes. The production provider reports unavailable. Both results retain a visible **2× Coins** button with a disabled state. Claim eligibility is checked again inside the save lock after a provider confirms completion. [Campaign implementation and acceptance](CAMPAIGN.md)
+
+## Phase 7 developer tooling
+
+The [Level Studio](LEVEL_STUDIO.md) HTML entry under `tools/level-studio` is served by Vite on a separate development port. A versioned envelope holds game level and chapter data, authoring locks and metadata. Manual editing and seed generation share the same validation, RaceCourse geometry and RaceSim grid checks. Dedicated forms and a selectable start-to-finish summary replace the inspector. `options.ts` owns defaults and labels, `roads.ts` maps curves and connections onto existing sections, and `objects.ts` converts local metres into course fractions. Optional version 1 position records retain off-road edits until corrected. The schema checks compatibility and never renders controls. Generation uses the same roads and objects with automatic deterministic seeds. The summary counts compiled pickups, pads, ramps, obstacles and gaps.
+
+A developer-only dynamic import in the game entry reads a tab-scoped playtest snapshot. The bridge copies equipped performance from the current origin without writing to the save. Game startup accepts the validated single-race campaign only under the non-persisting raceDebug guard. The existing game owns physics, rendering, AI, equipment, input and results. The production build eliminates this path. Keep the campaign and persistence modules independent of the Studio library.
 
 ## Phase 4F staged roads
 
@@ -88,7 +94,7 @@ Snapshot: 25 December 2026. Verify current interfaces before changing their call
 ## Phase 6A equipment
 
 - `src/content/equipment.ts` owns catalog records, attribute bounds, upgrade curves, prices and PR. The game uses the same resolved board values for PR and the race. `src/content/levels.ts` keeps qualification at the playable level, alongside its course.
-- `src/persistence/save.ts` migrates equipment within the existing production key and keeps the test wallets in separate keys. `src/persistence/equipment.ts` reads current ownership, milestones and coins at commit. It writes the purchase or upgrade and coin debit together. An upgrade action carries the purchased segment count, allowing the store to reject a stale offer. Browser Web Locks serialize writes by save slot across compatible tabs. Without Web Locks, in-page operations remain synchronous.
+- `src/persistence/save.ts` migrates equipment within the existing production key and keeps the test wallets in separate keys. `src/persistence/equipment.ts` reads current ownership, milestones and coins at commit. It writes a purchase, automatic equip and debit together. Upgrading or browsing never changes the equipped selection. Explicit equip actions select owned boards. An upgrade action carries the purchased segment count, allowing the store to reject a stale offer. Browser Web Locks serialize writes by save slot across compatible tabs. Without Web Locks, in-page operations remain synchronous.
 - `src/home/garage.ts` binds the Shop carousel to equipment transactions and renders readiness for the garage and map. Both use the existing race entry callback. `src/shared/tokens.css` owns the palette, surfaces, typography and motion tokens used by `src/home/garage.css`.
 - `src/rendering/boardPreview.ts` frames the configured GLB on a procedural display platform, reuses its preview renderer as the user browses, and pauses when the preview is offscreen or the tab is hidden. Reduced motion disables automatic spin. Closing disposes of procedural geometry, materials and the renderer. Board GLBs remain in the existing asset cache.
 - `src/app/game.ts` snapshots the equipped board before countdown. `RaceSim.reset` applies the player setup through the existing performance resolver and leaves the rival entries independent. If a board uses a different model URL, the game refreshes the player view while keeping the course and rivals loaded. [Phase 6A equipment guide](EQUIPMENT.md)

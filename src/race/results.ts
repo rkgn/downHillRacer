@@ -102,7 +102,7 @@ export class RaceResults {
               <button class="race-result-button" type="button" data-result-upgrade hidden>Upgrade</button>
               <button class="race-result-button" type="button" data-result-home>Home</button>
             </div>
-            <button class="race-result-button race-result-ad" type="button" data-result-ad hidden>
+            <button class="race-result-button race-result-ad" type="button" data-result-ad disabled>
               <span aria-hidden="true">▶</span>
               <span><strong data-result-ad-title></strong><small data-result-ad-detail></small></span>
             </button>
@@ -148,11 +148,13 @@ export class RaceResults {
     action("home", this.actions.onHome);
     action("upgrade", view.onUpgrade);
     action("save", view.onSave);
-    const ad = action("ad", view.onAd, Boolean(view.onAd || adPending));
-    ad.setAttribute("aria-disabled", String(Boolean(adPending)));
-    this.get("[data-result-ad-title]").textContent = adPending ? "Opening Ad…" : adOffer === rewards.total ? "2× Coins" : "Bonus Coins";
-    this.get("[data-result-ad-detail]").textContent = adOffer ? `Optional ad · ${coinText(adOffer)}` : "Optional ad";
-    if (ad.hidden && document.activeElement === ad) (next.hidden ? retry : next).focus({ preventScroll: true });
+    const enabled = !!view.onAd && !!adOffer && !pending && !adPending && !adCoins;
+    const ad = action("ad", enabled ? view.onAd : undefined, true);
+    ad.disabled = !enabled;
+    ad.setAttribute("aria-disabled", String(!enabled));
+    this.get("[data-result-ad-title]").textContent = "2× Coins";
+    this.get("[data-result-ad-detail]").textContent = adPending ? "Opening Ad…" : adCoins ? "Claimed"
+      : enabled ? `Optional ad · ${coinText(adOffer!)}` : "Unavailable";
     this.countCoins(pending ? undefined : rewards.total + adCoins);
   }
 

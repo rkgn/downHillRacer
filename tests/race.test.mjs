@@ -1694,28 +1694,31 @@ test("the HUD shows position, participant count and positional stars in the race
   assert.match(overlay.innerHTML, /of 24 riders/);
   assert.match(overlay.innerHTML, /Level 9 Complete/);
   assert.match(overlay.innerHTML, /1 of 3 stars/);
+  assert.equal(resultsFields.get("[data-result-ad]").hidden, false);
+  assert.equal(resultsFields.get("[data-result-ad]").disabled, true);
   assert.equal(resultsFields.get("[data-result-best]").hidden, true);
   hud.hideOverlay();
   const lost = { levelNumber: 9, place: 21, field: 24, seconds: 59.5, stars: 0, best: true, adCoins: 0,
     rewards: raceRewards(PLAYABLE_LEVEL.rewards, 21, 3, false, false) };
   const onAd = () => {};
-  hud.showResult({ ...lost, onAd, adOffer: 15 });
+  hud.showResult({ ...lost, onAd, adOffer: 3 });
   assert.match(overlay.innerHTML, /Race Lost/);
   assert.match(overlay.innerHTML, /21st <span>of 24/);
   assert.match(overlay.innerHTML, /0 of 3 stars/);
   assert.match(overlay.innerHTML, /0:59\.50/);
   assert.equal(resultsFields.get("[data-result-best]").hidden, false);
-  assert.match(resultsFields.get("[data-result-breakdown]").innerHTML, /Coins collected[\s\S]*?\+15/);
+  assert.match(resultsFields.get("[data-result-breakdown]").innerHTML, /Coins collected[\s\S]*?\+3/);
   assert.equal(resultsFields.get("[data-result-ad-title]").textContent, "2× Coins");
-  assert.equal(resultsFields.get("[data-result-ad-detail]").textContent, "Optional ad · +15");
+  assert.equal(resultsFields.get("[data-result-ad-detail]").textContent, "Optional ad · +3");
   const heading = overlay.innerHTML;
-  hud.showResult({ ...lost, adOffer: 15, adPending: true });
+  hud.showResult({ ...lost, adOffer: 3, adPending: true });
   assert.equal(resultsFields.get("[data-result-ad]").onclick, null);
   assert.equal(resultsFields.get("[data-result-ad]")["aria-disabled"], "true");
-  hud.showResult({ ...lost, adCoins: 15 });
+  hud.showResult({ ...lost, adCoins: 3 });
   assert.equal(overlay.innerHTML, heading, "reward updates keep the mounted result and its animations");
-  assert.equal(resultsFields.get("[data-result-ad]").hidden, true);
-  assert.equal(resultsFields.get("[data-result-counter]").textContent, "+30");
+  assert.equal(resultsFields.get("[data-result-ad]").hidden, false);
+  assert.equal(resultsFields.get("[data-result-ad]").disabled, true);
+  assert.equal(resultsFields.get("[data-result-counter]").textContent, "+6");
 
   hud.hideOverlay();
   window.matchMedia = () => ({ matches: false });
@@ -1729,7 +1732,7 @@ test("the HUD shows position, participant count and positional stars in the race
     Object.defineProperty(globalThis, name, { configurable: true, value: implementation });
     t.after(() => previous ? Object.defineProperty(globalThis, name, previous) : delete globalThis[name]);
   }
-  hud.showResult({ ...lost, onAd, adOffer: 15 });
+  hud.showResult({ ...lost, onAd, adOffer: 3 });
   const counter = resultsFields.get("[data-result-counter]");
   assert.equal(counter.textContent, "+0");
   const tick = time => {
@@ -1738,12 +1741,12 @@ test("the HUD shows position, participant count and positional stars in the race
     callback(time);
   };
   tick(performance.now() + 200);
-  assert.ok(Number(counter.textContent) > 0 && Number(counter.textContent) < 15);
+  assert.ok(Number(counter.textContent) > 0 && Number(counter.textContent) < 3);
   tick(performance.now() + 2000);
-  assert.equal(counter.textContent, "+15");
-  hud.showResult({ ...lost, adCoins: 15 });
-  assert.equal(counter.textContent, "+15");
-  assert.equal(resultsFields.get("[data-result-coin-total]").textContent, "30");
+  assert.equal(counter.textContent, "+3");
+  hud.showResult({ ...lost, adCoins: 3 });
+  assert.equal(counter.textContent, "+3");
+  assert.equal(resultsFields.get("[data-result-coin-total]").textContent, "6");
   hud.hideOverlay();
   assert.equal(pendingFrames.size, 0);
 });
@@ -2926,6 +2929,8 @@ test("equipment purchase validates milestones and uses an atomic coin and owners
   assert.deepEqual(both.map(result => result.ok), [true, false]);
   assert.equal(loadSave().coins, 0);
   assert.ok(loadSave().equipment.owned.speed);
+  assert.equal(loadSave().equipment.equipped, "speed");
+  assert.equal((await equip(STARTER_BOARD)).ok, true);
   assert.equal(loadSave().equipment.equipped, STARTER_BOARD);
   assert.equal((await equip("speed")).ok, true);
   assert.equal(loadSave().equipment.equipped, "speed");
@@ -3425,7 +3430,7 @@ test("the original home path binds markers to saved stars and configured race ID
   assert.equal(state().selectedLevel, 2);
   assert.equal(state({ selectedLevel: 1 }).levels[0].stars, 2);
   assert.equal(state({ selectedLevel: 1 }).selectedLevel, 1);
-  assert.equal(state().coins, defaultSave("campaign").coins + 160);
+  assert.equal(state().coins, defaultSave("campaign").coins + 152);
 });
 
 test("production home and results ignore campaign fixture and ad options without debug mode", async t => {
@@ -3501,31 +3506,41 @@ test("the starter board can progress through both chapters without videos or pur
   assert.ok(ratings.slice(0, -1).every(stars => stars >= 2) && ratings.at(-1) > 0, JSON.stringify(ratings));
 });
 
+test("one wallet coin per pickup even on legacy levels, with bonuses priced separately", async t => {
+  equipmentStorage(t);
+  const rules = { ...PLAYABLE_LEVEL.rewards, perPickup: 5 };
+  assert.equal(raceRewards(rules, 1, 100, true, false).collected, 100);
+  const before = loadSave().coins;
+  const receipt = await settleRace("production", { ...fixtureFinish(1, 4, 100), levelId: 9 });
+  assert.equal(receipt.rewards.collected, 100);
+  assert.equal(loadSave().coins, before + 100);
+});
+
 test("campaign payout awards defeat pickups, one first completion and repeat rewards atomically", async t => {
   const { writes, storage } = equipmentStorage(t);
   const start = loadSave("campaign").coins;
   const firstLoss = fixtureFinish(1, 4, 2, 55);
   const [paid, duplicate] = await Promise.all([settleRace("campaign", firstLoss), settleRace("campaign", firstLoss)]);
   assert.equal(duplicate, null);
-  assert.deepEqual(paid, { rewards: { collected: 10, podium: 0, firstCompletion: 0, repeat: 0, total: 10, adBonus: 10 }, best: true });
+  assert.deepEqual(paid, { rewards: { collected: 2, podium: 0, firstCompletion: 0, repeat: 0, total: 2, adBonus: 2 }, best: true });
   assert.equal(writes.length, 1);
   const replayLoss = await settleRace("campaign", fixtureFinish(1, 4, 2, 65));
-  assert.equal(replayLoss.rewards.total, 30);
+  assert.equal(replayLoss.rewards.total, 22);
   assert.equal(loadSave("campaign").campaign.firstCompletions[1], undefined);
   const first = await settleRace("campaign", fixtureFinish(1, 2, 2, 68));
-  assert.deepEqual(first.rewards, { collected: 10, podium: 100, firstCompletion: 50, repeat: 0, total: 160, adBonus: 160 });
+  assert.deepEqual(first.rewards, { collected: 2, podium: 100, firstCompletion: 50, repeat: 0, total: 152, adBonus: 152 });
   assert.equal(first.best, false);
   const replay = fixtureFinish(1, 3, 2, 51);
   const write = storage.setItem;
   storage.setItem = () => { throw new Error("quota"); };
   await assert.rejects(settleRace("campaign", replay), /quota/);
-  assert.equal(loadSave("campaign").coins, start + 200);
+  assert.equal(loadSave("campaign").coins, start + 176);
   storage.setItem = write;
   const receipt = await settleRace("campaign", replay);
   assert.equal(receipt.rewards.firstCompletion, 0);
   assert.equal(receipt.rewards.repeat, 20);
   assert.equal(await settleRace("campaign", replay), null);
-  assert.equal(loadSave("campaign").coins, start + 300);
+  assert.equal(loadSave("campaign").coins, start + 268);
   assert.deepEqual(loadSave("campaign").levels[1], { stars: 2, bestTime: 51, status: "completed" });
   assert.equal(loadSave("campaign").campaign.firstCompletions[1], true);
   await assert.rejects(settleRace("campaign", { ...fixtureFinish(1, 1), field: 1 }), /Invalid race finish/);
@@ -3534,7 +3549,7 @@ test("campaign payout awards defeat pickups, one first completion and repeat rew
 
   const custom = { ...PLAYABLE_LEVEL.rewards, rewardedAd: { components: ["collected", "collected"], multiplier: 3, maximumPlace: 3 } };
   assert.equal(raceRewards(custom, 4, 2, false, true).adBonus, 0);
-  assert.equal(raceRewards(custom, 3, 2, false, true).adBonus, 20);
+  assert.equal(raceRewards(custom, 3, 2, false, true).adBonus, 2);
 });
 
 test("campaign milestones and board requirements are shared by the garage and purchase transactions", async t => {
@@ -3550,7 +3565,7 @@ test("campaign milestones and board requirements are shared by the garage and pu
     for (let tier = 0; tier < 2; tier++) assert.equal((await upgrade(attribute, tier, STARTER_BOARD, slot)).ok, true);
   }
   assert.equal((await purchase()).ok, true);
-  assert.equal(loadSave(slot).equipment.equipped, STARTER_BOARD);
+  assert.equal(loadSave(slot).equipment.equipped, "speed");
   const custom = { ...DEVELOPMENT_CAMPAIGN, boardRequirements: {
     handling: { previousBoards: [{ board: "speed", fullyUpgraded: true }] },
   } };
@@ -3574,8 +3589,8 @@ test("rewarded race coins require completion and survive cancellation, concurren
   }
   const provider = debugRewardedAds("completed");
   const duplicate = await Promise.all([claimRewardedAd(slot, provider, request), claimRewardedAd(slot, provider, request)]);
-  assert.deepEqual(duplicate.map(result => result.coins), [15, 0]);
-  assert.equal(loadSave(slot).coins, balance + 15);
+  assert.deepEqual(duplicate.map(result => result.coins), [3, 0]);
+  assert.equal(loadSave(slot).coins, balance + 3);
   assert.equal(loadSave(slot).campaign.raceClaims[finish.attemptId].adClaimed, true);
   assert.equal((await claimRewardedAd(slot, provider, request)).outcome, "already-claimed");
   assert.equal((await claimRewardedAd(slot, provider, { ...request, attemptId: newAttemptId() })).coins, 0);
@@ -3684,7 +3699,7 @@ test("campaign Play, Retry and Next route the selected course and save by level 
   await withSaveLock("campaign", () => {});
   assert.equal(game.mode, "race");
   assert.equal(loadSave("campaign").levels[1].stars, 2);
-  assert.equal(loadSave("campaign").coins, defaultSave("campaign").coins + 160);
+  assert.equal(loadSave("campaign").coins, defaultSave("campaign").coins + 152);
   game.sim.player.finishElapsed = PHYSICS.finish.sequenceSeconds;
   game.checkEnd();
   assert.equal(view.stars, 2);
@@ -3728,8 +3743,8 @@ test("results preview URLs stage all four places and exercise ads inside the cam
   for (const query of ["result=1", "debug=1&result=1", "campaign=1&result=2", "debug=1&campaign=1&result=5"]) {
     assert.equal(debugResultsPlace(new URLSearchParams(query)), undefined, query);
   }
-  for (const [place, ad, additional] of [[1, "completed", 190], [2, "cancelled", 0],
-    [3, "unavailable", 0], [4, "completed", 30], [4, "failed", 0]]) {
+  for (const [place, ad, additional] of [[1, "completed", 182], [2, "cancelled", 0],
+    [3, "unavailable", 0], [4, "completed", 22], [4, "failed", 0]]) {
     location.search = `?debug=1&campaign=1&result=${place}&ad=${ad}`;
     const before = loadSave("campaign").coins;
     const game = new Game({});
@@ -3747,7 +3762,7 @@ test("results preview URLs stage all four places and exercise ads inside the cam
     assert.equal(view.place, place);
     assert.equal(view.levelNumber, 1);
     assert.equal(view.stars, 4 - place);
-    assert.equal(view.rewards.collected, 10);
+    assert.equal(view.rewards.collected, 2);
     assert.equal(Boolean(view.onAd), ad !== "unavailable");
     assert.equal(Boolean(view.onNext), place < 4);
     assert.equal(Boolean(view.onUpgrade), place === 4);
@@ -3763,6 +3778,42 @@ test("results preview URLs stage all four places and exercise ads inside the cam
   assert.equal(loadSave("campaign").levels[1].stars, 3);
   assert.equal(stored.get(productionSaveKey), production);
   assert.ok(writes.every(key => key === "downhill-legends-campaign-test-v1"));
+});
+
+test("Studio snapshot starts the actual debug countdown with equipped upgrades and never settles production claims", async t => {
+  const { location, stored, writes } = equipmentStorage(t);
+  const save = defaultSave();
+  save.equipment.owned.speed = { handling: 2 };
+  save.equipment.equipped = "speed";
+  writeSave(save);
+  const before = stored.get(productionSaveKey);
+  writes.length = 0;
+  const { newLevel } = await vite.ssrLoadModule("/tools/level-studio/generate.ts");
+  const { playCampaign } = await vite.ssrLoadModule("/tools/level-studio/play.ts");
+  const d = newLevel(12);
+  const campaign = playCampaign(JSON.stringify(d), []);
+  await assert.rejects(new Game({}).start(campaign), /isolated/);
+  location.search = "?debug=1&studio=test";
+  const raf = Object.getOwnPropertyDescriptor(globalThis, "requestAnimationFrame");
+  Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: () => 1 });
+  t.after(() => raf ? Object.defineProperty(globalThis, "requestAnimationFrame", raf) : delete globalThis.requestAnimationFrame);
+  const game = new Game({});
+  game.buildRaceView = () => {};
+  game.resize = () => {};
+  await game.start(campaign);
+  assert.equal(game.mode, "countdown");
+  assert.equal(game.activeLevel.id, 12);
+  assert.equal(game.sim.player.board, "speed");
+  assert.deepEqual(game.sim.player.performance, resolveBoardPerformance(equippedBoard(save)));
+  assert.equal(game.sim.racers.length, d.level.course.raceGrid.rivals.length + 1);
+  game.sim.coins = 100;
+  Object.assign(game.sim.player, { finished: true, place: 1, finishTime: 55, finishElapsed: PHYSICS.finish.sequenceSeconds });
+  game.checkEnd();
+  assert.equal(game.result.receipt.rewards.collected, 100);
+  await game.beginRace(12);
+  assert.equal(game.mode, "countdown");
+  assert.equal(stored.get(productionSaveKey), before);
+  assert.deepEqual(writes, []);
 });
 
 test("results route a hard-blocked next race to the existing Upgrade action", async t => {

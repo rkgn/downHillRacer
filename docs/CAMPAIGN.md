@@ -25,12 +25,12 @@ A first-place finish earns three stars, second earns two, third earns one and ev
 
 | Development fixture example with two pickups | Collected | Podium | First completion | Replay | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| First attempt, fourth | 10 | 0 | 0 | 0 | 10 |
-| Another fourth-place finish | 10 | 0 | 0 | 20 | 30 |
-| First podium on the level, second place | 10 | 100 | 50 | 0 | 160 |
-| Later podium, third place | 10 | 70 | 0 | 20 | 100 |
+| First attempt, fourth | 2 | 0 | 0 | 0 | 2 |
+| Another fourth-place finish | 2 | 0 | 0 | 20 | 22 |
+| First podium on the level, second place | 2 | 100 | 50 | 0 | 152 |
+| Later podium, third place | 2 | 70 | 0 | 20 | 92 |
 
-The payout is configured per level. The initial pickup conversion is five coins per pickup. Podium bonuses are 130, 100 and 70. In the fixture, a replay pays 20 after any previous finish unless this run earns the one-time 50-coin first completion. A video can add the eligible payout once. On the 160-coin result, a confirmed video adds 160 for a total of 320. Config can restrict eligible reward components and qualifying place. The production Alpine race keeps the previous podium amounts and adds the pickup payout on defeats. Fixture first-completion, replay and video bonuses use the debug campaign. Final balancing belongs to Phase 6C.
+One collected coin equals one wallet coin on podium finishes and defeats. New attempts ignore legacy conversion factors. Preserve historical balances and claims. Level Studio edits the five bonus amounts separately. Podium bonuses are 130, 100 and 70. In the fixture, a replay pays 20 after any previous finish unless this run earns the one-time 50-coin first completion. A video can add the eligible payout once. On the 152-coin result, a confirmed video adds 152 for a total of 304. The global multiplier is 2×. Config can restrict eligible reward components and qualifying place. The production Alpine race keeps the previous podium amounts and adds the pickup payout on defeats. Fixture first-completion, replay and video bonuses use the debug campaign. Final balancing belongs to Phase 6C.
 
 ## Save migration and advertisement behavior
 
@@ -46,7 +46,7 @@ The portrait results show actual place, earned stars, finish time, a personal be
 
 Podium confetti, staggered stars, a coin count-up and the action entrance run during the results. The controls respond as soon as the settlement allows them. Reduced motion shows a fixed rider pose and final totals. Fitting the rider into the opening above the stats uses the available stage space, including on shorter viewports. The UI stays mounted through payout and ad updates so the entrance runs once per finish.
 
-Next Level appears for an accessible next course. A hard equipment block offers Upgrade with the next level selected. Defeat offers Retry and, when the garage is available, Upgrade. An eligible video offer displays its exact additional payout. The button reads **2× Coins** when that amount matches the race earnings. Completing the video animates the added coins into the total after the existing claim succeeds. A cancelled, failed or unavailable video preserves the settled earnings.
+Next Level appears for an accessible next course. A hard equipment block offers Upgrade with the next level selected. Defeat offers Retry and, when the garage is available, Upgrade. An eligible video offer displays its exact additional payout. The **2× Coins** button stays visible on victory and defeat, disabled while pending, unavailable, ineligible or already claimed. Completing the video animates the added coins into the total after the existing claim succeeds. A cancelled, failed or unavailable video preserves the settled earnings.
 
 ### Direct results previews
 
@@ -62,7 +62,7 @@ These URLs open the Level 1 result with two simulated pickups and a fixed finish
 | Cancelled, failed or unavailable ad | [Cancelled](http://127.0.0.1:4173/?debug=1&campaign=1&result=4&ad=cancelled), [failed](http://127.0.0.1:4173/?debug=1&campaign=1&result=4&ad=failed), [unavailable](http://127.0.0.1:4173/?debug=1&campaign=1&result=4&ad=unavailable) |
 
 - Review all four results on a phone and desktop portrait, including a short 320 × 568 viewport, a device safe area and reduced motion. Check the rider and deck crop, facial expression, star contrast, text wrapping and touch access to each action. On extremely short viewports the overlay can scroll to keep actions reachable.
-- Open the successful and cancelled ads on separate runs. Check that the displayed bonus matches the offer, a successful reward can be claimed once, cancellation keeps the original coins and the unavailable provider hides the button. Press Retry and Next Level during the entrance to verify that the animations leave the controls usable.
+- Open the successful and cancelled ads on separate runs. Check that the displayed bonus matches the offer, a successful reward can be claimed once, cancellation keeps the original coins and the unavailable provider leaves the button visible and disabled. Press Retry and Next Level during the entrance to verify that the animations leave the controls usable.
 - In a fresh campaign slot, open third place before earning other stars and confirm the next level remains gated. Use the garage profile, play Level 3 and run `window.__DL.finish(2, 2)` to see Upgrade for the locked equipment at Level 4 while using the starter board.
 - Finish a real race on the [unified zones route](http://127.0.0.1:4173/?debug=1&course=zones) to review the cut from the finish coast into results. The direct previews start at the result and skip the coast.
 
@@ -77,7 +77,7 @@ The development server uses port 4173. Each named campaign profile starts with t
 | [Chapter gate with successful ads](http://127.0.0.1:4173/?debug=1&campaign=1&progress=chapter&ad=completed) | Six Summit Circuit stars, Frontier Tour locked |
 | [Chapter gate with a cancelled ad](http://127.0.0.1:4173/?debug=1&campaign=1&progress=chapter&ad=cancelled) | Same chapter slot, video cancels |
 | [Chapter gate with a failed ad](http://127.0.0.1:4173/?debug=1&campaign=1&progress=chapter&ad=failed) | Same chapter slot, video fails |
-| [Chapter gate with ads unavailable](http://127.0.0.1:4173/?debug=1&campaign=1&progress=chapter&ad=unavailable) | Same chapter slot, ad actions hidden |
+| [Chapter gate with ads unavailable](http://127.0.0.1:4173/?debug=1&campaign=1&progress=chapter&ad=unavailable) | Same chapter slot, chapter offer hidden and results button disabled |
 | [Garage and hard entry](http://127.0.0.1:4173/?debug=1&campaign=1&progress=garage&ad=completed) | Seven Summit Circuit stars, Frontier Tour open, stocked test wallet and starter board |
 | [Unified staged regression](http://127.0.0.1:4173/?debug=1&course=zones&stages=1) | Original staged race benchmark |
 | [Unified rivals and speed regression](http://127.0.0.1:4173/?debug=1&course=zones&rivals=10&maxSpeed=40) | Original continuous benchmark with ten rivals and a 40 km/h cap |
@@ -87,7 +87,7 @@ The development server uses port 4173. Each named campaign profile starts with t
 - In the fresh campaign, select a locked race and read its requirement. Complete Pine Run in third and check that Canyon Circuit remains locked. Improve to second or first and click Next Level into Canyon Circuit. Confirm it uses the zones course. Retry and confirm the same course and an independent run.
 - Check a fourth-place finish after collecting coins. Inspect the pickup and wallet after Home and refresh. Replay for the 20-coin fixture bonus. Compare first and repeat podium payouts. On a successful ad profile, press 2× Coins and confirm the bonus appears once, including after rapid taps and refresh.
 - With the six-star profile, try failed and cancelled chapter ads first. Confirm Frontier Tour stays locked. Use a separate fresh session to complete a chapter ad, check that stars remain at six, and confirm that Frontier Rush still requires a better board. In the unavailable profile, improve any two-star Summit finish to three stars for the normal unlock.
-- In the garage profile, select Frontier Rush and check the readiness meter, text and blocked Play and Race actions. Buy two speed, acceleration and handling upgrades on the starter and try Race from the garage. Check that an available board remains separate from board purchase and equipment selection. Confirm finishing Frontier Rush in second opens Summit Showdown.
+- In the garage profile, select Frontier Rush and check the readiness meter, text and blocked Play and Race actions. Buy two speed, acceleration and handling upgrades on the starter and try Race from the garage. Confirm that availability alone leaves equipment unchanged. Purchasing equips the board immediately. Manually equip another owned board and check the next race. Confirm finishing Frontier Rush in second opens Summit Showdown.
 - On a short portrait viewport and a phone, check the restored artwork, markers, PLAY and bottom navigation. Tap a locked marker or the stone gate to reveal its requirement. An eligible, available video action appears in the gate message after tapping the gate. Tap an unavailable production marker and confirm that PLAY shows its status. Run Snowline Leap through both disconnected jumps. Alternate it with Alpine or a zones race and inspect the course transition, roster, frame pacing and touch steering.
 - For quick results checks, start a race on a campaign debug URL and run `window.__DL.finish(4, 2)` in the console for fourth place and two pickups. Use `window.__DL.finish(2, 2)` for second or `window.__DL.finish(1, 2)` for first on a new attempt. Finish and reload the production URL separately to check debug isolation.
 

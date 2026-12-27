@@ -1,5 +1,5 @@
 # Downhill Racer — Master Requirements
-**Snapshot:** 26 December 2026 | **Product:** Downhill Legends
+**Snapshot:** 27 December 2026 | **Product:** Downhill Legends
 
 Explicitly approved requirements supersede older conflicting proposals. See the [project handover](PROJECT_HANDOVER.md) for implementation and verification status.
 
@@ -11,7 +11,7 @@ Explicitly approved requirements supersede older conflicting proposals. See the 
 - Tricky Madness is a quality reference for fluid movement, animation, camera and polish, not a game to copy. Subway Surfers is an accessibility/collectible-feedback reference, not a design or asset to reproduce.
 - Target mobile, desktop and web; portrait 9:16 gameplay is the current direction. Responsive input and HUD, stable performance on representative devices.
 - Focus on responsive controls, convincing movement, speed sensation, reliable systems, competitive rivals, attractive environments and replayability. Quality over quantity.
-- Preserve existing character models, skateboard assets, animations, tracks and working mechanics.
+- Preserve existing character models, skateboard assets, animations, tracks and working mechanics. Redesign of any approved screen requires explicit permission.
 
 ## 2. Race and controls (approved)
 - Competitive position-based racing with existing hero and rivals. Countdown, aggressive automatic kick-push launch, automatic acceleration, tuck at speed, natural movement and finish/results.
@@ -40,7 +40,7 @@ The six independent board attributes are maximum normal speed, acceleration, han
 - The latest universal 50% obstacle loss must not be modified by stability or recovery attributes.
 - Board progression should avoid unbounded speed escalation. Vary level demands using curves, straights, obstacles, rivals, traffic, landing and other route characteristics.
 - Stronger equipment makes difficult races manageable. Clean racing, boosters and skill should matter.
-- Phase 6A implements a configurable catalog, starter ownership, coin-funded board purchases and six independently capped upgrades. Availability can require campaign milestones, prior ownership and prior upgrades. Ownership follows a separate purchase. Persist the equipped board and each owned board's upgrade tiers alongside existing progress, coins and booster stock.
+- Phase 6A implements a configurable catalog, starter ownership, coin-funded board purchases and six independently capped upgrades. Availability can require campaign milestones, prior ownership and prior upgrades. Buying a board equips it in the same transaction. Normal races use the equipped owned skateboard with its purchased upgrades. Manual garage choices persist until another purchase or explicit equip action. Persist the equipped board and each owned board's upgrade tiers alongside existing progress, coins and booster stock.
 - Use comparable PR calculated from actual board attributes. Level configuration supports a soft recommendation and an explicit hard minimum. Existing production Level 9 retains open equipment eligibility. Prioritize longer board lifespans and an ordinary-play progression path. Initial prices, tuning, and qualification thresholds are proposed for playtesting. [Phase 6A design and manual verification](EQUIPMENT.md)
 - Phase 6A.1 uses the approved portrait garage direction with a live skateboard on a workshop platform, six segmented upgrade rows, configured coin prices and a Race action. Player-facing qualification uses a readiness meter and guidance. The Performance Rating remains an internal balancing and eligibility metric. [Phase 6A.1 garage review](EQUIPMENT.md#phase-6a1-portrait-garage)
 - Phase 6A.2 preserves the accepted design and uses the available portrait space to show the owned-board upgrade screen. The garage center may scroll for long locked-board requirements or short viewports. Stability resists contact-related sideways drift and speed loss. Recovery improves immediate drive during and after clearance. Every attribute was verified in isolation through the race simulation. [Measured performance and responsive checks](EQUIPMENT.md#phase-6a2-independent-upgrade-measurements)
@@ -79,7 +79,7 @@ Phase 6A.3 proposes a ceiling that carries board speed and the stock boost allow
 - Phase 4E rider contact applies to player–AI and AI–AI pairs, including side contact while steering and overtaking. Riders physically separate, use the existing contact lean and continue racing with the existing stability-scaled speed loss once per encounter. Kicking, combat and rider-contact falls remain deferred.
 - Future route features include scenic terrain, traffic (cars/trucks), alternate routes and shortcuts. Plan and test before finalizing level design.
 - Cosmetics (shirts, helmets, outfits, riders) and further economy categories remain future work.
-- Versioned levels, placement, difficulty, unlock rules, rewards and eventual visual editor. Ten polished levels first.
+- Versioned levels, placement, difficulty, unlock rules, rewards and developer Level Studio. Ten polished levels first.
 - Immersive wheels/wind/landing/impact audio, voice reactions, celebrations and particle effects. Confirm audio asset scope before implementation. New external assets must be free CC0. Original audio may be authored with approval.
 - Phase 6B approves optional rewarded ads for eligible race coins and alternative chapter entry. Shields, additional boosters and a separate escape or chase mode remain proposals.
 
@@ -133,15 +133,22 @@ Plan original voice reactions, pop, wind and landing sounds, coin and magnet fee
 - Retries preserve the highest earned rating and track the fastest finish independently. Existing stars, records and other saved progress carry forward.
 - Keep level and chapter unlock requirements in content configuration. Use regression coverage for field sizes, final positions, scoring and retries.
 
+## Developer Level Studio (approved)
+
+- Phase 7A and 7B provide [dedicated race authoring](LEVEL_STUDIO.md). The generic engine inspector failed owner acceptance. Give authors familiar terms, full widths, distances in metres, named catalogues and populated defaults. Manage all internal identifiers, seeds, grid starts, geometry sampling and safety tolerances automatically.
+- Start with a playable 1,000 m Easy draft. Make roads and road-specific objects the main workflow. Preserve object ownership on reorder, flag shortened roads, fit around locks and jumps, and confirm replacement of manual work. Difficulty presets affect geometry, objects and rival performance.
+- Offer editable single and multiple generation with clear shortfalls, a selectable route summary and isolated actual-game playtests. Preserve unknown draft fields and production content. No automatic publication or production payouts.
+- The correction awaits owner interaction and rendered review. Phase 7C diagnostics and Phase 8 production authoring remain pending.
+
 ## 19. Phase 6B campaign progression and rewards (approved)
 
 - Use configurable level IDs, display order, course and stage data, rival grids, entry requirements and payouts. Chapters may require stars and prerequisite chapters. The development configuration starts with two chapters of three races and uses two stars on the preceding level within a chapter and seven stars across the previous chapter for the next chapter.
 - Players can preview unlocked and locked races, see best stars and chapter progress, and read entry requirements in player-facing language. A soft board requirement recommends upgrades. A hard requirement blocks entry at Play, Race, Retry and Next Level until the equipped board qualifies.
-- Every finished race pays collected coins. Configure podium, first-completion, replay and eligible video rewards independently. Persist each claim alongside the wallet and keep the highest stars and fastest time as separate records.
+- Every collected coin pays one wallet coin on every finished race, including defeat. Configure podium, first-completion and replay bonuses separately. Preserve historical rewards and wallets. Optional videos double only eligible components once. Persist each claim alongside the wallet and keep the highest stars and fastest time as separate records.
 - A confirmed, optional video may add eligible race coins or unlock its configured chapter. A video chapter unlock preserves earned stars and board ownership and still checks all race requirements. Ordinary play provides an alternative with no daily restrictions. Phase 6B includes the provider interface and isolated debug outcomes. Production video delivery and advertising placements are future work.
-- Preserve the existing production save and isolate development slots. The six-level debug campaign uses existing assets and routes. Production continues with Alpine Level 9. Economy balancing is reserved for Phase 6C, traffic is postponed, and the visual level editor is reserved for Phase 7. [Phase 6B configuration and acceptance](CAMPAIGN.md)
+- Preserve the existing production save and isolate development slots. The six-level debug campaign uses existing assets and routes. Production continues with Alpine Level 9. Economy balancing is reserved for Phase 6C, traffic is postponed, and Level Studio remains developer-only. [Phase 6B configuration and acceptance](CAMPAIGN.md)
 
 ## 20. Phase 6B.1 animated race results (approved)
 
 - Present the actual outcome in portrait with the equipped rider and board in the race environment. Use the existing clips and rigs, with sequential earned stars, confetti and animated payouts for podium finishes. Defeat shows the actual place, zero stars, earned coins and Retry, with a disappointed rider where supported.
-- Keep finish time and the personal best separate from positional stars. Use the settled payout. Offer Optional 2× Coins when the provider is available and a confirmed ad can add an equal amount once. Retry, Home, Upgrade and Next Level follow the existing availability and equipment gates. [Phase 6B.1 presentation and previews](CAMPAIGN.md#phase-6b1-animated-results)
+- Keep finish time and the personal best separate from positional stars. Use the settled payout. Always show **2× Coins** on victory and defeat. Disable when unavailable, ineligible, pending or claimed. Credit one additional eligible amount only after confirmed completion. Cancellation and failure leave the base payout intact. Retry, Home, Upgrade and Next Level follow the existing availability and equipment gates. [Phase 6B.1 presentation and previews](CAMPAIGN.md#phase-6b1-animated-results)

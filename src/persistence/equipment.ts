@@ -79,8 +79,8 @@ export async function transactEquipment(slot: SaveSlot, action: EquipmentAction)
         if (tiers) return fail("You already own this skateboard.");
         if (purchaseRequirements(save, board, campaignForSlot(slot)).some(check => !check.met)) return fail("Meet the board requirements to buy it.");
         if (coins < definition.price) return fail("You need more coins.");
-        next = { ...save, coins: coins - definition.price, equipment: { ...equipment, owned: { ...equipment.owned, [board]: {} } } };
-        message = `${definition.name} purchased.`;
+        next = { ...save, coins: coins - definition.price, equipment: { ...equipment, equipped: board, owned: { ...equipment.owned, [board]: {} } } };
+        message = `${definition.name} purchased and equipped.`;
         break;
       case "equip":
         if (!tiers) return fail("Buy this skateboard before equipping it.");

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Downhill · Level Studio</title><link rel="stylesheet" href="./studio.css"></head>
+<body>
+<header>
+<div class="bar"><b>Level Studio</b>
+<label>Select Level <select id="library"></select></label>
+<button id="new">New Level</button><button id="duplicate">Duplicate Level</button>
+<button id="save">Save Draft</button><button id="import">Import</button><input hidden type="file" id="file" accept=".json">
+<button id="export">Export</button><button class="primary" id="play">Playtest ↗</button></div>
+<div class="bar" id="status"></div><div id="validation" aria-live="polite"></div>
+</header>
+<main>
+<nav id="tabs"></nav>
+<section><div id="notice" role="status"></div><div id="panel"></div></section>
+<aside id="layout"></aside>
+</main>
+<script type="module" src="./main.ts"></script></body></html>

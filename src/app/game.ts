@@ -49,7 +49,7 @@ export class Game {
   private readonly fixtureQualification = this.equipmentTest === "hard" || this.equipmentTest === "soft"
     ? EQUIPMENT_TEST.qualification[this.equipmentTest] : undefined;
   private save: SaveData = loadSave(this.saveSlot);
-  private readonly campaign = this.makeCampaign();
+  private campaign = this.makeCampaign();
   private selectedLevel = campaignProgress(this.campaign, this.save).current?.id ?? PLAYABLE_LEVEL.id;
   private activeLevel = this.campaign.levels.find(level => level.id === this.selectedLevel) ?? PLAYABLE_LEVEL;
   private readonly lowQuality = this.params.get("quality") === "low" || (this.save.lowQuality && !(this.debug && this.params.get("quality") === "high"));
@@ -93,7 +93,15 @@ export class Game {
 
   constructor(private readonly home: HomeScreen) {}
 
-  async start(): Promise<void> {
+  async start(debugCampaign?: CampaignDefinition): Promise<void> {
+    if (import.meta.env.DEV && debugCampaign) {
+      if (this.saveSlot !== "raceDebug" || this.persistsRace) throw new Error("Requires isolated race debug mode");
+      this.campaign = debugCampaign;
+      this.activeLevel = debugCampaign.levels[0];
+      this.selectedLevel = this.activeLevel.id;
+      this.course = new RaceCourse(this.activeLevel.course);
+      this.sim = this.createSim(this.course, this.selectedBoard());
+    }
     this.audio.muted = this.save.muted;
     this.bindHome();
     this.buildRaceView();
@@ -131,6 +139,7 @@ export class Game {
         snapCamera: () => this.snapCamera(),
         renderShot: () => this.renderer?.render(this.scene, this.raceCamera.camera),
       });
+      if (import.meta.env.DEV && debugCampaign) await this.beginRace(this.selectedLevel);
       const place = debugResultsPlace(this.params);
       if (place !== undefined) {
         await this.beginRace(this.campaign.levels[0].id);
@@ -527,7 +536,7 @@ export class Game {
       this.syncViews(dt);
       const player = this.sim.player;
       this.hud?.update(player.finished ? player.finishTime : this.sim.time, player.place,
-        this.runCoins + pickupCoins(this.sim.coins, this.activeLevel.rewards), player);
+        this.runCoins + pickupCoins(this.sim.coins), player);
       this.updatePowerUpHud();
       this.audio.setSpeed(this.sim.player.speed);
       this.checkEnd();

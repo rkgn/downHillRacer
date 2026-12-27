@@ -4,6 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "studio": "vite --host 127.0.0.1 --port 4174 --strictPort",
+    "test:studio": "node --test tests/studio.test.mjs",
     "dev": "vite --host 127.0.0.1 --port 4173",
     "test": "node --test tests/race.test.mjs",
     "build": "tsc --noEmit && vite build",
