@@ -86,6 +86,7 @@ const unlock = opt(group({
 }), {});
 const amount = count(100000000);
 export const schema = group({
+  update: opt(group({ number: id, revision: id }), undefined),
   version: count(1, 1), key: str, target: num(10, 30000, "m"), difficulty: str, locked: list(str, "section"),
   defaultEnvironment: opt(choice(environments), undefined), rivalDifficulty: opt(choice(difficulties), undefined),
   manualBoards: opt(flag, false), starterObjects: opt(flag, false),

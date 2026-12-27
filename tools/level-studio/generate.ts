@@ -1,5 +1,6 @@
 import { mulberry32 } from "../../src/shared/math";
 import { RaceCourse } from "../../src/race/course";
+import { magnetRange } from "./distribution";
 import { copy, fresh, numberLevel, type Draft } from "./draft";
 import { clear, makeRamp, rampTypes, trail, writeItems, type Item } from "./objects";
 import { difficulties, difficulty, environments, limits, obstacles, presets, randomSeed, styles, type Difficulty, type Environment } from "./options";
@@ -40,6 +41,7 @@ function plan(r: Recipe) {
   return rows;
 }
 export function populate(d: Draft, r: Recipe) {
+  d.generationRequest = { coins: r.coins, magnets: r.magnets, obstacles: r.obstacles, ramps: r.ramps, jumps: r.jumps, pads: r.pads };
   writeItems(d, []);
   const track = new RaceCourse(d.level.course), roads = spans(d), list: Item[] = [], notes: string[] = [];
   const random = mulberry32(r.seed), tier = presets[r.difficulty];
@@ -68,6 +70,11 @@ export function populate(d: Draft, r: Recipe) {
     const item: Item = hazards < r.obstacles ? { ...point, kind: "Obstacle", type: obstacles[hazards % obstacles.length] } :
       { ...point, kind: "Speed Pad", x: 0 };
     if (!clear(track, road, list, item) || list.some(o => o.road === road.id && Math.abs(o.distance - s) < 16)) continue;
+    if (item.kind === "Obstacle") {
+      // Keep the centre escape route open and limit bursts without a regular spacing grid.
+      const nearby = list.filter(o => o.kind === "Obstacle" && o.road === road.id && Math.abs(o.distance - s) < 55);
+      if (nearby.some(a => nearby.some(b => a !== b && Math.abs(a.distance - b.distance) < 55))) continue;
+    }
     list.push(item); if (item.kind === "Obstacle") hazards++; else pads++;
   }
   let runs = 0;
@@ -75,21 +82,50 @@ export function populate(d: Draft, r: Recipe) {
     if (coins >= r.coins || runs >= limits.objects) break;
     const lines = Math.min(tier.lines, r.coins - coins);
     const pattern = lines === 1 ? "Straight" : runs % 2 ? "Staggered" : "Curved";
-    const lead: Item = { kind: "Magnet", road: road.id, distance: s - 6, x: r.difficulty === "Expert" ? 1 : 0 };
     for (let n = Math.min(8, Math.floor((r.coins - coins) / lines)); n >= 1; n--) {
       const end = s + (n - 1) * 4 + (pattern === "Staggered" ? 3 : 0) + 0.1;
       if (end >= road.length - endBuffer || road.start + end >= track.finishS - 12) continue;
       const item = trail(road.id, s, end, 4, lines, pattern);
       if (!clear(track, road, list, item)) continue;
       list.push(item); coins += n * lines; runs++;
-      if (r.magnetBeforeLines && lines > 1 && magnets < r.magnets && clear(track, road, list, lead)) { list.push(lead); magnets++; }
       break;
     }
   }
-  for (const { road, s } of slots) {
-    if (magnets >= r.magnets) break;
-    const item: Item = { kind: "Magnet", road: road.id, distance: s, x: magnets % 2 ? 1.2 : -1.2 };
-    if (clear(track, road, list, item)) { list.push(item); magnets++; }
+  const trails = list.flatMap(o => o.kind === "Coins" ? [{
+    s: roads.find(a => a.id === o.road)!.start + o.distance, rows: o.trail.offsets.length,
+    size: Math.ceil((o.end - o.distance) / o.trail.spacing) * o.trail.offsets.length
+  }] : []);
+  const candidates = slots.flatMap(({ road, s }) => {
+    const at = road.start + s;
+    const ahead = trails.filter(t => t.s > at && t.s - at < magnetRange);
+    if (!ahead.length) return [];
+    const x = (r.difficulty === "Expert" ? 1.6 : r.difficulty === "Hard" ? 1 : 0.5) * (random() < 0.5 ? -1 : 1);
+    const item: Item = { kind: "Magnet", road: road.id, distance: s, x };
+    if (!clear(track, road, list, item)) return [];
+    const score = ahead.reduce((sum, t) => sum + t.size * (1 - (t.s - at) / magnetRange)
+      + (r.magnetBeforeLines && t.rows > 1 && t.s - at <= 16 ? 100 : 0), 0);
+    return [{ at, score, item }];
+  });
+  // Best-scoring non-overlapping intervals. Prefer meeting the request when space permits.
+  candidates.sort((a, b) => a.at - b.at);
+  const previous = candidates.map(({ at }, i) => {
+    while (i && at - candidates[i - 1].at < magnetRange) i--;
+    return i;
+  });
+  const scores = new Float64Array(candidates.length + 1), choices: Uint8Array[] = [];
+  for (let k = 0; k < r.magnets; k++) {
+    const last = scores.slice(), take = new Uint8Array(scores.length);
+    candidates.forEach(({ score }, i) => {
+      const value = last[previous[i]] + 1e6 + score;
+      take[i + 1] = Number(value > scores[i]);
+      scores[i + 1] = Math.max(value, scores[i]);
+    });
+    if (scores.at(-1) === last.at(-1)) break;
+    choices.push(take);
+  }
+  for (let i = candidates.length, k = choices.length; i && k;) {
+    if (!choices[k - 1][i]) { i--; continue; }
+    list.push(candidates[i - 1].item); magnets++; k--; i = previous[i - 1];
   }
   writeItems(d, list);
   report("Coins", coins, r.coins); report("Magnets", magnets, r.magnets); report("Obstacles", hazards, r.obstacles);
@@ -100,6 +136,7 @@ export function starterObjects(d: Draft) {
   const r = preset(difficulty(d.difficulty), d.level.id, spans(d).reduce((a, s) => a + s.length, 0));
   r.seed = d.level.course.stages!.seed;
   r.rivals = d.level.course.raceGrid?.rivals.length ?? r.rivals;
+  r.jumps = d.level.course.stages!.connections.filter(link => link.kind === "airborne").length;
   d.starterObjects = true;
   return populate(d, r);
 }

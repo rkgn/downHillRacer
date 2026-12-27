@@ -66,11 +66,23 @@ Snapshot: 27 December 2026. Verify current interfaces before changing their call
 - `Game.beginRace()` receives the selected ID from Play or the garage and runs the same eligibility check used by Retry and Next Level. A course change prepares the world and riders, then swaps them into the existing renderer and updates the HUD field size. Course-owned resources are disposed and rider asset caches supply the shared models. The current race result uses its own stars and the campaign uses the saved maximum.
 - `src/app/rewardedAds.ts` defines the provider contract. Campaign debug profiles select deterministic outcomes. The production provider reports unavailable. Both results retain a visible **2× Coins** button with a disabled state. Claim eligibility is checked again inside the save lock after a provider confirms completion. [Campaign implementation and acceptance](CAMPAIGN.md)
 
+## Phase 8A campaign publishing
+
+Studio and the Node command share `tools/level-studio/publication.ts`. The review runs the versioned draft schema, Studio course and roster validation, plus campaign checks against the proposed full registry. It repeatedly awards three hypothetical stars to reachable races through `campaignProgress` until no new race opens. This detects missing dependencies and star deadlocks without reading a save. It does not measure human difficulty, equipment affordability or economy pacing.
+
+`tools/publish.mjs` loads that TypeScript through Vite in middleware mode with no listening port. It accepts a local package with manual approval, previews all changes and checks expected revisions. Apply writes a single exclusive sibling file, flushes it, verifies the source still matches and renames it over `src/content/published.json`. The browser has no repository write endpoint. Failed validation never starts a write.
+
+`src/content/levels.ts` combines the original Alpine definition and board rules with the version 1 registry. Each entry stores a revision, difficulty, level metadata and serialized course. The bundle includes the serialized bytes. The course getter parses on demand, resolves the bridge asset through Vite and caches the most recent definition. The game continues to construct the selected course, riders and world through the existing startup and race switching paths. No Studio or publisher module is needed in production.
+
 ## Phase 7 developer tooling
 
 The [Level Studio](LEVEL_STUDIO.md) HTML entry under `tools/level-studio` is served by Vite on a separate development port. A versioned envelope holds game level and chapter data, authoring locks and metadata. Manual editing and seed generation share the same validation, RaceCourse geometry and RaceSim grid checks. Dedicated forms and a selectable start-to-finish summary replace the inspector. `options.ts` owns defaults and labels, `roads.ts` maps curves and connections onto existing sections, and `objects.ts` converts local metres into course fractions. Optional version 1 position records retain off-road edits until corrected. The schema checks compatibility and never renders controls. Generation uses the same roads and objects with automatic deterministic seeds. The summary counts compiled pickups, pads, ramps, obstacles and gaps.
 
 A developer-only dynamic import in the game entry reads a tab-scoped playtest snapshot. The bridge copies equipped performance from the current origin without writing to the save. Game startup accepts the validated single-race campaign only under the non-persisting raceDebug guard. The existing game owns physics, rendering, AI, equipment, input and results. The production build eliminates this path. Keep the campaign and persistence modules independent of the Studio library.
+
+Phase 7C stays in the Studio entry. `analysisView.ts` submits one draft at a time to a module worker, renders batch details on demand and terminates the worker on close. `analysis.ts` validates a copy, inspects geometry and compiled counts, aggregates race events and estimates replay earnings using `raceRewards` and catalogue prices. `simulate.ts` feeds steering inputs to unmodified `RaceSim` at the configured physics step. Each race resets pickup state. Solo lip probes compile a separate grid without rivals. Neither path creates a game session, loads a wallet or settles a reward.
+
+`distribution.ts` shares the expected magnet distance between generation and analysis. Generation scores clear positions by trail proximity and size and selects non-overlapping opportunities with a bounded interval search. Optional `generationRequest` metadata records the original recipe quantities outside course data. [Diagnostics and limits](LEVEL_STUDIO.md#analyze-level)
 
 ## Phase 4F staged roads
 

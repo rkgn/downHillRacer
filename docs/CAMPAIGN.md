@@ -2,6 +2,14 @@
 
 Phase 6B is implemented on `feature/racing-mechanics`. The approved winding map from `fd360f2` hosts the playable markers and star gates. Production opens the existing Alpine race as Level 9. Other production markers indicate future races. The six-level campaign uses isolated saves and existing courses, artwork, riders and skateboard assets. Visual verification of the restored map and Phase 6B race transitions is pending.
 
+## Phase 8A production registration
+
+Follow the [publishing guide](PUBLISHING.md). The initial registry is empty and Alpine remains playable as Level 9. Production reads the checked-in registry on startup. The author chooses an unused number to place a race on the path. Studio assigns that same number as its permanent numeric save key. Updates keep both values and the campaign group fixed. Replacements increment the revision, including an explicit replacement of built-in Alpine from version 1. They cannot delete races or change a shared group's rules.
+
+The existing ten marker positions repeat for populated ranges of ten. Swipe vertically, scroll or use Page Up and Page Down on the map. Empty slots stay unavailable. Normal selection uses the first unlocked race without stars, then the last unlocked race when all eligible races have stars. Existing race entry and Next Level checks still apply.
+
+Content revisions never change the save key. Existing records, including legacy placeholder records for the same numeric key, retain their stars, best times and completion history. New keys start with zero stars and no best time. Progression derives availability and preserves earned unlocks. Wallet, inventory, board ownership, equipment selection, tiers and attempt claims keep their existing persistence rules. New reward settings apply to future results. The publisher never touches player storage. Older game builds cannot be relied on to preserve flags or claims for newer levels they do not recognize.
+
 ## Configuration and unlocks
 
 | Level | Race | Course | Entry |

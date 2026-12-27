@@ -8,6 +8,7 @@ import type { Environment, Difficulty, Curve } from "./options";
 export type Mutable<T> = { -readonly [K in keyof T]: Mutable<T[K]> };
 export type Draft = Mutable<{
   version: 1;
+  update?: { number: number; revision: number };
   key: string;
   target: number;
   difficulty: string;
@@ -16,6 +17,7 @@ export type Draft = Mutable<{
   rivalDifficulty?: Difficulty;
   manualBoards?: boolean;
   starterObjects?: boolean;
+  generationRequest?: { coins: number; magnets: number; obstacles: number; ramps: number; jumps: number; pads: number };
   roadOptions?: { id: string; curve?: Curve; automatic?: boolean; direction?: number }[];
   positions?: { road: string; distance: number; end?: number }[];
   chapter: ChapterDefinition;
@@ -63,6 +65,7 @@ export function nextNumber(peers: Draft[] = []) {
   return n;
 }
 export function numberLevel(d: Draft, number: number) {
+  delete d.update;
   d.level.id = d.level.order = number;
   d.level.name = "Level " + number;
 }

@@ -26,11 +26,23 @@ As of 27 December 2026. Start here when opening a new chat.
 - Prototype verification recorded Chrome chase-camera checks at launch, through rail and ramp sections and at the finish, including a continuous run at 94 km/h on high. Production preview on low was inspected at 93 km/h through the second rail section. The road/terrain probe passed at 123 points on each preset. All 23 race tests, TypeScript and the production build passed. Hardware frame timing on a representative mobile device remains unrecorded.
 - The Phase 4D configurable-road and rider animation checkpoint is `02d3a56`. The user approved the wider-road barrier-penetration fix and broadly accepted the animation pass. Carves take priority over high-speed tuck, clip interruptions blend, deck contact follows push, bank and flight, and the Alpine ramp follows the simulation curve. Node verified all four native clip sets and all 35 tests passed, including obstacle and roadside speed-loss regressions. TypeScript and the production build passed. Width, curve, gradient and banking tuning, detailed visual checks and physical-device performance remain open.
 
-## Phase 7A and 7B handover
+## Phase 8A handover · 27 December 2026
+
+Implemented on `feature/racing-mechanics` with the existing Phase 7C changes retained. [Publishing guide](PUBLISHING.md) covers selection, validation, manual playtest approval, export, preview and local application. Replacements require an up-to-date published copy and explicit confirmation. No demonstration levels were published. Production still contains Alpine Level 9 alone.
+
+Automated checks passed for 8 publication tests using temporary fixtures, 25 Studio tests, 112 racing tests and one production build with TypeScript checking. The output scan found no editor labels, Studio storage keys or worker paths. Vite retained the large chunk and font stylesheet warnings. The built stylesheet exists. Serialized course bytes ship in the bundle. Only the requested course is decoded.
+
+**Next action** · Owner to review publication manually in a disposable working copy, including approval reset, replacements, the map beyond ten positions and reload with prior progress. Browser and visual checks remain pending. [Approved sequence](DEVELOPMENT_ROADMAP.md#approved-sequence) puts 10A and 10B before postponed 8B. No later phase has started as part of this work.
+
+## Phase 7C handover
 
 The owner rejected the previous schema inspector. The replacement uses six dedicated screens, automatic IDs and seeds, road-local objects, an ordered road summary and single or multiple generation. Launch `npm.cmd run studio` and open [the local Studio](http://127.0.0.1:4174/tools/level-studio/). Start with New Level and Save & Playtest. Follow the [owner checklist](LEVEL_STUDIO.md#owner-acceptance-checklist).
 
-Next milestone is owner interaction and rendered acceptance. Verify the one-minute starter and two-minute mixed course, saved drafts, real game tab and production isolation. Automated regressions include form handlers, course compilation and a debug countdown with finish and retry. Phase 7C diagnostics and Phase 8 production authoring remain pending. No generated levels have been published.
+The owner accepted Phase 7A and 7B. Phase 7C is implemented on `feature/racing-mechanics`. Interactive comparison of [Analyze Level and Analyze Batch](LEVEL_STUDIO.md#analyze-level) with human runs is pending. No browser or screenshot verification was performed. No generated levels were published. Phase 8B and economy balancing remain pending.
+
+On 27 December 2026, 25 Studio tests including five analysis checks, 112 racing tests, standalone TypeScript and one production build passed. A scan of production JS and HTML found no Studio labels, worker paths or Studio storage keys. Vite retained the font-path and large-chunk warnings. The built font stylesheet exists. Node warned about unavailable browser storage. The analysis test rejects any storage access and compares repeated reports and source drafts.
+
+Seed 811, default three-road 1,000 m presets, eight runs each. Easy with two rivals averaged 39.04 s and 182.25 replay coins. Expert with two gaps and seven rivals averaged 42.24 s, six podiums and 177 replay coins. All runs finished. Expert had 19 obstacle hits, one boundary hit and three misses or out-of-zone landings. Both slow cinematic trials came down within 3 m of the start of the landing area. The estimates are scenario comparisons. Confirm the actual approaches and race duration manually before tuning.
 
 Correction verification on 27 December passed 20 Studio tests, 112 race tests, standalone TypeScript and one production build. The output scan found no editor paths, labels or storage keys. Vite retained its public font path and large chunk warnings. The stylesheet exists in the output. Node reported that browser local storage was unavailable during the Studio suite. Storage doubles cover round trips and isolation. No browser or screenshot checks were run.
 
@@ -173,7 +185,7 @@ The approved obstacle collision rule applies to obstacle/roadside encounters; do
 ## New chat starter
 Paste the following in a new conversation within the same DownHill Racer project and provide these handover files:
 
-> Continue Downhill Racer on feature/racing-mechanics with GPT-6.2 Sol at Medium effort. Read AGENTS.md, the current requirements, the handover and docs/CAMPAIGN.md. Address the user's rendered Phase 6B.1 results findings on the documented debug routes. Preserve the approved Alpine race, garage and racing rules. Follow AGENTS.md for visual testing, asset approval and branch rules.
+> Continue Downhill Racer on feature/racing-mechanics with GPT-6.2 Sol at Medium effort. Read AGENTS.md, the requirements, the handover and docs/PUBLISHING.md. Review the owner's Phase 8A manual findings. Preserve the approved Alpine race, garage, racing rules, saves and uncommitted changes. Follow AGENTS.md for testing, asset approval and branch rules. Keep publication tests in temporary fixtures.
 
 ## Updating this handover
 After a meaningful milestone record date, actual branch/commit if known, implemented vs approved vs proposed, manual visual outcomes, unresolved defects, updated decisions and exactly one next action. Remove obsolete rules or annotate superseded decisions. Do not claim repository files updated unless actually edited.

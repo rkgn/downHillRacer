@@ -13,6 +13,102 @@ const { spans, moveRoad, addRoad, resize, shape, connection, jumps, setLock } = 
 const { items, writeItems, place, request, airborne, makeRamp, rampTypes } = await load("objects");
 const { setRivals, setRivalDifficulty } = await load("rivals");
 const { generate, batch, preset, newLevel, applyDifficulty } = await load("generate");
+const { analyze } = await load("analysis");
+const { probeJumps } = await load("simulate");
+const { magnetRange } = await load("distribution");
+
+test("7C deterministic equipment comparison with no storage access or draft changes", t => {
+  const d = generate({ ...preset("Easy"), seed: 811 }).draft;
+  d.level.rewards.rewardedAd = { components: ["collected"], multiplier: 2 };
+  const before = JSON.stringify(d), messages = [];
+  for (const key of ["localStorage", "sessionStorage"]) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, get() { throw Error("Unexpected " + key); } });
+    t.after(() => old ? Object.defineProperty(globalThis, key, old) : delete globalThis[key]);
+  }
+  const report = analyze(d, m => messages.push(m));
+  assert.deepEqual(report, analyze(d));
+  assert.equal(JSON.stringify(d), before);
+  assert.deepEqual(report.errors, []);
+  const { economy, runs, rivals } = report.data;
+  assert.equal(rivals, 2);
+  assert.equal(messages.filter(m => m.startsWith("Race ")).length, runs.length);
+  assert.equal(runs.length, 8);
+  assert.ok(runs.every(r => r.seconds > 0 && r.place > 0));
+  assert.ok(runs[1].seconds > runs[3].seconds + 2 && runs[1].seconds > runs[7].seconds + 1);
+  assert.ok(runs[0].hits.obstacle > runs[1].hits.obstacle);
+  assert.equal(economy.doubled, economy.base + economy.pickups);
+  assert.ok(economy.prices.some(p => p.price === 3200 && p.races === Math.ceil(p.price / economy.base)));
+  d.target++;
+  assert.equal(analyze(d).data, null);
+});
+
+test("7C spaced magnet opportunities, protected starts and varied obstacle spacing", () => {
+  const recipe = { ...preset("Expert"), seed: 811, jumps: 2 };
+  const { draft } = generate(recipe), track = new RaceCourse(draft.level.course);
+  const magnets = track.magnets.map(m => m.s).sort((a, b) => a - b);
+  assert.equal(magnets.length, 4);
+  assert.ok(magnets.every((s, i) => (!i || s - magnets[i - 1] >= magnetRange - 0.001)
+    && track.coins.some(p => p.s > s && p.s - s < magnetRange)));
+  assert.ok(magnets.some(s => track.definition.groundCoinTrails.some(t =>
+    t.offsets.length > 1 && t.start * track.length > s && t.start * track.length - s <= 16)));
+  const positions = track.obstacles.map(o => o.s).sort((a, b) => a - b);
+  assert.ok(positions.every((s, i) => s >= 42 && (!positions[i + 2] || positions[i + 2] - s >= 54.99)));
+  assert.ok(new Set(positions.slice(1).map((s, i) => Math.round(s - positions[i]))).size > 2);
+  const empty = generate({ ...recipe, coins: 0 });
+  assert.equal(empty.counts.magnets, 0);
+  assert.ok(empty.warnings.some(w => w.includes("Magnets 0/4")));
+});
+
+test("7C full grid, landing margins, out-of-zone tilted landings and defeat earnings", () => {
+  const d = generate({ ...preset("Expert"), seed: 811, jumps: 2 }).draft;
+  const report = analyze(d);
+  assert.deepEqual(report.errors, []);
+  const { runs, jumps, economy } = report.data;
+  assert.equal(report.data.rivals, 7);
+  assert.deepEqual(jumps.map(j => j.kind), ["Standard", "Cinematic", "Cinematic", "Tilted"]);
+  assert.ok(jumps.every(j => j.trials.length === 12 && j.trials.some(t => t.safe)));
+  assert.ok(report.warnings.some(w => w.includes("landing margin")));
+  const defeats = runs.filter(r => r.place > 3);
+  assert.ok(defeats.length && economy.victory > economy.defeat);
+  assert.equal(economy.defeat, defeats.reduce((sum, r) => sum + r.coins, 0) / defeats.length + d.level.rewards.repeat);
+  assert.equal(report.data.podium, runs.filter(r => r.place && r.place <= 3).length / runs.length);
+  d.level.course.advancedRamps[0].landing.length = 10;
+  const tilted = probeJumps(new RaceCourse(d.level.course)).find(j => j.kind === "Tilted");
+  assert.ok(tilted.trials.every(t => !t.safe));
+});
+
+test("7C local hazards, repeated roads, recovery and inaccessible ground coins", () => {
+  const d = fresh(811, "warnings", 93), c = d.level.course;
+  c.obstacles = [["cone", 0.08, 0], ["cone", 0.094, 1], ["log", 0.11, -1]];
+  c.groundCoinTrails = [{ start: 0.001, end: 0.002, spacing: 4, offsets: [0] }];
+  c.magnets = [[0.25, 0], [0.28, 0]];
+  const report = analyze(d);
+  assert.deepEqual(report.errors, []);
+  assert.ok(report.data.sections.some(s => s.includes("Recovery")));
+  for (const message of ["Similar riding", "behind the start", "Three obstacles", "Magnet windows"])
+    assert.ok(report.warnings.some(w => w.includes(message)), message);
+});
+
+test("7C worker processes independent drafts and reports progress and validation failures", async t => {
+  const messages = [], old = Object.getOwnPropertyDescriptor(globalThis, "self");
+  Object.defineProperty(globalThis, "self", { configurable: true, value: { postMessage: m => messages.push(m) } });
+  t.after(() => old ? Object.defineProperty(globalThis, "self", old) : delete globalThis.self);
+  await load("analysis.worker");
+  const draft = fresh(811, "solo", 91), ramp = makeRamp("opening", 160, rampTypes[0]);
+  airborne(ramp, 3, 6, true);
+  writeItems(draft, [ramp]);
+  self.onmessage({ data: { draft, peers: [] } });
+  const first = messages.at(-1).report;
+  assert.deepEqual(first.errors, []);
+  assert.equal(first.data.rivals, 0);
+  assert.ok(first.data.access[1].seen > 0);
+  assert.ok(messages.some(m => m.progress));
+  draft.target++;
+  self.onmessage({ data: { draft, peers: [] } });
+  assert.ok(messages.at(-1).report.errors.length);
+  assert.ok(first.data.runs.length);
+});
 for (const [i, tier] of difficulties.entries()) {
   test(tier + " reproducible race and environment budgets", () => {
     const recipe = { ...preset(tier), seed: 811, jumps: Math.min(2, i) }, sample = generate(recipe);
@@ -100,7 +196,8 @@ test("single biome, solo, no optional objects and explicit infeasible recipes", 
   assert.throws(() => generate({ ...config, target: 10 }));
 });
 test("Vite transforms the separate dev entry and game bridge", async () => {
-  for (const path of ["/tools/level-studio/main.ts", "/tools/level-studio/preview.ts", "/tools/level-studio/inspector.ts", "/src/main.ts"]) {
+  for (const path of ["/tools/level-studio/main.ts", "/tools/level-studio/preview.ts", "/tools/level-studio/inspector.ts",
+    "/tools/level-studio/analysisView.ts", "/tools/level-studio/analysis.worker.ts?worker_file&type=module", "/src/main.ts"]) {
     const result = await vite.transformRequest(path);
     assert.ok(result.code.length);
   }

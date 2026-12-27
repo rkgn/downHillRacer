@@ -138,7 +138,13 @@ Plan original voice reactions, pop, wind and landing sounds, coin and magnet fee
 - Phase 7A and 7B provide [dedicated race authoring](LEVEL_STUDIO.md). The generic engine inspector failed owner acceptance. Give authors familiar terms, full widths, distances in metres, named catalogues and populated defaults. Manage all internal identifiers, seeds, grid starts, geometry sampling and safety tolerances automatically.
 - Start with a playable 1,000 m Easy draft. Make roads and road-specific objects the main workflow. Preserve object ownership on reorder, flag shortened roads, fit around locks and jumps, and confirm replacement of manual work. Difficulty presets affect geometry, objects and rival performance.
 - Offer editable single and multiple generation with clear shortfalls, a selectable route summary and isolated actual-game playtests. Preserve unknown draft fields and production content. No automatic publication or production payouts.
-- The correction awaits owner interaction and rendered review. Phase 7C diagnostics and Phase 8 production authoring remain pending.
+- The owner accepted Phase 7A and 7B. Phase 7C adds read-only single and batch diagnostics, road and pickup analysis, protected obstacle spacing and speed-aware magnet generation. Use bounded deterministic actual-engine simulations and landing trials. Steering policies belong exclusively to Studio. Show measured runs, estimates, assumptions and actionable warnings. Preserve production saves, gameplay, rewards, prices and original drafts. Human verification and final economy balancing remain separate.
+
+### Phase 8A approved publishing requirements
+
+- Separate drafts, reviewed packages and published campaign data. Require manual gameplay approval for each selected version. Validate the entire package, surface advisory warnings and block invalid changes. Preview locally before explicit apply. Require additional confirmation and current revisions for replacements.
+- Preserve permanent save keys, path numbers, existing production geometry, progression, records, inventory, rewards and screens. Register serializable content without per-level engine edits. Build only the selected race. Keep the editor and file writer outside the game.
+- Follow the [approved development sequence](DEVELOPMENT_ROADMAP.md#approved-sequence). Phase 8B authoring and Phase 6C balancing remain postponed.
 
 ## 19. Phase 6B campaign progression and rewards (approved)
 

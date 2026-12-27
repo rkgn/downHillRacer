@@ -2,7 +2,8 @@ import { boardRating, PERFORMANCE_RATING } from "../../src/content/equipment";
 import { DEFAULT_RIVALS } from "../../src/content/roster";
 import { BENCHMARK_RIVALS } from "../../src/config/gameplay";
 import { node, number, select, row, more, toggle, card, type Editor } from "./inspector";
-import { copy, originals, type Draft } from "./draft";
+import { copy, type Draft } from "./draft";
+import { PRODUCTION_CAMPAIGN } from "../../src/content/levels";
 import { starterObjects } from "./generate";
 import { boards, boardName, characters, difficulties, limits, riderName } from "./options";
 import { rivalTier, roster, setRivalDifficulty, setRivals, type Rival } from "./rivals";
@@ -50,7 +51,7 @@ export function rivalForm({ panel, d, edit, draw }: Editor) {
 
 export function rewardForm({ panel, d, edit }: Editor, peers: Draft[]) {
   const l = d.level, ch = d.chapter, rule = l.unlock, ref = rule?.levelStars?.[0];
-  const previous = [...new Set([...originals, ...peers.filter(p => p.key !== d.key).map(p => p.level)]
+  const previous = [...new Set([...PRODUCTION_CAMPAIGN.levels, ...peers.filter(p => p.key !== d.key).map(p => p.level)]
     .map(v => v.id).filter(n => n < l.id))].sort((a, b) => b - a);
   const section = card(panel); node(section, "h3", "Level Access");
   const fields = row(section);

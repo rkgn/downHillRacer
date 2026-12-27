@@ -28,7 +28,7 @@ export function friendly(error: unknown) {
   return s;
 }
 
-export function validate(d: Draft, peers: Draft[] = []) {
+export function validate(d: Draft, peers: Draft[] = [], production = PRODUCTION_CAMPAIGN) {
   const errors: string[] = [], warnings: string[] = [];
   let course: RaceCourse | undefined;
   try {
@@ -38,15 +38,15 @@ export function validate(d: Draft, peers: Draft[] = []) {
     });
     check(schema, d);
     const { level: l, chapter } = d, c = l.course, r = c.stages;
-    if (PRODUCTION_CAMPAIGN.levels.some(p => p.id === l.id && JSON.stringify(p) !== JSON.stringify(l)))
+    if (d.update?.number !== l.order && production.levels.some(p => p.id === l.id && JSON.stringify(p) !== JSON.stringify(l)))
       errors.push("Level " + l.id + " belongs to the production campaign. Choose another number.");
-    if (peers.some(p => p.key !== d.key && p.level.id === l.id)) errors.push("Duplicate level number " + l.id + ". Choose another number.");
-    const knownChapter = (id: string) => [chapter, ...chapters, ...peers.map(p => p.chapter)].some(ch => ch.id === id);
+    if (!d.update && peers.some(p => p.key !== d.key && p.level.id === l.id)) errors.push("Duplicate level number " + l.id + ". Choose another number.");
+    const knownChapter = (id: string) => [chapter, ...chapters, ...production.chapters, ...peers.map(p => p.chapter)].some(ch => ch.id === id);
     if (l.chapterId !== chapter.id || chapter.requiresChapter && (!knownChapter(chapter.requiresChapter) || chapter.requiresChapter === chapter.id))
       errors.push("Choose an existing campaign group and a different prerequisite group.");
     for (const rule of [l.unlock, chapter.unlock]) {
       if (rule?.chapterStars && !knownChapter(rule.chapterStars.chapterId)) errors.push("The required group is missing from the campaign.");
-      for (const ref of rule?.levelStars ?? []) if (ref.levelId === l.id || ![...originals, ...peers.filter(p => p.key !== d.key).map(p => p.level)].some(p => p.id === ref.levelId && p.order < l.order))
+      for (const ref of rule?.levelStars ?? []) if (ref.levelId === l.id || ![...originals, ...production.levels, ...peers.filter(p => p.key !== d.key).map(p => p.level)].some(p => p.id === ref.levelId && p.order < l.order))
         errors.push("Save an earlier level before requiring stars from Level " + ref.levelId + ".");
     }
     if (l.equipment?.mode === "hard" && l.equipment.minimumPR === undefined) errors.push("Enter the required board performance.");

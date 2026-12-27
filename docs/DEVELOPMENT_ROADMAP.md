@@ -1,6 +1,19 @@
 # Downhill Racer — Development Roadmap
 Snapshot: 27 December 2026. This is a priority plan, not a time commitment.
 
+## Approved sequence
+
+Follow these priorities without changing approved screens or gameplay. Each later phase still needs its own implementation request.
+
+1. **8A** · [Campaign publishing](PUBLISHING.md) implemented, manual acceptance pending.
+2. **10A** · Performance engineering and optimization.
+3. **10B** · Save reliability and mobile diagnostics.
+4. **8B** · Create and polish the first ten production levels. Postponed until the owner is ready to create and test them manually.
+5. **6C** · Final economy and equipment balancing after representative production levels exist.
+6. **5** · Traffic, city roads and dynamic obstacles. Deferred until suitable assets are available.
+7. **9** · Audio and presentation polish.
+8. **10C** · Platform integration and release QA.
+
 ## Current checkpoint
 Architecture, core racing, board performance, purchased speed boosters and magnets have been developed. The user accepted the current obstacle collision experience and tested and approved the Phase 4 Alpine visual prototype on `feature/racing-mechanics`.
 
@@ -43,12 +56,14 @@ Do not expand campaign content until the benchmark race is fun across repeated p
 | Phase 6B.1: animated race results | Implemented, rendered review pending | Live equipped rider and board, rank and stars, animated payout, always-visible optional 2× Coins with eligibility checks and portrait-safe actions |
 | Phase 6C: economy balancing | Planned | Validate human coin yield, upgrade pacing, race difficulty and a progression path through ordinary play |
 | Later Phase 6: cosmetics and broader economy | Planned | Configure additional shop categories after validating equipment progression |
-| Phase 7A developer Level Studio | Inspector rejected, replacement pending owner review | [Dedicated forms, road-local placements, layout summary and isolated game playtests](LEVEL_STUDIO.md) |
-| Phase 7B automatic level generation | Revised, owner acceptance pending | Single and multiple editable drafts, automatic seeds, difficulty presets and actual object counts |
-| Phase 7C diagnostics | Pending | Numerical jump validation, actual-engine automated races, difficulty and finish-time analysis, equipment comparisons, economy, affordability and batch diagnostics |
-| Phase 8 production level authoring | Pending | Benchmark race first, then 10 polished levels with deliberate difficulty and scenery variety |
-| Phase 9: audio and effects | Planned | Licensed assets, event-linked feedback, suitable voice/landing/celebration reactions |
-| Phase 10: optimization, QA, platforms | Planned | Responsive touch/keyboard UI, representative device testing, stable builds |
+| Phase 7A developer Level Studio | Owner accepted | [Dedicated forms, road-local placements, layout summary and isolated game playtests](LEVEL_STUDIO.md) |
+| Phase 7B automatic level generation | Owner accepted | Single and multiple editable drafts, automatic seeds, difficulty presets and actual object counts |
+| Phase 7C diagnostics | Implemented, interactive review pending | [Race and landing simulations, difficulty, equipment, earnings, generator improvements and batch comparison](LEVEL_STUDIO.md#analyze-level) |
+| Phase 8A campaign publishing | Implemented, manual review pending | Reviewed packages, local preview, explicit atomic apply and revision checks |
+| Phase 10A and 10B | Planned | Performance engineering followed by save reliability and mobile diagnostics |
+| Phase 8B production level authoring | Postponed | Benchmark race first, then 10 polished levels with deliberate difficulty and scenery variety |
+| Phase 9 audio and presentation | Planned | Licensed assets, event-linked feedback, suitable voice/landing/celebration reactions |
+| Phase 10C platforms and release QA | Planned | Responsive touch/keyboard UI, representative device testing, stable builds |
 
 The approved Alpine approach combines a procedural spline road deck, markings, shoulders and terrain with CC0 asphalt textures, instanced scenery and selected roadside kit parts. The existing course defines the shared layout and collision geometry. [Asset credits](../CREDITS.md)
 

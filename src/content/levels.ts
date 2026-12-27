@@ -1,4 +1,6 @@
 import type { ENVIRONMENTS } from "../config/rendering";
+import registry from "./published.json?raw";
+import bridge from "../assets/alpine/bridge-rail.glb?url";
 import { RACE_RULES } from "../config/gameplay";
 import type { SectionedRoad } from "../race/road";
 import type { JumpTrick, StagedRoad } from "../race/stages";
@@ -160,7 +162,7 @@ export const PLAYABLE_LEVEL: LevelDefinition<typeof ALPINE_COURSE> = {
   rewards: { perPickup, podium: [finish + 3 * perStar, finish + 2 * perStar, finish + perStar], firstCompletion: 0, repeat: 0 },
 };
 
-export const PRODUCTION_CAMPAIGN: CampaignDefinition = {
+const baseCampaign: CampaignDefinition = {
   chapters: [{ id: "alpine", name: "Alpine Summit" }],
   levels: [PLAYABLE_LEVEL],
   boardRequirements: {
@@ -168,6 +170,45 @@ export const PRODUCTION_CAMPAIGN: CampaignDefinition = {
     handling: { ...SKATEBOARDS.handling.requirements, stars: 1 },
   },
 };
+
+export type PublishedEntry = {
+  revision: number;
+  difficulty: string;
+  level: Omit<LevelDefinition, "course">;
+  course: string;
+};
+export type Registry = { version: number; chapters: ChapterDefinition[]; entries: PublishedEntry[] };
+export const published: Registry = JSON.parse(registry);
+
+export function loadCampaign(data: Registry): CampaignDefinition {
+  if (data.version !== 1) throw Error("Unsupported campaign format.");
+  const levels = new Map(baseCampaign.levels.map(l => [l.id, l]));
+  const ids = new Set<number>(), numbers = new Set<number>();
+  // Keep serialized courses cold during map, garage and progression queries.
+  let last: { entry: PublishedEntry; course: CourseDefinition } | undefined;
+  for (const entry of data.entries) {
+    const { id, order } = entry.level;
+    if (ids.has(id) || numbers.has(order) || id !== order || !Number.isSafeInteger(order) || order < 1
+      || !Number.isSafeInteger(entry.revision) || entry.revision < (levels.has(id) ? 2 : 1))
+      throw Error("Invalid or duplicate published level number or revision.");
+    ids.add(id);
+    numbers.add(order);
+    levels.set(id, {
+      ...entry.level,
+      get course() {
+        if (last?.entry !== entry) {
+          const course: CourseDefinition = JSON.parse(entry.course, (key, value) =>
+            key === "url" && value === "bridge-rail" ? bridge : value);
+          last = { entry, course };
+        }
+        return last.course;
+      }
+    });
+  }
+  return { ...baseCampaign, chapters: [...baseCampaign.chapters, ...data.chapters], levels: [...levels.values()] };
+}
+
+export const PRODUCTION_CAMPAIGN = loadCampaign(published);
 
 // The isolated equipment fixtures retain their original map seed.
 export const EQUIPMENT_FIXTURE_STARS = [3, 3, 3, 3, 3, 2, 2, 1, 0, 0] as const;

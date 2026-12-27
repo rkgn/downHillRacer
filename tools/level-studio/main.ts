@@ -10,6 +10,9 @@ import { roadForm } from "./roadForm";
 import { changeEnvironment, spans } from "./roads";
 import { check, schema } from "./schema";
 import { friendly, validate } from "./validate";
+import { analyzeDrafts } from "./analysisView";
+import { editPublished } from "./publication";
+import { prepare } from "./publicationView";
 
 const el = (id: string) => document.getElementById(id)!;
 const library = el("library") as HTMLSelectElement, panel = el("panel"), play = el("play") as HTMLButtonElement;
@@ -31,7 +34,8 @@ function edit(action: () => void, message = "") {
 function choose(i: number) { selected = i; draw(); }
 function details() {
   const b = card(panel), line = row(b);
-  number(line, "Level Number", d.level.id, v => edit(() => numberLevel(d, v)), 1, Number.MAX_SAFE_INTEGER);
+  if (d.update) node(line, "b", "Replacing published Level " + d.update.number + " · duplicate to assign a new number");
+  else number(line, "Level Number", d.level.id, v => edit(() => numberLevel(d, v)), 1, Number.MAX_SAFE_INTEGER);
   number(line, "Road Length (m)", d.target, v => edit(() => d.target = v), limits.minRoad, limits.length, "any");
   select(line, "Difficulty", difficulty(d.difficulty), difficulties, v => {
     if (!d.level.course.stages) return edit(() => d.difficulty = v);
@@ -96,6 +100,7 @@ function generator() {
   const actions = row(box);
   button(actions, multiple ? "Generate Levels" : "Generate", () => void run(), true).disabled = running;
   if (running) button(actions, "Stop", () => stop = true);
+  if (!running && results.length > 1) button(actions, "Analyze Batch", () => analyzeDrafts(results.map(r => r.draft), peers()));
   if (results.length && !multiple) button(actions, "Generate Another Layout", () => void run());
   if (results.length) node(panel, "h3", results.length + " generated · save each draft to keep it");
   for (const result of results) {
@@ -131,7 +136,7 @@ function navigate(i: number) {
 function refresh() {
   const report = validate(d, peers()), roads = spans(d), total = roads.reduce((a, r) => a + r.length, 0);
   if (selected >= roads.length) selected = 0;
-  if (taken(d.level.id) && !peers().some(p => p.key === d.key && p.level.id === d.level.id)) report.errors.unshift("Level " + d.level.id + " is already used. Choose another number in Level Details.");
+  if (!d.update && taken(d.level.id) && !peers().some(p => p.key === d.key && p.level.id === d.level.id)) report.errors.unshift("Level " + d.level.id + " is already used. Choose another number in Level Details.");
   play.disabled = !!report.errors.length;
   el("status").textContent = ["Level " + d.level.id, "Configured " + metres(total) + " / Target " + metres(d.target), difficulty(d.difficulty), dirty ? "Unsaved changes" : source ? "Saved" : "New draft"].join("   ·   ");
   const message = el("validation");
@@ -157,8 +162,9 @@ function draw() {
 }
 function libraryOptions() {
   library.replaceChildren(new Option("Working draft", ""));
-  for (const l of originals) library.add(new Option("Copy · " + l.name, "original:" + l.id));
-  for (const p of peers()) library.add(new Option("Level " + p.level.id + " · " + difficulty(p.difficulty), "saved:" + p.key));
+  for (const l of PRODUCTION_CAMPAIGN.levels) library.add(new Option("Edit published · Level " + l.order + " · " + l.name, "published:" + l.order));
+  originals.forEach((l, i) => library.add(new Option("Copy · " + l.name, "original:" + i)));
+  for (const p of peers()) library.add(new Option((p.update ? "Replacement draft" : "Draft") + " · Level " + p.level.id + " · " + difficulty(p.difficulty), "saved:" + p.key));
   library.value = source;
 }
 function discard() { return !dirty || confirm("Leave this draft and discard unsaved edits?"); }
@@ -174,7 +180,8 @@ library.onchange = () => {
   const value = library.value;
   if (!value || !discard()) { library.value = source; return; }
   try {
-    if (value.startsWith("original:")) openDraft(duplicate(wrap(originals.find(l => "original:" + l.id === value)!), nextNumber(peers())));
+    if (value.startsWith("published:")) openDraft(editPublished(Number(value.slice(10))));
+    else if (value.startsWith("original:")) openDraft(duplicate(wrap(originals[Number(value.slice(9))]), nextNumber(peers())));
     else openDraft(peers().find(p => "saved:" + p.key === value)!, value, false);
   } catch (err) { warn(err); library.value = source; }
 };
@@ -182,7 +189,7 @@ window.onbeforeunload = e => { if (dirty) { e.preventDefault(); e.returnValue = 
 function save() {
   try {
     check(schema, d); readDraft(JSON.stringify(d));
-    if (PRODUCTION_CAMPAIGN.levels.some(l => l.id === d.level.id) || peers().some(p => p.key !== d.key && p.level.id === d.level.id))
+    if (!d.update && (PRODUCTION_CAMPAIGN.levels.some(l => l.id === d.level.id) || peers().some(p => p.key !== d.key && p.level.id === d.level.id)))
       throw Error("Choose an unused level number.");
     if (source !== "saved:" + d.key && peers().some(p => p.key === d.key) && !confirm("Replace the existing local draft with this version?")) return false;
     saveDraft(localStorage, d); source = "saved:" + d.key; dirty = false; libraryOptions(); refresh();
@@ -204,6 +211,8 @@ el("new").onclick = () => { if (discard()) openDraft(newLevel(nextNumber(peers()
 el("duplicate").onclick = () => { if (discard()) openDraft(duplicate(d, nextNumber([...peers(), d]))); };
 el("save").onclick = save;
 el("play").onclick = launch;
+el("analyze").onclick = () => analyzeDrafts([d], peers());
+el("prepare").onclick = () => { try { prepare(d, peers()); } catch (err) { warn(err); } };
 const file = el("file") as HTMLInputElement;
 el("import").onclick = () => file.click();
 file.onchange = async () => {

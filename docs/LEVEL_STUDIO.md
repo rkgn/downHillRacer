@@ -1,6 +1,12 @@
 # Developer Level Studio
 
-The owner rejected the previous generic inspector. Phase 7A and 7B now use dedicated race-authoring screens. These changes await owner acceptance. Phase 7C analysis and Phase 8 production races remain pending.
+The owner accepted the Phase 7A and 7B race-authoring screens. Phase 7C diagnostics and 8A publishing await interactive review. Phase 8B production authoring is postponed.
+
+## Prepare for Publication
+
+Follow the [junior developer guide](PUBLISHING.md) for single levels, batches and replacements. Select the working draft or saved drafts. Changing the selection clears approval. Review the compiled counts, road environments, jumps, entry rules, rewards and validation messages. Expand a matching analysis report when available. Studio keeps the latest 100 reports in memory for this session and hides stale results.
+
+Approval requires your own actual-game playtest. **Export publication package** produces a ready file. The browser never writes production content. **Edit published** opens a working copy with a fixed number and expected revision. **Duplicate Level** clears replacement intent. A saved draft remains separate from the published campaign. Only the local command applies reviewed changes.
 
 ## Start
 
@@ -67,9 +73,26 @@ The game format remains the source of truth. A is the normal workflow, B is opti
 | Progress | Level access, stars, board score, podium, first completion and replay bonuses | Group stars and optional rewarded unlock | Chapter IDs, prerequisite references, place-to-star mapping, pickup value, video components and multiplier |
 | Generation | Number, length, difficulty, mix, road and object quantities, rivals | Multiple levels and progression | Random sequence, section bounds, curve frequency, heights, materials, protected windows and generated identities |
 
+## Analyze Level
+
+Select **Analyze Level** for the current working copy, including unsaved changes. For several layouts, generate multiple levels and choose **Analyze Batch** after generation completes. Open a comparison row for details. Each row summarizes validation, finish count, time, podium share and pickups. **Stop and close** cancels the worker. Reports are temporary. Closing the dialog leaves the draft untouched. Saving, playtesting and publishing remain separate decisions.
+
+- Fix blocking errors before racing. Placed counts come from the course compiler. Authored counts reflect the current objects. New generated drafts also remember the original request when quantities differ. Clearance filtering and subsequent edits can both explain shortfalls.
+- Distances run from course origin and include gap spans. Road sections cover up to 80 m with samples every 4 m. Review width, turn rate, grade, edges, repeated layouts, dense obstacle groups and clear recovery stretches. Sections with three or more simulated incidents in 50 m deserve a manual run. Width and clearance estimates cannot guarantee a safe line.
+- Generation keeps shuffled obstacle spacing and avoids three obstacles inside 55 m. Magnets favour valuable upcoming trails, especially nearby multi-row starts when enabled. The estimated opportunity covers six seconds at 80% of stock starter speed, about 129 m. Fewer magnets may fit than requested. Speed, steering and boosts change actual coverage.
+- Ground and air coverage counts distinct coins seen across races and successful flight trials, including attraction. Check uncollected coins in Playtest. A missed pickup alone cannot establish that it is unreachable.
+- Solo jump trials start 5 cm before each lip, aligned and centred, with neutral steering. Each of four setups samples three speeds from 15 m/s for connected ramps or the configured cinematic minimum to the lower of the board and jump limits. Read the measured landing distances, check margins under 3 m and review unsafe trials. Tilted landings must stay in the authored zone. Standard ramps use the available road. These samples exclude the approach, rivals and sustained steering.
+- Eight fixed-step races compare two steering policies on each stock board and a starter with tier 3 speed, acceleration and handling. Novice steering updates every 200 ms with lateral error and centres on gap approach. Practised steering updates every 50 ms and aims for clear paths, ramps and magnets. The draft supplies rivals and seed. Change **Number of Rivals** and analyze again to compare fields. No inventory boosters are spent. A podium is automatic for any finisher with at most two rivals.
+- Runs stop at the smallest of 300 seconds, 4,200 seconds divided by rider count and a course budget of finish distance divided by 9 m/s plus 30 seconds with a 90-second minimum. Timeouts count against podium share and are excluded from time and earnings averages. Long courses and large fields can exhaust the budget. Jump misses include unsafe landings and unfinished flights. Bypassed ramps are separate.
+- Economy estimates assume replays after first completion. Each pickup pays one coin even on defeat. The optional ad column adds only the configured eligible amount once on confirmed success. Without an ad rule it equals ordinary earnings. Prices cover each purchasable board and first upgrade tier from zero balance, ignoring prerequisites and prior spending. No save or ad provider is used.
+
+The results describe these eight deterministic scenarios. They cannot predict a human success rate or replace rendered playtesting.
+
 ## Verification
 
-Run `npm.cmd run test:studio`, `npm.cmd test`, `node_modules\.bin\tsc.cmd --noEmit` and one `npm.cmd run build`. Check the production output for editor paths, labels and storage keys. Node form doubles and the real course and simulation checks cannot establish rendered usability. Phase 7C numerical simulation, predicted times, balance, economy and advanced batch analysis remain pending.
+Run `npm.cmd run test:studio`, `npm.cmd test`, `node_modules\.bin\tsc.cmd --noEmit` and one `npm.cmd run build`. Check the production output for editor paths, labels and storage keys. Node form doubles and real simulation checks cannot establish rendered usability.
+
+For Phase 7C acceptance, analyze the same unsaved draft twice, compare results and confirm no edits. Try an Expert layout with two gaps and airborne coins. Inspect landing margins and ride it manually. Generate three drafts, compare their reports and cancel a second batch midway. Check that the production wallet and progression remain unchanged.
 
 ## Owner acceptance checklist
 

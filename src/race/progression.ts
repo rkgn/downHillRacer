@@ -1,7 +1,10 @@
 import type { CampaignDefinition, LevelDefinition, UnlockRequirements } from "../content/levels";
 import type { SaveData } from "../persistence/save";
 
-export function campaignProgress(campaign: CampaignDefinition, save: SaveData) {
+type ProgressInput = Pick<SaveData, "levels" | "bonusStars"> & {
+  campaign: Pick<SaveData["campaign"], "unlockedLevels" | "unlockedChapters" | "rewardedChapters">;
+};
+export function campaignProgress(campaign: CampaignDefinition, save: ProgressInput) {
   const levels = [...campaign.levels].sort((a, b) => a.order - b.order);
   const levelById = new Map(levels.map(level => [level.id, level]));
   const chapterById = new Map(campaign.chapters.map(chapter => [chapter.id, chapter]));

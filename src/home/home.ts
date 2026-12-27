@@ -27,8 +27,16 @@ export function homeStateFromSave(data: SaveData, options: HomeOptions = {}) {
   const selected = progress.levelById.get(options.selectedLevel ?? -1) ?? progress.current;
   const equipped = equippedBoard(data);
   const access = progress.access;
+  const pageOf = (order: number) => Math.floor((order - 1) / PATH.length);
+  const page = pageOf(selected?.order ?? 1);
+  const pages = new Map<number, number>();
+  for (const l of progress.levels) {
+    const index = pageOf(l.order);
+    if (!pages.has(index) || l.id === progress.current?.id) pages.set(index, l.id);
+  }
+  const indices = [...pages.keys()], position = indices.indexOf(page);
   const levels = PATH.map(([x, y], index) => {
-    const order = index + 1;
+    const order = page * PATH.length + index + 1;
     const level = progress.levels.find(level => level.order === order);
     const entry = level && access.get(level.id);
     return {
@@ -45,7 +53,7 @@ export function homeStateFromSave(data: SaveData, options: HomeOptions = {}) {
   const garageEnabled = options.garageEnabled ?? true;
   return {
     totalStars: progress.total, coins: data.coins, currentLevel: progress.current?.id, selectedLevel: selected?.id,
-    levels, gate,
+    levels, gate, previousPage: pages.get(indices[position - 1]), nextPage: pages.get(indices[position + 1]),
     garage: garageEnabled ? { save: data, isFixture: !!options.isFixture, campaign } : undefined,
     raceEquipment: garageEnabled && selected ? {
       ...qualifyEquipment(boardRating(equipped), options.qualification ?? selected.equipment),
@@ -153,7 +161,7 @@ export function initHome(initialState: HomeState): HomeScreen {
     const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.mapOrder : undefined;
     container.replaceChildren();
     for (const level of state.levels) {
-      const boss = level.order === PATH.length;
+      const boss = level === state.levels.at(-1);
       const current = level.id !== undefined && level.id === state.currentLevel;
       const selected = unavailableSelection ? level.order === unavailableSelection.order
         : level.id !== undefined && level.id === state.selectedLevel;
@@ -162,6 +170,7 @@ export function initHome(initialState: HomeState): HomeScreen {
       button.setAttribute("aria-pressed", String(selected));
       button.classList.toggle("is-locked", !level.unlocked);
       if (boss) {
+        requireElement("boss-num").textContent = String(level.order);
         button.onclick = () => selectLevel(level);
         const stars = requireElement("boss-stars");
         stars.innerHTML = level.stars > 0 ? starsMarkup(level) : "";
@@ -214,6 +223,33 @@ export function initHome(initialState: HomeState): HomeScreen {
   }
 
   function setupInteractions() {
+    const map = requireElement("home-screen");
+    function turnPage(forward: boolean) {
+      const id = forward ? state.nextPage : state.previousPage;
+      if (id === undefined || garageDialog.open || adPending) return;
+      unavailableSelection = undefined;
+      home.onSelectLevel?.(id);
+      showToast("Levels " + state.levels[0].order + "–" + state.levels.at(-1)!.order);
+    }
+    map.addEventListener("keydown", event => {
+      if (event.key === "PageUp" || event.key === "PageDown") turnPage(event.key === "PageDown");
+    });
+    let lastWheel = -Infinity;
+    map.addEventListener("wheel", event => {
+      if (event.ctrlKey || !event.deltaY) return;
+      if (event.timeStamp - lastWheel > 300) turnPage(event.deltaY > 0);
+      lastWheel = event.timeStamp;
+    });
+    let start: Touch | undefined;
+    map.addEventListener("touchstart", event => {
+      start = event.touches.length === 1 ? event.touches[0] : undefined;
+    }, { passive: true });
+    map.addEventListener("touchend", event => {
+      if (!start) return;
+      const end = event.changedTouches[0], dy = start.clientY - end.clientY;
+      if (Math.abs(dy) > Math.max(55, Math.abs(start.clientX - end.clientX))) turnPage(dy > 0);
+      start = undefined;
+    });
     requireElement("play-btn").onclick = () => startSelectedRace(showToast);
     requireElement("boss-node").onkeydown = event => {
       if (event.key === "Enter" || event.key === " ") {

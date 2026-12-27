@@ -25,7 +25,9 @@ Original arcade skateboard racing game, Three.js + TypeScript + Vite. First targ
 ## Developer Level Studio
 - For Phase 7 work, read [LEVEL_STUDIO.md](docs/LEVEL_STUDIO.md). Use `npm.cmd run studio` on loopback port 4174 and `npm.cmd run test:studio` for focused checks. Keep the editor out of the production bundle and test the actual debug game without production progression.
 - Level Studio is a dedicated authoring tool. Use friendly, populated controls for roads, road-local placements, rivals, unlocks, bonuses and generation. Manage IDs, start positions, seeds and engine parameters automatically. Keep raw schema editors out of both normal and advanced workflows.
-- Preserve unknown draft fields, locked lengths, reproducibility and existing course formats. Never promote generated content into production automatically. Phase 7C analysis and Phase 8 content remain pending.
+- Preserve unknown draft fields, locked lengths, reproducibility and existing course formats. Never promote generated content into production automatically. Phase 7C diagnostics and 8A publishing await interactive review.
+- Read [Publishing](docs/PUBLISHING.md) for campaign work. Require human playtest approval, validate the whole package, preview locally and apply only with explicit authorization. Replacements also require `--replace`. Use temporary fixtures and `npm.cmd run test:publication`. Keep published numbers and save keys stable.
+- Follow the [approved sequence](docs/DEVELOPMENT_ROADMAP.md#approved-sequence) from 8A to 10A, 10B, 8B, 6C, 5, 9 and 10C. Phase 8B awaits the owner. Phase 5 awaits suitable assets.
 
 ## Approved global rules
 - Pay one wallet coin per collected coin on victory and defeat. Keep bonuses separate and leave historical rewards and balances intact.
